@@ -21,7 +21,7 @@ create table if not exists private.kp_legacy_shop_archive (
   source_updated_at timestamptz,
   batch_id uuid not null references public.kp_migration_batches(id) on delete restrict,
   archived_at timestamptz not null default clock_timestamp(),
-  primary key (source_system, source_entity, source_record_id)
+  primary key (source_system, source_entity, source_record_id, batch_id)
 );
 
 create index if not exists kp_legacy_shop_archive_batch_idx
@@ -110,7 +110,8 @@ begin
       from private.kp_legacy_shop_archive a
       where a.source_system = 'timau_union_fc_shop'
         and a.source_entity = v_entity
-        and a.source_record_id = v_id;
+        and a.source_record_id = v_id
+        and a.batch_id = p_batch_id;
 
       if found then
         if v_existing_hash = v_hash then
