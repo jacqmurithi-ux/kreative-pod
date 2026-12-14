@@ -61,3 +61,20 @@ The exact Pages behavior and gated cutover sequence are documented in `docs/rele
 ## Rollback and cutover posture
 
 Before approval, rollback is simply to keep the candidate unapplied and the feature branch unpublished. If an approved migration is later applied, disable marketplace entry points and preserve all `kp_*` audit, payment, ledger and imported records; do not drop or rewrite financial history as a rollback shortcut. Any post-launch schema correction must be a forward, reviewed migration. Re-enable marketplace entry points only after post-deployment verification. The club-shop code and data must remain untouched throughout.
+
+
+## Production-safe verification snapshot — 15 December 2026
+
+Read-only inspection against the linked production Supabase project is recorded in `docs/release/production-safe-verification-20261215.md` (commit `c97e629e016ca5dea75ab4f5f6977bc4e0bf6a13`).
+
+- Project status: ACTIVE_HEALTHY, PostgreSQL 17.11.
+- Production migration history has no KREATIVE POD marketplace migration.
+- Production has no `kp_*` marketplace tables.
+- Deployed Edge Functions: `club-shop` v18 and `expire-homepage-hero` v1; no `kp-marketplace` function.
+- Supabase has only its production `main` branch. No staging branch or new account was created.
+- Existing `private.shop_checkout_rate_limits` has RLS disabled according to the Supabase advisor. A read-only direct-grant check returned only `postgres` table grants, not direct `anon` or `authenticated` grants. This does not resolve the advisor or prove all effective access paths. No RLS change was made because it could break the existing checkout rate limiter; a separate policy and privilege review is required.
+- Existing SECURITY DEFINER advisor findings (5 anon-executable and 94 authenticated-executable) and disabled leaked-password protection remain existing project findings. No blanket revokes or Auth changes were made.
+- Delivery/collection, dispatch, return, refund/dispute, reconciliation operator workflows, customer notifications and full payout operations remain incomplete.
+- No live payment, stock mutation, import, deployment or website cutover was performed.
+
+**Current decision remains NO-GO.** The existing PostgreSQL 16/17.11 CI results validate the disposable database candidate only. They do not constitute Supabase Auth/PostgREST/Storage/Edge Function or Paystack runtime verification. The owner’s no-paid-branch/no-new-test-account constraint is respected; do not claim those platform runtime tests passed.
