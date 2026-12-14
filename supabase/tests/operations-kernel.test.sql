@@ -221,7 +221,7 @@ begin
   ) values(v_creator_order_id,'delivery','00000000-0000-4000-8000-000000000003','customer',now(),true,true);
 
   v_review:=public.kp_submit_verified_product_review(
-    '00000000-0000-4000-8000-000000000003',v_order_item_id,5,
+    '00000000-0000-4000-8000-000000000003'::uuid,v_order_item_id,5::smallint,
     'Great quality','Exactly as described.'
   );
   if v_review->>'moderation_state'<>'pending' or v_review->>'verified_purchase'<>'true' then
@@ -231,7 +231,7 @@ begin
 
   begin
     perform public.kp_submit_verified_product_review(
-      '00000000-0000-4000-8000-000000000003',v_order_item_id,4,'Duplicate','Second review'
+      '00000000-0000-4000-8000-000000000003'::uuid,v_order_item_id,4::smallint,'Duplicate','Second review'
     );
     raise exception 'duplicate review for same order line was accepted';
   exception when unique_violation then
@@ -239,7 +239,7 @@ begin
 
   begin
     perform public.kp_submit_verified_product_review(
-      '00000000-0000-4000-8000-000000000002',v_order_item_id,4,'Wrong customer','Not the buyer'
+      '00000000-0000-4000-8000-000000000002'::uuid,v_order_item_id,4::smallint,'Wrong customer','Not the buyer'
     );
     raise exception 'non-customer was allowed to review purchase';
   exception when insufficient_privilege then
@@ -263,7 +263,7 @@ begin
   ) values(v_self_creator_order,'collection','00000000-0000-4000-8000-000000000001','customer',now(),true,true);
   begin
     perform public.kp_submit_verified_product_review(
-      '00000000-0000-4000-8000-000000000001',v_self_item,5,'Self rating','Not allowed'
+      '00000000-0000-4000-8000-000000000001'::uuid,v_self_item,5::smallint,'Self rating','Not allowed'
     );
     raise exception 'creator member self-review was accepted';
   exception when insufficient_privilege then
@@ -273,7 +273,7 @@ begin
   insert into public.kp_marketplace_admins(user_id,role,active)
   values('00000000-0000-4000-8000-000000000002','moderator',true);
   perform public.kp_moderate_product_review(
-    '00000000-0000-4000-8000-000000000002',v_review_id,'visible','Content checked'
+    '00000000-0000-4000-8000-000000000002'::uuid,v_review_id,'visible','Content checked'
   );
 
   select count(*) into v_count from public.kp_product_reviews_public
