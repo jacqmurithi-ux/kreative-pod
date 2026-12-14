@@ -155,6 +155,6 @@ begin
     raise exception 'identity link audit row was mutable';
   exception when sqlstate '55000' then null;
   end;
-end $;
+end $$;
 
 rollback;
