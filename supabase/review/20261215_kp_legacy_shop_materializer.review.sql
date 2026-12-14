@@ -220,6 +220,60 @@ begin
     v_count_fulfilment:=v_count_fulfilment+1;
   end loop;
 
+  -- Every expected source mapping must point to the deterministic target ID.
+  -- A pre-existing mapping to a different target is a hard conflict, not a no-op.
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_products'
+    where a.batch_id=p_batch_id and a.source_entity='shop_products'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_inventory'
+    where a.batch_id=p_batch_id and a.source_entity='shop_products'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_orders'
+    where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_creator_orders'
+    where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('creator-order',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_order_items'
+    where a.batch_id=p_batch_id and a.source_entity='shop_order_items'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order-item',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_payments'
+    where a.batch_id=p_batch_id and a.source_entity='shop_payments'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('payment',a.source_record_id)
+  ) then
+    raise exception 'source mapping points to a non-deterministic target' using errcode='23505';
+  end if;
+
   -- Source mappings must resolve to exactly one existing target row. Unique
   -- constraints prevent duplicate source->target and target->source bindings.
   if exists(select 1 from public.kp_source_record_map m where m.batch_id=p_batch_id
