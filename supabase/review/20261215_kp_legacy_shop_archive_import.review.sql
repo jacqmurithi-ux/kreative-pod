@@ -53,16 +53,19 @@ declare
   v_existing bigint;
   v_conflicts bigint;
   v_orphans bigint;
-  v_kes_total numeric;
-  v_stock_total bigint;
-  v_movement_delta bigint;
+  v_order_kes numeric;
+  v_line_kes numeric;
+  v_payment_kes numeric;
+  v_stock_mismatch_count bigint;
+  v_duplicate_source_maps bigint;
+  v_duplicate_target_maps bigint;
   v_report jsonb := '{}'::jsonb;
   v_entities text[] := array[
     'shop_products','shop_orders','shop_order_items','shop_payments',
     'shop_stock_movements','shop_fulfillment_events'
   ];
-  v_allowed_count integer := 0;
 begin
+  perform pg_advisory_xact_lock(hashtextextended('kp-legacy-shop:' || p_batch_id::text, 0));
   if not exists (
     select 1 from public.kp_migration_batches b
     where b.id = p_batch_id
@@ -77,7 +80,7 @@ begin
     v_table := v_entity;
     v_count := 0; v_inserted := 0; v_existing := 0;
     v_conflicts := 0; v_orphans := 0;
-    v_kes_total := 0; v_stock_total := 0; v_movement_delta := 0;
+    v_order_kes := 0; v_line_kes := 0; v_payment_kes := 0;
 
     for v_row in execute format(
       'select to_jsonb(s) as payload from public.%I s order by s.id',
@@ -95,15 +98,12 @@ begin
       );
       v_count := v_count + 1;
       if v_entity = 'shop_orders' then
-        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+        v_order_kes := v_order_kes + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
       elsif v_entity = 'shop_order_items' then
-        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'line_total_kes','')::numeric,0);
+        v_line_kes := v_line_kes + coalesce(nullif(v_payload ->> 'line_total_kes','')::numeric,0)
+          + coalesce(nullif(v_payload ->> 'customization_fee_kes','')::numeric,0);
       elsif v_entity = 'shop_payments' then
-        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
-      elsif v_entity = 'shop_products' then
-        v_stock_total := v_stock_total + coalesce(nullif(v_payload ->> 'stock_quantity','')::bigint,0);
-      elsif v_entity = 'shop_stock_movements' then
-        v_movement_delta := v_movement_delta + coalesce(nullif(v_payload ->> 'quantity_change','')::bigint,0);
+        v_payment_kes := v_payment_kes + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
       end if;
 
       select a.source_payload_sha256 into v_existing_hash
@@ -156,22 +156,48 @@ begin
       'payload_conflicts', v_conflicts,
       'orphaned_references', v_orphans,
       'reconciliation', jsonb_build_object(
-        'source_order_and_line_and_payment_kes_sums', v_kes_total,
-        'product_stock_quantity_sum', v_stock_total,
-        'stock_movement_quantity_delta_sum', v_movement_delta
+        'order_amount_kes', v_order_kes,
+        'line_total_plus_customization_kes', v_line_kes,
+        'payment_amount_kes', v_payment_kes
       )
     ));
   end loop;
+
+  select count(*) into v_stock_mismatch_count
+  from public.shop_products p
+  where p.stock_quantity <> coalesce((
+    select sum(m.quantity_change)::bigint
+    from public.shop_stock_movements m where m.product_id = p.id
+  ), 0);
+
+  select count(*) into v_duplicate_source_maps
+  from (
+    select source_system, source_entity, source_record_id, target_entity
+    from public.kp_source_record_map
+    group by source_system, source_entity, source_record_id, target_entity
+    having count(*) > 1
+  ) d;
+
+  select count(*) into v_duplicate_target_maps
+  from (
+    select target_entity, target_record_id
+    from public.kp_source_record_map
+    group by target_entity, target_record_id
+    having count(*) > 1
+  ) d;
 
   if exists (
     select 1 from jsonb_each(v_report) e
     where coalesce((e.value ->> 'payload_conflicts')::bigint,0) > 0
        or coalesce((e.value ->> 'orphaned_references')::bigint,0) > 0
-  ) then
+  ) or v_stock_mismatch_count > 0 or v_duplicate_source_maps > 0 or v_duplicate_target_maps > 0 then
     if p_dry_run then
       return jsonb_build_object(
         'batch_id', p_batch_id, 'dry_run', true,
-        'status', 'blocked', 'entities', v_report
+        'status', 'blocked', 'entities', v_report,
+        'stock_mismatch_products', v_stock_mismatch_count,
+        'duplicate_source_mappings', v_duplicate_source_maps,
+        'duplicate_target_mappings', v_duplicate_target_maps
       );
     end if;
     -- Raising aborts the function statement and rolls back every archive insert
@@ -183,7 +209,10 @@ begin
   return jsonb_build_object(
     'batch_id', p_batch_id, 'dry_run', p_dry_run,
     'status', case when p_dry_run then 'preview_only' else 'archive_captured' end,
-    'entities', v_report
+    'entities', v_report,
+    'stock_mismatch_products', v_stock_mismatch_count,
+    'duplicate_source_mappings', v_duplicate_source_maps,
+    'duplicate_target_mappings', v_duplicate_target_maps
   );
 end;
 $$;
