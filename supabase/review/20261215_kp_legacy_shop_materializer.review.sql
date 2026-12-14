@@ -113,7 +113,8 @@ begin
     select count(*) into v_count_stock_events from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_stock_movements';
     select count(*) into v_count_fulfilment from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_fulfillment_events';
     if exists(select 1 from private.kp_legacy_shop_archive where batch_id=p_batch_id and
-      ((source_entity='shop_products' and mod((source_payload->>'price_kes')::numeric,1)<>0)
+      ((source_entity='shop_order_items' and (source_payload->>'quantity')::integer<=0)
+       or (source_entity='shop_products' and mod((source_payload->>'price_kes')::numeric,1)<>0)
        or (source_entity='shop_orders' and mod((source_payload->>'amount_kes')::numeric,1)<>0)
        or (source_entity='shop_order_items' and (mod((source_payload->>'unit_price_kes')::numeric,1)<>0 or mod((source_payload->>'line_total_kes')::numeric,1)<>0))
        or (source_entity='shop_payments' and mod((source_payload->>'amount_kes')::numeric,1)<>0))) then
