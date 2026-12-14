@@ -133,9 +133,9 @@ Keep an append-only status-event history with actor, timestamp in Africa/Nairobi
 
 Only authorized operations/admin roles may resolve cross-creator exceptions, approve cancellations/refunds or override fulfilment states, with an audit trail. Delivery confirmation should record its source (customer confirmation, verified courier evidence or authorized operations confirmation); do not treat a creator clicking "dispatched" as proof of delivery. Creator dashboards should show order age, promised/estimated fulfilment dates, overdue orders and outstanding actions.
 
-## Creator workspace design preview
+## Creator workspace — feature-branch implementation
 
-A responsive creator dashboard layout prototype is available at `creator/dashboard.html`. It brings together:
+The responsive workspace at `creator/dashboard.html` contains:
 - Overview
 - Sales & Earnings
 - Payouts (15th and month-end)
@@ -143,4 +143,6 @@ A responsive creator dashboard layout prototype is available at `creator/dashboa
 - Products & Inventory
 - Performance
 
-This is a **front-end design preview only**. It uses placeholder/empty states and does not authenticate users, read or write Supabase data, process Paystack payments, change inventory or execute payouts. Do not expose it as a live private creator dashboard until Supabase Auth integration, server-side authorization, RLS policies and real data flows have been implemented and tested.
+The feature branch now authenticates with the existing Supabase Auth session, loads creator products through creator membership RLS, and reads sales, earnings, payout allocations, creator sub-orders and discovery metrics through `public.kp_get_creator_workspace()`. That RPC derives creator scope only from `auth.uid()` and active `kp_creator_members`; the browser does not supply a creator ID. The Edge Function also exposes an authenticated production-completion action that calls the guarded service-role RPC, which rechecks membership, verified payment and active holds.
+
+**Release boundary:** these marketplace tables and RPCs are still review migration components and are not deployed to production. The dashboard must show setup pending until the approved migration is applied. The current operations action marks production ready only; dispatch, delivery/collection evidence, exceptions, refunds, disputes, customer notifications and actual payout execution remain separate release work. Payout figures are ledger projections/records, not automated or escrowed transfers.
