@@ -78,3 +78,14 @@ Read-only inspection against the linked production Supabase project is recorded 
 - No live payment, stock mutation, import, deployment or website cutover was performed.
 
 **Current decision remains NO-GO.** The existing PostgreSQL 16/17.11 CI results validate the disposable database candidate only. They do not constitute Supabase Auth/PostgREST/Storage/Edge Function or Paystack runtime verification. The owner’s no-paid-branch/no-new-test-account constraint is respected; do not claim those platform runtime tests passed.
+
+
+## Subsequent branch-head verification — 15 December 2026
+
+The candidate artifact remains byte-identical to the release-candidate blob recorded above (Git blob `2c1e5b4855e4e30e97737088979b29bbc36dba03`). The branch advanced after the earlier manifest snapshot; the following checks were run against branch head `3c077373162395fe2705d9f25c85f2d87d782a24`:
+
+- Database workflow [49414479591](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49414479591): all four jobs passed, including component tests and application of the exact single release candidate on disposable PostgreSQL 16 and 17.11. The Deno type-check passed in both component jobs.
+- Static site workflow [49414479637](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49414479637): passed JavaScript syntax checks and homepage/anchor structure validation.
+- PR #1 remains open, draft and unmerged. The GitHub Pages production branch remains unchanged by this verification.
+
+These newer checks supersede the earlier CI run references for the same candidate/branch validation only. They do not close any operational, production security, Auth/PostgREST/Storage runtime, Paystack runtime, migration rehearsal, import, rollback or cutover blockers listed above. The release decision remains **NO-GO**.
