@@ -61,6 +61,7 @@ declare
   v_stock_mismatch_count bigint;
   v_duplicate_source_maps bigint;
   v_duplicate_target_maps bigint;
+  v_stock_report jsonb := '[]'::jsonb;
   v_report jsonb := '{}'::jsonb;
   v_entities text[] := array[
     'shop_products','shop_orders','shop_order_items','shop_payments',
@@ -191,6 +192,22 @@ begin
     from public.shop_stock_movements m where m.product_id = p.id
   ), 0);
 
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'product_id',r.product_id,
+    'product_name',r.product_name,
+    'stock_quantity',r.stock_quantity,
+    'movement_delta',r.movement_delta,
+    'difference',r.stock_quantity-r.movement_delta
+  ) order by r.product_id),'[]'::jsonb)
+  into v_stock_report
+  from (
+    select p.id::text as product_id,p.name as product_name,p.stock_quantity,
+      coalesce(sum(m.quantity_change),0)::bigint as movement_delta
+    from public.shop_products p
+    left join public.shop_stock_movements m on m.product_id=p.id
+    group by p.id,p.name,p.stock_quantity
+  ) r;
+
   select count(*) into v_duplicate_source_maps
   from (
     select source_system, source_entity, source_record_id, target_entity
@@ -217,6 +234,7 @@ begin
         'batch_id', p_batch_id, 'dry_run', true,
         'status', 'blocked', 'entities', v_report,
         'stock_mismatch_products', v_stock_mismatch_count,
+        'per_product_stock_reconciliation', v_stock_report,
         'duplicate_source_mappings', v_duplicate_source_maps,
         'duplicate_target_mappings', v_duplicate_target_maps
       );
@@ -232,6 +250,7 @@ begin
     'status', case when p_dry_run then 'preview_only' else 'archive_captured' end,
     'entities', v_report,
     'stock_mismatch_products', v_stock_mismatch_count,
+    'per_product_stock_reconciliation', v_stock_report,
     'duplicate_source_mappings', v_duplicate_source_maps,
     'duplicate_target_mappings', v_duplicate_target_maps
   );
