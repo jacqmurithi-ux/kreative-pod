@@ -117,8 +117,6 @@
     $("#creator-entry-copy").textContent = "You arrived through " + creator.display_name + ". Their products are shown first; the wider union is just below.";
     $("#creator-entry-link").href = "#creator-products";
     $("#catalogue-heading").textContent = "More from " + creator.display_name;
-    const heading = $("#catalogue-heading");
-    heading.id = "creator-products";
     $("#active-context").hidden = false;
     $("#active-context").textContent = "Showing " + creator.display_name + " first · Continue below to discover the wider creator union.";
   }
