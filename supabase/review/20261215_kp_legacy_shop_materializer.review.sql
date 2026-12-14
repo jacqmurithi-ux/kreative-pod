@@ -215,13 +215,15 @@ begin
       insert into public.kp_categories(name,slug,active,sort_order)
       values(coalesce(nullif(v->>'category',''),'Other'),
         coalesce(nullif(trim(both '-' from regexp_replace(lower(coalesce(v->>'category','Other')),'[^a-z0-9]+','-','g')),''),'other'),true,0)
-      on conflict(slug) do update set name=excluded.name returning id into v_category_id;
+      on conflict(slug) do nothing;
+      select id into strict v_category_id from public.kp_categories
+      where slug=coalesce(nullif(trim(both '-' from regexp_replace(lower(coalesce(v->>'category','Other')),'[^a-z0-9]+','-','g')),''),'other');
     end if;
     v_price:=(v->>'price_kes')::numeric;
     if v_price<0 or mod(v_price,1)<>0 then raise exception 'invalid product KES price for %',r_row.source_record_id using errcode='23514'; end if;
     insert into public.kp_products(id,creator_id,category_id,title,slug,description,price_kes,status,created_at,updated_at)
     values(v_id,p_creator_id,v_category_id,v->>'name',v_slug,coalesce(v->>'description',''),v_price::bigint,
-      case when coalesce((v->>'active')::boolean,false) then 'published' else 'archived' end,
+      case when coalesce((v->>'active')::boolean,false) then 'pending_review' else 'archived' end,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_inventory(product_id,quantity_on_hand,quantity_reserved,updated_at)
