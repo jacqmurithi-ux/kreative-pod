@@ -1,0 +1,57 @@
+name: KREATIVE POD database kernel tests
+
+on:
+  push:
+    branches: [feat/creator-workspace-supabase-foundation]
+    paths:
+      - 'supabase/review/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/kp-database-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'supabase/review/**'
+      - 'supabase/tests/**'
+      - '.github/workflows/kp-database-tests.yml'
+
+jobs:
+  postgres-kernel:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreative_pod_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreative_pod_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kreative_pod_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap Supabase-compatible test roles
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+      - name: Apply foundation review SQL
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql
+      - name: Apply onboarding and migration addendum
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql
+      - name: Apply operations kernel
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_kernel.review.sql
+      - name: Apply append-only event guards
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_event_guards.review.sql
+      - name: Run checkout and payment idempotency tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
