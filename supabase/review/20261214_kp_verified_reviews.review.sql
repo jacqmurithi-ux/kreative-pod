@@ -3,6 +3,11 @@
 -- No production database changes are made by this file.
 begin;
 
+-- Use wall-clock event times rather than transaction-start timestamps so
+-- multiple clearance changes inside one transaction retain deterministic order.
+alter table public.kp_delivery_clearance_events
+  alter column created_at set default clock_timestamp();
+
 -- Newly submitted reviews wait for trusted moderation before becoming public.
 alter table public.kp_product_reviews
   drop constraint if exists kp_product_reviews_moderation_state_check;
