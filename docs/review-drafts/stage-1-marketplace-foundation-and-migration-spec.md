@@ -165,9 +165,9 @@ The SQL currently supplies supporting tables and boundaries. The following proce
 
 - Creator can advance only its own suborder through allowed transitions.
 - Every transition appends actor, old/new status, timestamp, reason and evidence reference.
-- Delivery/collection confirmation is a separate evidence-backed event.
+- Production completion is a distinct, evidence-backed event recorded when the creator has finished making/preparing the order and it is ready for handoff. It moves the creator suborder to `ready`.
+- Delivery/collection confirmation remains a separate later event for customer tracking and review eligibility; it is not a cashout prerequisite.
 - Parent order progress is derived from all creator suborders; partial fulfilment is represented accurately.
-- Dispatch does not qualify as delivery/collection.
 - Cross-creator exceptions, refunds, overrides and disputed delivery are operations-only and audited.
 - Customer receives only a privacy-safe projection of their own order and suborder progress.
 
@@ -175,8 +175,10 @@ The SQL currently supplies supporting tables and boundaries. The following proce
 
 - Ledger is append-only; corrections use compensating entries.
 - Verified payment creates pending earnings from frozen order-item and commission snapshots.
-- Earnings become available only after delivery or collection is confirmed and refund, dispute and reconciliation checks are clear.
-- Dispatch alone never unlocks earnings.
+- Earnings become payout-eligible when BOTH conditions are met: (1) customer payment is verified, and (2) the creator marks production complete through the audited production-completion operation. The creator suborder moves to `ready` at this point.
+- Delivery or collection confirmation is not required for cashout eligibility. It remains a separate fulfilment/customer-tracking milestone and a prerequisite for verified-purchase product reviews.
+- The production-completion operation must refuse cashout release while the latest refund/dispute or reconciliation clearance state is on hold. A later refund, dispute, return or chargeback places affected earnings on hold or reverses them through compensating ledger entries.
+- Paid but not production-complete earnings remain pending. Unpaid orders never unlock earnings. Dispatch alone does not trigger eligibility; the explicit production-completion event does.
 - Refund, dispute, failed delivery, return and chargeback create holds or compensating entries.
 - Payout batches allocate each eligible ledger entry once; approval locks the batch and later corrections use new entries.
 - Payout cycles target the 15th and actual month-end. Cutoff, minimum payout, payout method and holiday/weekend handling remain configurable.
@@ -231,8 +233,9 @@ Required tests:
 - same idempotency key with different request hash is rejected;
 - concurrent stock reservations cannot oversell;
 - unpaid/expired checkout releases stock exactly once;
-- delivered/collected and cleared order becomes payout-eligible; dispatch-only order does not;
-- refunds/disputes hold or reverse eligibility through compensating ledger entries;
+- paid + production-complete + cleared creator order becomes payout-eligible before delivery; paid but production-incomplete remains pending;
+- unpaid orders never unlock earnings; dispatch without a production-completion event does not unlock earnings;
+- refunds/disputes/reconciliation holds block or reverse eligibility through append-only events and compensating ledger entries;
 - imported historical payments never create ledger earnings or trigger stock deductions;
 - customer sees only own safe order projection;
 - public catalogue/reviews reveal no private data;
