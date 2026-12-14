@@ -17,8 +17,6 @@ begin;
 
 -- Data API exposure; private schema grants; trusted admin provisioning procedure.
 
-begin;
-
 create schema if not exists private;
 
 -- Creator membership is the sole creator authorization source.
