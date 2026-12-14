@@ -29,7 +29,7 @@
 
 ## Latest isolated CI result
 
-GitHub Actions run **49344727388** completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation, raw-payment privacy and production-completion cashout tests. The production-completion test verifies that an active dispute hold blocks release, a cleared hold allows paid earnings to become available, and duplicate completion requests do not create duplicate releases.
+GitHub Actions run **49344910234** completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation, raw-payment privacy and production-completion cashout tests. The production-completion test verifies that an active dispute hold blocks release, a cleared hold allows paid earnings to become available, and duplicate completion requests do not create duplicate releases.
 
 This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles and an Auth table. It is not a complete Supabase platform emulator and does not validate Paystack credentials or external webhook delivery.
 
