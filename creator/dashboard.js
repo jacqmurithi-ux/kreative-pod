@@ -67,6 +67,96 @@
     });
   }
 
+  const formatDate = (value) => value ? new Intl.DateTimeFormat("en-KE", {
+    dateStyle:"medium", timeStyle:"short", timeZone:"Africa/Nairobi"
+  }).format(new Date(value)) : "—";
+
+  function renderCreatorWorkspace(creators) {
+    const flat = (key) => creators.flatMap(c => Array.isArray(c[key]) ? c[key] : []);
+    const sum = (fn) => creators.reduce((total,c) => total + Number(fn(c) || 0),0);
+    const paidSales = sum(c => c.overview?.paid_sales_kes);
+    const available = sum(c => c.earnings?.available_kes);
+    const pending = sum(c => c.earnings?.pending_kes);
+    const allocated = sum(c => c.earnings?.allocated_kes);
+    const paidOut = sum(c => c.earnings?.paid_kes);
+    const net = pending + available + allocated + paidOut;
+    const units = sum(c => c.overview?.units_sold);
+    const outstanding = sum(c => c.overview?.orders_to_fulfil);
+    const sales = flat("sales");
+    const orders = flat("orders");
+    const payouts = flat("payouts");
+    const performance = flat("performance");
+
+    $("#overview-sales").textContent = money(paidSales);
+    $("#overview-net").textContent = money(net);
+    $("#overview-available").textContent = money(available);
+    $("#overview-orders").textContent = String(outstanding);
+    $("#overview-payout-15").textContent = money(available);
+    $("#overview-payout-eom").textContent = money(available);
+    $("#sales-gross").textContent = money(paidSales);
+    $("#sales-net").textContent = money(net);
+    $("#sales-units").textContent = String(units);
+    $("#payout-available").textContent = money(available);
+    $("#payout-next").textContent = money(available);
+    $("#payout-paid").textContent = money(paidOut);
+
+    const salesTable = $("#sales-table");
+    salesTable.innerHTML = sales.length ? sales.map(sale => {
+      const entries = Array.isArray(sale.ledger_entries) ? sale.ledger_entries : [];
+      const netAmount = entries.reduce((n,e) => n + Number(e.amount_kes || 0),0);
+      const netLabel = entries.length ? money(netAmount) : "Not posted";
+      return '<tr><td>' + escapeHtml(sale.order_number || "Order") + '<small>' +
+        escapeHtml(formatDate(sale.created_at)) + '</small></td><td>' +
+        escapeHtml(sale.title || "Product") + '<small>Qty ' + escapeHtml(sale.quantity) +
+        '</small></td><td>' + money(sale.gross_kes) + '</td><td>' +
+        money(sale.commission_kes) + '</td><td>' + netLabel + '</td><td>' +
+        escapeHtml(sale.payment_state || "verified") + '</td></tr>';
+    }).join("") : '<tr><td colspan="6" class="table-empty">No verified paid sales are recorded for your creator account yet.</td></tr>';
+
+    const orderMarkup = orders.length ? orders.map(order =>
+      '<article class="calendar-row"><div class="calendar-date"><b>↗</b><small>' +
+      escapeHtml(String(order.status || "new").replaceAll("_"," ").toUpperCase()) +
+      '</small></div><div><strong>' + escapeHtml(order.order_number || "Marketplace order") +
+      '</strong><p>' + escapeHtml(formatDate(order.created_at)) + ' · ' +
+      (order.items || []).map(item => escapeHtml(item.title) + ' × ' + escapeHtml(item.quantity)).join(", ") +
+      '</p><small>' + escapeHtml((order.timeline || []).map(e => String(e.event || "").replaceAll("_"," ")).join(" · ") || "No fulfilment events recorded") +
+      '</small></div></article>'
+    ).join("") : '<div class="empty-state"><span class="empty-icon">▤</span><strong>No creator orders yet</strong><p>There are no order records assigned to your active creator membership.</p></div>';
+    $("#orders-list").innerHTML = orderMarkup;
+    $("#overview-queue").innerHTML = orders.length
+      ? orderMarkup
+      : '<div class="empty-state"><span class="empty-icon">▤</span><strong>No orders need attention</strong><p>There are no creator orders assigned to your account.</p></div>';
+
+    const payoutHistory = $("#payout-history");
+    payoutHistory.innerHTML = payouts.length ? payouts.map(p =>
+      '<div class="calendar-row"><div class="calendar-date"><b>' +
+      escapeHtml(new Date(p.payout_date + "T12:00:00+03:00").toLocaleDateString("en-KE",{day:"2-digit",timeZone:"Africa/Nairobi"})) +
+      '</b><small>' + escapeHtml(p.batch_state || "recorded") +
+      '</small></div><div><strong>' + money(p.amount_kes) +
+      '</strong><p>Payout cycle · ' + escapeHtml(formatDate(p.cutoff_at)) + '</p></div></div>'
+    ).join("") : '<div class="empty-state compact"><span class="empty-icon">⇄</span><strong>No payout records to show</strong><p>There are no payout allocations recorded for your creator account.</p></div>';
+
+    const views = performance.reduce((n,p) => n + Number(p.views_30d || 0),0);
+    const attributed = performance.reduce((n,p) => n + Number(p.attributed_orders_30d || 0),0);
+    $("#perf-views").textContent = String(views);
+    $("#perf-conversion").textContent = views ? (attributed / views * 100).toFixed(1) + "%" : "—";
+    $("#perf-repeat").textContent = "Not measured";
+    $("#performance-list").innerHTML = performance.length
+      ? performance.sort((a,b) => Number(b.orders_30d || 0)-Number(a.orders_30d || 0)).map(p =>
+        '<div class="calendar-row"><div class="calendar-date"><b>⌁</b><small>30 DAYS</small></div><div><strong>' +
+        escapeHtml(p.title) + '</strong><p>' + escapeHtml(p.views_30d) + ' engaged visitors · ' +
+        escapeHtml(p.orders_30d) + ' verified orders · ' + escapeHtml(p.units_30d) + ' units sold</p></div></div>'
+      ).join("")
+      : '<div class="empty-state"><span class="empty-icon">⌁</span><strong>No discovery activity yet</strong><p>Performance metrics will appear when real product engagement and verified sales are recorded.</p></div>';
+
+    const ownProducts = creators.flatMap(c => c.products || []);
+    $("#overview-catalogue").innerHTML = ownProducts.length
+      ? '<div class="creator-products">' + ownProducts.slice(0,4).map(p =>
+        '<p><strong>' + escapeHtml(p.title) + '</strong> · ' + money(p.price_kes) + '</p>'
+      ).join("") + '</div>'
+      : '<div class="empty-state compact"><strong>No products yet</strong><p>Your approved products will appear in the shared marketplace.</p></div>';
+  }
+
   async function loadCreatorProducts(user) {
     if (!authClient) {
       setStatus("UNAVAILABLE", window.KP_SUPABASE_ERROR || "Secure account service is unavailable.", "error");
@@ -89,23 +179,29 @@
       productList.innerHTML = '<div class="empty-state"><span class="empty-icon">◇</span><strong>No active creator profile</strong><p>Creator access is granted through an approved marketplace membership. Club roles do not automatically grant creator access.</p></div>';
       return;
     }
-    const [{data:creators,error:creatorError},{data:products,error:productError}] = await Promise.all([
+    const [{data:creators,error:creatorError},{data:products,error:productError},{data:workspaceResult,error:workspaceError}] = await Promise.all([
       authClient.from("kp_creators").select("id,slug,display_name,status").in("id",creatorIds),
-      authClient.from("kp_products").select("id,creator_id,slug,title,price_kes,status,condition,created_at").in("creator_id",creatorIds).order("created_at",{ascending:false}).limit(100)
+      authClient.from("kp_products").select("id,creator_id,slug,title,price_kes,status,condition,created_at").in("creator_id",creatorIds).order("created_at",{ascending:false}).limit(100),
+      authClient.rpc("kp_get_creator_workspace")
     ]);
-    if (creatorError || productError) {
-      setStatus("DATA UNAVAILABLE", "Creator catalogue could not be loaded. Please retry; no data has been changed.", "error");
+    if (creatorError || productError || workspaceError) {
+      setStatus("WORKSPACE DATA UNAVAILABLE", "Your sign-in is valid, but the approved creator workspace data service is not available. No financial figures are being estimated or invented.", "error");
       return;
     }
     const activeCreators = (creators || []).filter(c => c.status === "active");
     const activeIds = new Set(activeCreators.map(c => c.id));
     const ownProducts = (products || []).filter(p => activeIds.has(p.creator_id));
+    const workspaceCreators = (workspaceResult?.creators || []).filter(c => activeIds.has(c.creator_id));
+    const productsByCreator = new Map(activeCreators.map(c => [c.id,[]]));
+    ownProducts.forEach(p => productsByCreator.get(p.creator_id)?.push(p));
+    workspaceCreators.forEach(c => { c.products = productsByCreator.get(c.creator_id) || []; });
     $("#creator-profile-name").textContent = activeCreators.length === 1 ? activeCreators[0].display_name : activeCreators.length + " creator profiles";
     $("#creator-profile-state").textContent = "Authenticated creator";
     $("#creator-avatar").textContent = (activeCreators[0]?.display_name || "KP").slice(0,2).toUpperCase();
-    setStatus("CONNECTED", "Signed in securely. Showing products belonging to your active creator membership.", "success");
+    setStatus("CONNECTED", "Authenticated creator workspace loaded from verified marketplace records. Financial and order data is scoped to your active creator memberships.", "success");
     signOutButton.hidden = false;
     renderProducts(ownProducts, activeCreators);
+    renderCreatorWorkspace(workspaceCreators);
   }
 
   async function refreshSession() {
