@@ -94,5 +94,31 @@ begin
    or (select count(*) from public.kp_order_items where id=v_item)<>1 then
    raise exception 'repeat materialization duplicated target rows';
  end if;
-end $$;
+
+ -- Simulate an interrupted materialization: product and order inserts happen
+ -- before the invalid line violates the target quantity constraint. The entire
+ -- function statement must roll back rather than leave partial target rows.
+ insert into public.shop_products(id,name,description,price_kes,stock_quantity,active,category)
+ values('20000000-0000-4000-8000-000000000011','Interrupted product','',100,0,true,'Test');
+ insert into public.shop_orders(id,order_number,customer_name,customer_email,customer_phone,fulfillment,delivery_details,amount_kes,status,fulfillment_status)
+ values('20000000-0000-4000-8000-000000000012','TUF-INTERRUPTED','Customer','customer@example.test','0700000001','pickup','',0,'pending_payment','awaiting_processing');
+ insert into public.shop_order_items(id,order_id,product_id,product_name,unit_price_kes,quantity,line_total_kes)
+ values('20000000-0000-4000-8000-000000000013','20000000-0000-4000-8000-000000000012','20000000-0000-4000-8000-000000000011','Interrupted product',100,0,0);
+
+ v_batch:=gen_random_uuid();
+ insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
+ values(v_batch,'timau_union_fc_shop',clock_timestamp(),true,'planned');
+ perform private.kp_capture_legacy_shop_snapshot(v_batch,true);
+ perform private.kp_capture_legacy_shop_snapshot(v_batch,false);
+ begin
+   perform private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
+   raise exception 'invalid interrupted import unexpectedly succeeded';
+ exception when check_violation then
+   null;
+ end;
+ if exists(select 1 from public.kp_products where id=private.kp_legacy_deterministic_uuid('product','20000000-0000-4000-8000-000000000011'))
+   or exists(select 1 from public.kp_orders where id=private.kp_legacy_deterministic_uuid('order','20000000-0000-4000-8000-000000000012')) then
+   raise exception 'interrupted import left partial products or orders';
+ end if;
+end $;
 rollback;
