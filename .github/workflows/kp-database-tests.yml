@@ -39,6 +39,11 @@ jobs:
       PGDATABASE: kreative_pod_test
     steps:
       - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check marketplace Edge Function
+        run: deno check supabase/functions/kp-marketplace/index.ts
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
