@@ -193,6 +193,79 @@ Deno.serve(async (req: Request) => {
     return reply({ media_id:inserted.id,moderation_state:inserted.moderation_state,preview_url:previewError ? null : preview?.signedUrl,preview_expires_in:900 },201,origin);
   }
 
+  if (body.action === "share_create" || body.action === "share_resolve" || body.action === "share_event") {
+    const suppliedToken = String(body.share_token || "");
+    const tokenHash = suppliedToken ? await sha256(suppliedToken) : "";
+    if (body.action === "share_create") {
+      const authorization = req.headers.get("authorization") || "";
+      const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+      if (!authorization.startsWith("Bearer ") || !anonKey) return reply({error:"Sign in to create a share link"},401,origin);
+      const authClient = createClient(supabaseUrl,anonKey,{
+        global:{headers:{Authorization:authorization}},
+        auth:{persistSession:false,autoRefreshToken:false},
+      });
+      const {data:authData,error:authError}=await authClient.auth.getUser(authorization.slice(7));
+      if(authError || !authData.user) return reply({error:"Your session could not be verified"},401,origin);
+      const productId=String(body.product_id || "");
+      if(!/^[0-9a-f-]{36}$/i.test(productId)) return reply({error:"Invalid product"},400,origin);
+      const {data:product,error:productError}=await admin.from("kp_products")
+        .select("id,creator_id,slug,title,status").eq("id",productId).maybeSingle();
+      if(productError || !product || product.status!=="published") return reply({error:"Published product not found"},404,origin);
+      const {data:membership,error:membershipError}=await admin.from("kp_creator_members")
+        .select("creator_id").eq("creator_id",product.creator_id).eq("user_id",authData.user.id)
+        .eq("status","active").maybeSingle();
+      if(membershipError || !membership) return reply({error:"You cannot share this product"},403,origin);
+      const {data:creator,error:creatorError}=await admin.from("kp_creators")
+        .select("slug,status").eq("id",product.creator_id).maybeSingle();
+      if(creatorError || !creator || creator.status!=="active") return reply({error:"Creator is not active"},404,origin);
+      const random=new Uint8Array(32);crypto.getRandomValues(random);
+      const token=[...random].map(v=>v.toString(16).padStart(2,"0")).join("");
+      const label=String(body.label || "").trim().slice(0,80) || null;
+      const {data:link,error:linkError}=await admin.from("kp_product_share_links").insert({
+        product_id:product.id,creator_id:product.creator_id,token_sha256:await sha256(token),
+        created_by:authData.user.id,label,
+      }).select("id").single();
+      if(linkError || !link) return reply({error:"Share link could not be created"},503,origin);
+      return reply({share_token:token,share_link_id:link.id,creator_slug:creator.slug,product_slug:product.slug},201,origin);
+    }
+    if (!/^[0-9a-f]{64}$/i.test(suppliedToken)) return reply({error:"Invalid share link"},400,origin);
+    const {data:link,error:linkError}=await admin.from("kp_product_share_links")
+      .select("id,product_id,creator_id,active,expires_at")
+      .eq("token_sha256",tokenHash).eq("active",true).maybeSingle();
+    if(linkError || !link || (link.expires_at && Date.parse(link.expires_at)<=Date.now())) {
+      return reply({error:"Share link is unavailable"},404,origin);
+    }
+    const [{data:product,error:productError},{data:creator,error:creatorError}]=await Promise.all([
+      admin.from("kp_products").select("id,slug,title,description,price_kes,condition,category_id,status,created_at")
+        .eq("id",link.product_id).eq("creator_id",link.creator_id).eq("status","published").maybeSingle(),
+      admin.from("kp_creators").select("id,slug,display_name,bio,status")
+        .eq("id",link.creator_id).eq("status","active").maybeSingle(),
+    ]);
+    if(productError || creatorError || !product || !creator) return reply({error:"Shared product is unavailable"},404,origin);
+    if(body.action==="share_resolve") {
+      return reply({
+        share_link_id:link.id,
+        creator:{slug:creator.slug,name:creator.display_name,bio:creator.bio},
+        product:{id:product.id,slug:product.slug,title:product.title,description:product.description,price_kes:Number(product.price_kes),currency:"KES",condition:product.condition,created_at:product.created_at},
+      },200,origin);
+    }
+    const eventType=String(body.event_type || "");
+    if(!["share_opened","product_viewed","add_to_cart"].includes(eventType)) {
+      return reply({error:"Unsupported public engagement event"},400,origin);
+    }
+    const eventId=String(body.event_id || "");
+    const visitorId=String(body.visitor_id || "");
+    if(!/^[0-9a-f-]{36}$/i.test(eventId) || !/^[0-9a-f-]{36}$/i.test(visitorId)) {
+      return reply({error:"Valid event and visitor identifiers are required"},400,origin);
+    }
+    const {error:eventError}=await admin.from("kp_product_engagement_events").insert({
+      share_link_id:link.id,product_id:product.id,creator_id:creator.id,event_type:eventType,
+      event_key:await sha256(link.id+":"+eventId),visitor_sha256:await sha256(visitorId),
+    });
+    if(eventError && eventError.code!=="23505") return reply({error:"Engagement could not be recorded"},503,origin);
+    return reply({recorded:!eventError,replayed:eventError?.code==="23505"},200,origin);
+  }
+
   if (body.action === "catalogue") {
     // Public, privacy-safe read model. The service-role client is used only
     // server-side; response fields are explicitly allow-listed below.
