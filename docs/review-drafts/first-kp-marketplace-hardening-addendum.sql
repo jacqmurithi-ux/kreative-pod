@@ -8,12 +8,23 @@ begin;
 
 -- Remove the broad table grants in the first draft. RLS is not a substitute
 -- for SQL privileges. Start from no direct access and grant only the minimum.
-revoke all privileges on all tables in schema public from anon, authenticated;
-revoke all privileges on all sequences in schema public from anon, authenticated;
-revoke all privileges on all functions in schema private from public, anon, authenticated;
+-- Scope every privilege change strictly to kp_ objects. Never use schema-wide
+-- REVOKE/GRANT statements here: public/private also contain live club-shop
+-- objects and helpers that this marketplace draft must not affect.
+revoke all privileges on
+  public.kp_creators, public.kp_creator_members, public.kp_marketplace_admins,
+  public.kp_categories, public.kp_products, public.kp_inventory,
+  public.kp_inventory_events, public.kp_orders, public.kp_creator_orders,
+  public.kp_order_items, public.kp_fulfilment_events, public.kp_payments,
+  public.kp_webhook_events, public.kp_commission_rules, public.kp_creator_ledger,
+  public.kp_payout_batches, public.kp_payout_items, public.kp_payout_transfers,
+  public.kp_product_reviews, public.kp_delivery_confirmations
+from anon, authenticated;
 
--- Re-grant only the helper functions needed by RLS policies.
+-- Re-grant only the helper functions needed by KREATIVE POD RLS policies.
 grant usage on schema private to authenticated;
+revoke all on function private.kp_is_creator_member(uuid) from public, anon;
+revoke all on function private.kp_is_marketplace_admin() from public, anon;
 grant execute on function private.kp_is_creator_member(uuid) to authenticated;
 grant execute on function private.kp_is_marketplace_admin() to authenticated;
 
