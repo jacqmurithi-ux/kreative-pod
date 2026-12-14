@@ -188,6 +188,12 @@ begin
           and lower(p.source_payload->>'status')='success'
           and (p.source_payload->>'amount_kes')::numeric=(o.source_payload->>'amount_kes')::numeric
       ))
+      or (lower(o.source_payload->>'status')<>'paid' and exists(
+        select 1 from private.kp_legacy_shop_archive p
+        where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+          and p.source_payload->>'order_id'=o.source_record_id
+          and lower(p.source_payload->>'status')='success'
+      ))
       or (select count(*) from private.kp_legacy_shop_archive p
         where p.batch_id=p_batch_id and p.source_entity='shop_payments'
           and p.source_payload->>'order_id'=o.source_record_id
