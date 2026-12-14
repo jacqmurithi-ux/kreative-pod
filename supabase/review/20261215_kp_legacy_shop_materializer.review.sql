@@ -93,13 +93,28 @@ begin
   -- Every successful payment must match its order total. Failed/initialized
   -- attempts are preserved but are not counted as captured revenue.
   select count(*) into v_payment_mismatch_count
-  from private.kp_legacy_shop_archive p
-  join private.kp_legacy_shop_archive o
-    on o.batch_id=p.batch_id and o.source_entity='shop_orders'
-   and o.source_record_id=p.source_payload->>'order_id'
-  where p.batch_id=p_batch_id and p.source_entity='shop_payments'
-    and lower(p.source_payload->>'status')='success'
-    and (p.source_payload->>'amount_kes')::numeric<>(o.source_payload->>'amount_kes')::numeric;
+  from private.kp_legacy_shop_archive o
+  where o.batch_id=p_batch_id and o.source_entity='shop_orders'
+    and (
+      (lower(o.source_payload->>'status')='paid' and not exists(
+        select 1 from private.kp_legacy_shop_archive p
+        where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+          and p.source_payload->>'order_id'=o.source_record_id
+          and lower(p.source_payload->>'status')='success'
+          and (p.source_payload->>'amount_kes')::numeric=(o.source_payload->>'amount_kes')::numeric
+      ))
+      or (select count(*) from private.kp_legacy_shop_archive p
+        where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+          and p.source_payload->>'order_id'=o.source_record_id
+          and lower(p.source_payload->>'status')='success')>1
+      or exists(
+        select 1 from private.kp_legacy_shop_archive p
+        where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+          and p.source_payload->>'order_id'=o.source_record_id
+          and lower(p.source_payload->>'status')='success'
+          and (p.source_payload->>'amount_kes')::numeric<>(o.source_payload->>'amount_kes')::numeric
+      )
+    );
   if v_payment_mismatch_count>0 then
     raise exception '% successful legacy payments do not match their order totals',v_payment_mismatch_count using errcode='23514';
   end if;
@@ -220,7 +235,7 @@ begin
     insert into public.kp_payments(id,order_id,provider,provider_reference,amount_kes,currency,verified_at,state,created_at)
     values(v_id,v_order_id,coalesce(v->>'provider','legacy'),v->>'reference',v_amount::bigint,'KES',
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
-      case when lower(v->>'status')='success' then 'verified' when lower(v->>'status') in ('failed','cancelled') then 'failed' else 'pending' end,
+      case when lower(v->>'status')='success' then 'verified' when lower(v->>'status') in ('failed','cancelled') or exists(select 1 from private.kp_legacy_shop_archive o where o.batch_id=p_batch_id and o.source_entity='shop_orders' and o.source_record_id=v->>'order_id' and lower(o.source_payload->>'status')='expired') then 'failed' else 'pending' end,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_payment_state_events(
@@ -229,7 +244,7 @@ begin
     ) values (
       v_id,'legacy_import:'||a.source_record_id,
       case when lower(v->>'status')='success' then 'verified'
-        when lower(v->>'status') in ('failed','cancelled') then 'failed' else 'initialized' end,
+        when lower(v->>'status') in ('failed','cancelled') or exists(select 1 from private.kp_legacy_shop_archive o where o.batch_id=p_batch_id and o.source_entity='shop_orders' and o.source_record_id=v->>'order_id' and lower(o.source_payload->>'status')='expired') then 'failed' else 'initialized' end,
       v_amount::bigint,'KES',v->>'reference',
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
       a.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
