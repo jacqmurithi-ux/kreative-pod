@@ -99,3 +99,51 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-workspace-read-api.test.sql
       - name: Run checkout and payment idempotency tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
+
+  single-release-candidate:
+    name: single release candidate (PostgreSQL ${{ matrix.postgres-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreative_pod_release_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreative_pod_release_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kreative_pod_release_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap Supabase-compatible test roles
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+      - name: Apply the exact single release candidate
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_marketplace_single_release.candidate.sql
+      - name: Test legacy archive safety
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-archive.test.sql
+      - name: Test typed legacy materialization and reconciliation
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-materializer.test.sql
+      - name: Test customer-safe order history
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/customer-order-history.test.sql
+      - name: Test creator workspace isolation and projections
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-workspace-read-api.test.sql
+      - name: Test checkout and payment idempotency
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
