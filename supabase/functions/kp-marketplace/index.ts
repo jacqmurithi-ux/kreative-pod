@@ -270,6 +270,19 @@ Deno.serve(async (req: Request) => {
       if (ratingError) throw ratingError;
       const inventoryById = new Map((inventoryRows || []).map((v: any) => [v.product_id,v]));
       const ratingById = new Map((ratingRows || []).map((v: any) => [v.product_id,v]));
+      const { data: mediaRows, error: mediaError } = productIds.length
+        ? await admin.from("kp_product_media").select("product_id,storage_path,alt_text,is_primary,sort_order")
+            .in("product_id",productIds).eq("moderation_state","approved")
+            .order("is_primary",{ascending:false}).order("sort_order",{ascending:true})
+        : { data:[], error:null };
+      if (mediaError) throw mediaError;
+      const imageByProduct = new Map<string,any>();
+      for (const media of (mediaRows || [])) {
+        if (!imageByProduct.has(media.product_id)) {
+          const { data: signedImage } = await admin.storage.from("kp-product-media").createSignedUrl(media.storage_path,3600);
+          imageByProduct.set(media.product_id,{url:signedImage?.signedUrl || null,alt:media.alt_text});
+        }
+      }
       let products = rows.map((p: any) => {
         const creator: any = creatorById.get(p.creator_id);
         const category: any = categoryById.get(p.category_id);
@@ -285,7 +298,8 @@ Deno.serve(async (req: Request) => {
           average_rating:rating?.average_rating == null ? null : Number(rating.average_rating),
           available_quantity:quantityAvailable,
           in_stock:quantityAvailable > 0,
-          image_url:null,
+          image_url:imageByProduct.get(p.id)?.url || null,
+          image_alt:imageByProduct.get(p.id)?.alt || p.title,
           created_at:p.created_at,
         };
       });
@@ -330,7 +344,9 @@ Deno.serve(async (req: Request) => {
         average_rating:focusRating?.average_rating == null ? null : Number(focusRating.average_rating),
         available_quantity:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)),
         in_stock:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)) > 0,
-        image_url:null,created_at:focused.created_at,
+        image_url:imageByProduct.get(focused.id)?.url || null,
+        image_alt:imageByProduct.get(focused.id)?.alt || focused.title,
+        created_at:focused.created_at,
       } : null;
       const orderedPage = focusedDto && offset === 0 ? [focusedDto,...page].slice(0,limit) : page;
       const safeCreators = creators.map((c: any) => ({
