@@ -3491,21 +3491,39 @@ begin
           select sum(oi.unit_price_kes * oi.quantity)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
+          join public.kp_payments pay on pay.order_id = o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id = pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state = 'verified'
           join public.kp_order_items oi on oi.creator_order_id = co.id
-          where co.creator_id = c.id and o.payment_state = 'verified'
+          where co.creator_id = c.id
         ),0)::bigint else null end,
         'paid_orders', case when m.membership_role in ('owner','manager') then (
           select count(distinct co.id)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
-          where co.creator_id = c.id and o.payment_state = 'verified'
+          join public.kp_payments pay on pay.order_id = o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id = pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state = 'verified'
+          where co.creator_id = c.id
         ) else null end,
         'units_sold', case when m.membership_role in ('owner','manager') then coalesce((
           select sum(oi.quantity)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
+          join public.kp_payments pay on pay.order_id = o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id = pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state = 'verified'
           join public.kp_order_items oi on oi.creator_order_id = co.id
-          where co.creator_id = c.id and o.payment_state = 'verified'
+          where co.creator_id = c.id
         ),0)::bigint else null end,
         'orders_to_fulfil', (
           select count(*)
