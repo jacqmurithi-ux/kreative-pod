@@ -73,6 +73,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_legacy_shop_materializer.review.sql
       - name: Run typed legacy shop materializer tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-materializer.test.sql
+      - name: Apply customer-safe order history review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_customer_order_history.review.sql
+      - name: Run customer-safe order history tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/customer-order-history.test.sql
       - name: Apply reservation expiry worker
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_reservation_expiry.review.sql
       - name: Apply production completion eligibility
