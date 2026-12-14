@@ -73,5 +73,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_share_attribution.review.sql
       - name: Apply checkout share attribution review SQL
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_share_checkout_attribution.review.sql
+      - name: Apply verified reviews review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_verified_reviews.review.sql
       - name: Run checkout and payment idempotency tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
