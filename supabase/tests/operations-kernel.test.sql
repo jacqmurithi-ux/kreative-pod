@@ -32,6 +32,8 @@ declare
   v_failed_ref text;
   v_duplicate jsonb;
   v_expiry_checkout jsonb;
+  v_production_result jsonb;
+  v_creator_order_id uuid;
   v_expired integer;
   v_count integer;
 begin
@@ -109,6 +111,59 @@ begin
     raise exception 'late success after failed payment was automatically accepted';
   exception when sqlstate '55000' then null;
   end;
+
+  -- Paid does not mean cashout-ready until production is explicitly complete.
+  select id into strict v_creator_order_id
+  from public.kp_creator_orders where order_id=v_order_id;
+  update public.kp_creator_orders set status='processing' where id=v_creator_order_id;
+
+  insert into public.kp_delivery_clearance_events(
+    creator_order_id,clearance_type,cleared,reason
+  ) values(v_creator_order_id,'refund_dispute',false,'Test active dispute hold');
+
+  set local role service_role;
+  begin
+    perform public.kp_mark_production_complete(
+      v_creator_order_id,'00000000-0000-4000-8000-000000000001',
+      'Test production completed','test:evidence:production-001'
+    );
+    raise exception 'production completion ignored an active dispute hold';
+  exception when sqlstate '55000' then null;
+  end;
+  reset role;
+
+  insert into public.kp_delivery_clearance_events(
+    creator_order_id,clearance_type,cleared,reason
+  ) values(v_creator_order_id,'refund_dispute',true,'Test dispute cleared');
+  insert into public.kp_delivery_clearance_events(
+    creator_order_id,clearance_type,cleared,reason
+  ) values(v_creator_order_id,'reconciliation',true,'Test reconciliation clear');
+
+  set local role service_role;
+  v_production_result := public.kp_mark_production_complete(
+    v_creator_order_id,'00000000-0000-4000-8000-000000000001',
+    'Test production completed','test:evidence:production-001'
+  );
+  if v_production_result->>'completed' <> 'true'
+     or v_production_result->>'ledger_entries_released' <> '1' then
+    raise exception 'production completion did not release paid ledger earnings';
+  end if;
+  v_production_result := public.kp_mark_production_complete(
+    v_creator_order_id,'00000000-0000-4000-8000-000000000001',
+    'Duplicate production completion','test:evidence:production-001'
+  );
+  if v_production_result->>'replayed' <> 'true' then
+    raise exception 'production completion retry was not idempotent';
+  end if;
+  reset role;
+
+  if (select eligibility_state from public.kp_creator_ledger
+      where order_item_id in (select id from public.kp_order_items where creator_order_id=v_creator_order_id)) <> 'available' then
+    raise exception 'paid production-complete earnings are not available';
+  end if;
+  if (select status from public.kp_creator_orders where id=v_creator_order_id) <> 'ready' then
+    raise exception 'production completion did not move creator order to ready';
+  end if;
 
   v_expiry_checkout := private.kp_create_checkout(
     '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
