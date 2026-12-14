@@ -29,7 +29,7 @@
 
 ## Latest isolated CI result
 
-GitHub Actions run **49344910234** completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation, raw-payment privacy and production-completion cashout tests. The production-completion test verifies that an active dispute hold blocks release, a cleared hold allows paid earnings to become available, and duplicate completion requests do not create duplicate releases.
+GitHub Actions run **49349504131** (latest catalogue endpoint commit; Deno type-check passed; existing PostgreSQL kernel suite passed) completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation, raw-payment privacy and production-completion cashout tests. The production-completion test verifies that an active dispute hold blocks release, a cleared hold allows paid earnings to become available, and duplicate completion requests do not create duplicate releases.
 
 This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles and an Auth table. It is not a complete Supabase platform emulator and does not validate Paystack credentials or external webhook delivery.
 
@@ -40,6 +40,25 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Paid but production-incomplete earnings remain pending; unpaid orders cannot become available.
 - Latest refund/dispute and reconciliation holds block release. A repeated production-completion request is idempotent.
 - Delivery/collection remains separate for customer tracking and verified-purchase reviews.
+
+## Public catalogue endpoint — first implementation pass
+
+- The `catalogue` action has been added to `supabase/functions/kp-marketplace/index.ts`.
+- It reads only active creators and published products, then explicitly allow-lists public response fields. It does not return customer, order, payment, creator-membership or ledger records.
+- A creator/product share request verifies that the product belongs to the named active creator. Invalid, unpublished or mismatched creator/product links return not found.
+- The shared product is pinned first, followed by that creator's products and then other active creators' published products.
+- Implemented filters include text search, category, creator, minimum verified rating, stock availability, made-to-order availability and bounded pagination. Implemented ranking includes Bayesian-style recommended/top-rated, newest, most-reviewed and price ordering.
+- Popular and best-seller sorts deliberately return an unavailable response until qualified engagement and verified net-sales aggregates exist. The endpoint does not invent those metrics.
+- The Edge Function Deno type-check passed in GitHub Actions run 49349504131.
+
+### Public catalogue still incomplete
+
+- Product media schema, Storage bucket policies, upload validation and approved image delivery are not implemented; the endpoint currently returns `image_url: null`.
+- Share-token creation, hashed share-link storage, visit/conversion events and order attribution are not implemented. Current homepage share buttons still generate creator/product query links, but attribution is not yet recorded.
+- Public review submission and privacy-safe review DTO are not implemented. Rating aggregates are read from the existing rating summary view.
+- The homepage does not yet have a configured deployed API URL; no function has been deployed and no production catalogue is live.
+- Crawlable per-product Open Graph/Twitter HTML generation and stale-page removal are not implemented.
+- The catalogue action currently retrieves a bounded working set for server-side filtering; it needs indexed database-side filtering/ranking and explicit abuse/rate controls before production.
 
 ## Not implemented yet — release blockers
 
