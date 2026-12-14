@@ -82,7 +82,7 @@ begin
 
  v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
  if v_result->>'status'<>'materialized' then raise exception 'materializer write failed'; end if;
- if (select count(*) from public.kp_products where id=v_product and status='published')<>1 then raise exception 'product not materialized'; end if;
+ if (select count(*) from public.kp_products where id=v_product and status='pending_review')<>1 then raise exception 'product not materialized'; end if;
  if (select quantity_on_hand from public.kp_inventory where product_id=v_product)<>4 then raise exception 'stock balance not materialized'; end if;
  if (select count(*) from public.kp_orders where id=v_order and total_kes=1025 and payment_state='verified')<>1 then raise exception 'historical order state incorrect'; end if;
  if (select count(*) from public.kp_order_items where id=v_item and commission_bps_snapshot=0)<>1 then raise exception 'historical order item missing or commission snapshot not neutral'; end if;
