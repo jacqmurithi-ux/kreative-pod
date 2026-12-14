@@ -1,4 +1,5 @@
 name: KREATIVE POD database kernel tests
+# CI validates both component suites and the single candidate artifact.
 
 on:
   push:
