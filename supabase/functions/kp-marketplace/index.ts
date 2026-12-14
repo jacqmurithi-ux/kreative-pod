@@ -186,7 +186,7 @@ Deno.serve(async (req: Request) => {
       }
       if (availability === "made_to_order") rows = rows.filter((p: any) => p.condition === "made_to_order");
 
-      const productIds = rows.map((p: any) => p.id);
+      const productIds = [...new Set([...rows.map((p: any) => p.id), ...(focused ? [focused.id] : [])])];
       const [{ data: inventoryRows, error: inventoryError }, { data: ratingRows, error: ratingError }] = await Promise.all([
         productIds.length ? admin.from("kp_inventory").select("product_id,quantity_on_hand,quantity_reserved").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
         productIds.length ? admin.from("kp_product_rating_summary").select("product_id,rating_count,average_rating").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
