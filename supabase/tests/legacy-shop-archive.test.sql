@@ -74,6 +74,8 @@ begin
    raise exception 'repeat import duplicated rows';
  end if;
 
+ insert into public.shop_products(id,name,price_kes,stock_quantity,active)
+ values('10000000-0000-4000-8000-000000000000','New row before conflict',250,1,true);
  update public.shop_products set stock_quantity=3
  where id='10000000-0000-4000-8000-000000000001';
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch,true);
@@ -86,7 +88,7 @@ begin
  end;
  if not v_conflict then raise exception 'changed source must abort write import'; end if;
  if (select count(*) from private.kp_legacy_shop_archive) <> 6 then
-   raise exception 'conflicting import must not partially write archive';
+   raise exception 'conflicting import must roll back rows inserted earlier in same call';
  end if;
 end $$;
 
