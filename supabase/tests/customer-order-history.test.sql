@@ -135,4 +135,26 @@ begin
 end $$;
 
 reset role;
+
+do $
+declare v_event private.kp_customer_identity_link_events%rowtype;
+begin
+  select * into strict v_event
+  from private.kp_customer_identity_link_events
+  where order_id='00000000-0000-4000-8000-000000000120';
+  if v_event.customer_user_id<>'00000000-0000-4000-8000-000000000101'
+     or v_event.match_method<>'exact_verified_email'
+     or v_event.verified_email_sha256<>
+       encode(extensions.digest(convert_to('buyer.history@example.test','UTF8'),'sha256'),'hex') then
+    raise exception 'verified-email identity link audit record is incorrect';
+  end if;
+  begin
+    update private.kp_customer_identity_link_events
+    set match_method='manual'
+    where order_id=v_event.order_id;
+    raise exception 'identity link audit row was mutable';
+  exception when sqlstate '55000' then null;
+  end;
+end $;
+
 rollback;
