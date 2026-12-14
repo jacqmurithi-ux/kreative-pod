@@ -88,3 +88,40 @@ No production SQL, DDL, fixtures, or data writes were executed.
 - Confirmed the existing `private.shop_checkout_rate_limits` table still has RLS disabled; it remains outside the KREATIVE POD scope and was not modified.
 - The consolidated candidate is still **not deployable**. It has no customer-safe order projection, no public-safe product/review projection, no guarded server-side transaction functions, no trusted creator/admin provisioning workflow, and no complete effective privilege/function-owner review.
 - Static review is not PostgreSQL parsing. No SQL was executed and no data or schema was changed.
+
+## CI evidence update (2026-12-14)
+
+This section supersedes the earlier statements above that no PostgreSQL parsing or test execution has occurred. A disposable PostgreSQL 16 GitHub Actions harness is now available. It is CI-only and is not a Supabase project, does not incur a Supabase branch/project charge, and does not touch the production project.
+
+Latest recorded successful runs for the creator workspace integration commit:
+- Database kernel workflow: [49362915490](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49362915490) — completed successfully.
+- Site validation workflow: [49362915720](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49362915720) — completed successfully.
+
+The database workflow type-checks the marketplace Edge Function, bootstraps minimal Supabase-like PostgreSQL roles and Auth helpers, and applies the review SQL in dependency order: foundation, onboarding addendum, operations kernel, event guards, reservation expiry, production completion eligibility, service-role wrappers, product media metadata/storage bucket, share attribution, checkout share attribution, verified reviews and discovery metrics. The checkout/payment/idempotency test suite completed successfully in that harness.
+
+The harness is deliberately limited. It is PostgreSQL 16 with lightweight fixtures for roles, `auth.users`, `auth.uid()` and `storage.buckets`; it does not emulate Supabase Auth configuration, PostgREST, the Storage API, Edge Function runtime/secrets, Paystack, Cloudflare Turnstile or production RLS/security advisors. Passing this workflow is evidence of SQL execution and selected database invariants only, not production readiness.
+
+## Migration assembly gate — still blocked
+
+No timestamped production migration has been created. No SHA-256 checksum is therefore claimed for a deployable migration. The current review inputs remain separate files with their own transaction wrappers and review-only headers; they must not be concatenated blindly.
+
+The following gaps must be closed before the final migration can be labelled a release candidate:
+
+1. Complete the Stage 1 onboarding/import path. The addendum itself states that the import worker, safe projections, trusted admin bootstrap and associated tests remain outstanding.
+2. Complete creator fulfilment transition operations, delivery/collection confirmation and customer-safe order tracking.
+3. Complete refund, return and dispute reconciliation, including compensating stock and ledger events and later ledger holds.
+4. Complete payout batch creation, cutoff/minimum rules, approval separation, transfer execution and reconciliation.
+5. Complete safe public catalogue/product/review projections and customer-safe order APIs; reconcile their exact columns and grants with the creator dashboard and catalogue Edge Function.
+6. Replace capped in-memory catalogue filtering/ranking with bounded database-side filtering, sorting and pagination suitable for growth; add public API abuse controls.
+7. Complete creator/admin provisioning and verify marketplace role separation against the actual Auth/RLS model.
+8. Complete media validation beyond MIME/size/signature: image dimensions, decompression limits, EXIF handling, safe derivatives and moderation workflow compatible with Supabase Free.
+9. Add runtime integration tests for share-token creation/resolution/revocation, creator-first product landing, mixed-creator checkout attribution, webhook retries and conversion deduplication.
+10. Verify Supabase Auth Site URL and exact redirect allow-list, Edge Function secrets, Storage behavior, Paystack test checkout/webhook and Cloudflare Turnstile in the target project before release.
+11. Build and rehearse deterministic legacy shop import, dry-run manifest and row/amount/stock/fulfilment reconciliation. Historical payments must remain historical and must not generate new earnings; donations remain separate.
+12. Review all SECURITY DEFINER owners/search paths, effective grants, RLS policies, trigger ownership, indexes, constraints and exposed views against Supabase PostgreSQL 17.11—not only the PostgreSQL 16 harness.
+
+## Production boundary reaffirmed
+
+The main Supabase project `owvvimydkjsjlrmnzvdi` remains read-only and unchanged by this work. No marketplace SQL has been applied there; no `kp_*` production tables have been created; no legacy shop data imported; no Edge Function or webhook deployed; no Auth redirect or payment secrets changed; no Pages deployment or PR merge performed. The existing `club-shop`, shop history, customer records, Paystack configuration and donations remain untouched.
+
+The next database deliverable is one reviewed, ordered, timestamped migration artifact plus a manifest containing its SHA-256, source commit, test-run IDs, exact production impact, import/rollback sequence and post-deploy verification. It will be labelled release-ready only after the blockers above are either implemented and tested or explicitly removed from the agreed launch scope with the resulting behavior documented.
