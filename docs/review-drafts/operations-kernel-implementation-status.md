@@ -87,8 +87,11 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 
 ### Share attribution still incomplete
 
-- The Edge Function does not yet issue or resolve share tokens, record engagement events, or pass attribution through checkout.
-- No homepage or creator dashboard sharing UI is connected to this schema. Do not describe attribution as live.
+- The Edge Function now has first-pass `share_create`, `share_resolve` and `share_event` actions. Share tokens are random 256-bit values; only SHA-256 hashes are stored. Creation verifies the signed-in user, active creator membership, published product and active creator. Resolution checks token status/expiry and revalidates product/creator publication state.
+- Public engagement accepts only `share_opened`, `product_viewed` and `add_to_cart`; event and visitor IDs are validated as UUIDs, visitor IDs are stored only as SHA-256 hashes, and client event submissions cannot claim checkout or purchase conversions.
+- Isolated PostgreSQL schema test run **49351017474** passed. Edge Function type-check and the full existing database suite passed in run **49351296963**.
+- No homepage or creator dashboard sharing UI is connected to these actions. Do not describe attribution as live.
+- Checkout does not yet persist share attribution to the purchased matching order item, and server-side checkout/purchase conversion events are not implemented.
 - Conversion windows, visitor pseudonymization, bot filtering, consent/privacy wording and creator-visible analytics still need explicit design and tests.
 
 ## Implementation constraints discovered
