@@ -54,7 +54,8 @@ These are a read-only inspection snapshot, not a frozen cutover manifest. Source
 - [Run 49400917923](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49400917923): PostgreSQL 16 and 17.11 passed the archive and typed materializer suites, existing operations SQL and checkout/payment tests.
 - [Run 49401417981](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49401417981): PostgreSQL 16 and 17.11 passed after adding movement arithmetic validation.
 - [Run 49401749742](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49401749742): PostgreSQL 16 and 17.11 passed with the typed private detail-table append-only test included.
-- [Run 49402998628](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49402998628): PostgreSQL 16 and 17.11 passed the adversarial mapping/drift/stock tests and the generated per-record reconciliation manifest assertions.
+- [Run 49402998628](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49402998628): PostgreSQL 16 and 17.11 passed the adversarial mapping/drift/stock tests and initial generated per-record reconciliation manifest assertions.
+- [Run 49403277373](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49403277373): PostgreSQL 16 and 17.11 passed after adding explicit source-payload-hash equality to the manifest status and assertions.
 
 The harness is disposable PostgreSQL, not a full Supabase Auth, PostgREST, Storage API, Edge Function or Paystack emulator. A passing PostgreSQL 17.11 job does not replace target-project integration checks.
 
