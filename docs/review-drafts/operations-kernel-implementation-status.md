@@ -55,7 +55,7 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 
 - Product media schema and first-pass upload validation are now drafted. The catalogue returns short-lived signed URLs for approved images. A complete sanitized derivative pipeline and permanent social-preview image delivery are still missing.
 - Share-token creation, hashed share-link storage, visit/conversion events and order attribution are not implemented. Current homepage share buttons still generate creator/product query links, but attribution is not yet recorded.
-- Public review submission and privacy-safe review DTO are not implemented. Rating aggregates are read from the existing rating summary view.
+- Verified review submission and privacy-safe public review projection are now drafted in `supabase/review/20261214_kp_verified_reviews.review.sql`; see the verified-review section below. Runtime testing is limited to the disposable PostgreSQL harness.
 - The homepage does not yet have a configured deployed API URL; no function has been deployed and no production catalogue is live.
 - Crawlable per-product Open Graph/Twitter HTML generation and stale-page removal are not implemented.
 - The catalogue action currently retrieves a bounded working set for server-side filtering; it needs indexed database-side filtering/ranking and explicit abuse/rate controls before production.
@@ -96,6 +96,28 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Checkout-bound attribution SQL and the full Edge Function type-check/database harness passed in GitHub Actions run **49352453368**.
 - Runtime integration tests with realistic creator/product/order fixtures, token replay, revocation races, mixed-creator baskets and webhook retries remain required. Creator-visible attribution analytics and UI are not connected.
 - Conversion windows, visitor pseudonymization, bot filtering, consent/privacy wording and creator-visible analytics still need explicit design and tests.
+
+## Verified reviews and privacy-safe public projection — first implementation pass
+
+- `supabase/review/20261214_kp_verified_reviews.review.sql` adds a server-only review submission routine and a service-role-only PostgREST wrapper.
+- Eligibility is checked against the exact order line: the authenticated customer must own the parent order; the order must be marked paid/verified and have a matching immutable `kp_payment_state_events.state='verified'` record; the creator suborder must be `delivered` or `collected`; and a matching immutable delivery/collection confirmation must exist with both clearance flags true.
+- The latest refund/dispute and reconciliation clearance events are checked. An active hold blocks submission until a later clear event is recorded.
+- Active or suspended creator membership blocks a creator-team member from reviewing their own creator's product.
+- The existing unique constraint on `kp_product_reviews.order_item_id` enforces one review per purchased line. A later purchase has a new order line and may be reviewed separately.
+- New reviews enter `pending` moderation. Only active marketplace moderators, operations admins or superadmins can approve, hide or flag reviews. A normal buyer or creator cannot moderate.
+- Review content and purchase identity are immutable after submission; moderation metadata is the only permitted update. Deletion is blocked.
+- `kp_product_reviews_public` exposes only product ID, rating, review title/body, a generic “Verified buyer” label and date. It excludes Auth IDs, email, order IDs, order-item IDs and moderation identity.
+- `kp_product_rating_summary` exposes only counts and averages from visible verified reviews. Both public views are explicitly granted read access; the underlying review table remains inaccessible to anonymous/authenticated clients.
+- Edge Function actions: `review_submit` verifies the caller's Supabase JWT before invoking the guarded RPC; `review_moderate` is similarly authenticated and authorized in SQL; `review_list` returns only the allow-listed public projection with bounded pagination.
+- The isolated PostgreSQL suite tests successful verified review submission, pending moderation, active-hold blocking and clearance, duplicate-line rejection, non-customer rejection, creator self-review rejection, non-moderator moderation rejection, moderator approval, public-field privacy and aggregate counting.
+
+### Verified-review limitations still to close
+
+- The tests use a disposable PostgreSQL harness with controlled fixtures; they do not yet validate a full Supabase Auth/PostgREST deployment or a live browser customer journey.
+- No customer account UI, “Write a review” entry point, creator review dashboard, reporting/appeals queue or moderator console is connected.
+- Review text is tag-stripped and length-limited server-side; the eventual UI must still render it as text (never inject it as HTML), add abuse/reporting controls and publish a clear review/content policy.
+- Confirmation records are trusted operational records. Delivery/courier/customer confirmation workflows and evidence verification need to be completed and integrated before reviews can be used in production.
+- Review submission and moderation have not been deployed. No production schema, data or website has changed.
 
 ## Implementation constraints discovered
 
