@@ -303,22 +303,33 @@ begin
       case when lower(v->>'status')='success' then 'verified' when lower(v->>'status') in ('failed','cancelled') or exists(select 1 from private.kp_legacy_shop_archive o where o.batch_id=p_batch_id and o.source_entity='shop_orders' and o.source_record_id=v->>'order_id' and lower(o.source_payload->>'status')='expired') then 'failed' else 'pending' end,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
-    insert into public.kp_payment_state_events(
+    if exists(select 1 from public.kp_payment_state_events e
+      where e.provider_event_id='legacy_import:'||r_row.source_record_id) then
+      if not exists(select 1 from public.kp_payment_state_events e
+        where e.provider_event_id='legacy_import:'||r_row.source_record_id
+          and e.payment_id=v_id and e.amount_kes=v_amount::bigint
+          and e.payload_sha256=r_row.source_payload_sha256) then
+        raise exception 'legacy payment state event conflicts with existing event %',r_row.source_record_id using errcode='23505';
+      end if;
+    else
+      insert into public.kp_payment_state_events(
       payment_id,provider_event_id,state,amount_kes,currency,provider_reference,
       provider_verified_at,payload_sha256,created_at
-    ) values (
+      ) values (
       v_id,'legacy_import:'||r_row.source_record_id,
       case when lower(v->>'status')='success' then 'verified'
         when lower(v->>'status') in ('failed','cancelled') or exists(select 1 from private.kp_legacy_shop_archive o where o.batch_id=p_batch_id and o.source_entity='shop_orders' and o.source_record_id=v->>'order_id' and lower(o.source_payload->>'status')='expired') then 'failed' else 'initialized' end,
       v_amount::bigint,'KES',v->>'reference',
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
       r_row.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
-    ) on conflict(provider_event_id) do nothing;
+      );
     if not exists(select 1 from public.kp_payment_state_events e
       where e.provider_event_id='legacy_import:'||r_row.source_record_id
         and e.payment_id=v_id and e.amount_kes=v_amount::bigint
         and e.payload_sha256=r_row.source_payload_sha256) then
       raise exception 'legacy payment state event conflicts with existing event %',r_row.source_record_id using errcode='23505';
+    end if;
+
     end if;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_payments',r_row.source_record_id,'kp_payments',v_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
