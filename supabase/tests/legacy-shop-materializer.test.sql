@@ -72,6 +72,12 @@ begin
  perform private.kp_capture_legacy_shop_snapshot(v_batch,false);
  v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,true);
  if v_result->>'status'<>'preview_only' then raise exception 'materializer dry-run failed'; end if;
+ if (v_result->'per_order_amount_reconciliation'->0->>'difference_kes')::numeric<>0 then
+   raise exception 'per-order line reconciliation difference should be zero';
+ end if;
+ if (v_result->'per_order_payment_reconciliation'->0->>'successful_payment_kes')::numeric<>1025 then
+   raise exception 'successful payment reconciliation should equal order amount';
+ end if;
  if (select count(*) from public.kp_products where id=v_product)<>0 then raise exception 'dry-run wrote products'; end if;
 
  v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
