@@ -9,7 +9,7 @@ with latest_payment_state as (
   select distinct on (payment_id)
     payment_id,state,created_at
   from public.kp_payment_state_events
-  order by payment_id,created_at desc,id desc
+  order by payment_id,event_sequence desc
 ),
 verified_order_lines as (
   select
