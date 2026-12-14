@@ -472,11 +472,20 @@ begin
     if not exists(select 1 from public.kp_inventory i where i.product_id=v_product_id) then
       raise exception 'stock movement % has unmapped product',r_row.source_record_id using errcode='23503';
     end if;
-    insert into public.kp_inventory_events(id,product_id,event_type,quantity_delta,reference_type,reference_id,reason,created_at)
-    values(v_event_id,v_product_id,
+    insert into public.kp_inventory_events(
+      id,product_id,event_type,quantity_delta,reference_type,reference_id,actor_user_id,reason,created_at
+    ) values(
+      v_event_id,v_product_id,
       case lower(v->>'movement_type') when 'opening_stock' then 'opening' when 'sale' then 'sale' else 'adjustment' end,
-      (v->>'quantity_change')::integer,'legacy_stock_movement',v_event_id,v->>'reason',
-      coalesce(nullif(v->>'created_at','')::timestamptz,now()))
+      (v->>'quantity_change')::integer,
+      case when nullif(v->>'order_id','') is not null then 'legacy_order' else 'legacy_stock_movement' end,
+      case when nullif(v->>'order_id','') is not null
+        then private.kp_legacy_deterministic_uuid('order',v->>'order_id') else v_event_id end,
+      case when nullif(v->>'actor_id','') is not null and exists(
+        select 1 from auth.users u where u.id=(v->>'actor_id')::uuid
+      ) then (v->>'actor_id')::uuid else null end,
+      v->>'reason',coalesce(nullif(v->>'created_at','')::timestamptz,now())
+    )
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_stock_movements',r_row.source_record_id,'kp_inventory_events',v_event_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
