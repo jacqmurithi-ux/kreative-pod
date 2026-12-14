@@ -367,9 +367,11 @@ begin
     and co.status='ready'
   order by p.created_at desc limit 1;
 
+  perform set_config('request.jwt.claim.role','service_role',true);
   perform private.kp_record_verified_payment(
     'metrics-refund-event',repeat('f',64),v_payment_ref,v_amount,'KES','refunded',now()
   );
+  perform set_config('request.jwt.claim.role','',true);
 
   select * into strict v_metrics
   from public.kp_product_discovery_metrics
