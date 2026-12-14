@@ -30,7 +30,7 @@ Passing disposable PostgreSQL tests is not a Supabase platform runtime test and 
 
 The candidate creates and configures namespaced KREATIVE POD `kp_*` objects and explicitly named `private.kp_*` objects. The existing Timau Union FC club-shop tables, `club-shop` Edge Function, Paystack webhook, shop products/orders/payments/stock, donations, existing Auth configuration and existing club site are outside the candidate's intended scope.
 
-No production SQL has been applied. No legacy source records have been imported. No production payment settings or secrets have been changed. No merge or production deployment has occurred.
+No production SQL has been applied. A read-only production schema inspection confirmed that no \`kp_*\` marketplace tables or functions currently exist; the production database contains the existing \`shop_*\` club-shop tables and other club objects. No legacy source records have been imported. No production payment settings or secrets have been changed. No merge or production deployment has occurred.
 
 ## Current implementation coverage
 
