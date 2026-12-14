@@ -85,11 +85,13 @@ begin
     where e.creator_order_id=p_creator_order_id
       and e.clearance_type in ('refund_dispute','reconciliation')
       and e.cleared=false
-      and e.created_at = (
-        select max(e2.created_at)
+      and e.id = (
+        select e2.id
         from public.kp_delivery_clearance_events e2
         where e2.creator_order_id=e.creator_order_id
           and e2.clearance_type=e.clearance_type
+        order by e2.created_at desc,e2.id desc
+        limit 1
       )
   ) then
     raise exception 'active refund, dispute or reconciliation hold blocks cashout eligibility' using errcode='55000';
