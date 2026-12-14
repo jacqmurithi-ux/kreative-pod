@@ -14,7 +14,56 @@ create table if not exists private.kp_legacy_product_details (
   color_options text[] not null default '{}',
   customization_enabled boolean not null default false,
   customization_fee_kes numeric,
-  source_payload_sha256 text not null check(source_payload_sha256 ~ '^[0-9a-f]{64}(p_entity text,p_source_id text)
+  source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
+  imported_at timestamptz not null default now()
+);
+
+create table if not exists private.kp_legacy_order_private_details (
+  order_id uuid primary key references public.kp_orders(id) on delete restrict,
+  source_order_id uuid not null unique,
+  customer_name text not null,
+  customer_email text not null,
+  customer_phone text not null,
+  fulfillment_method text not null,
+  delivery_details text not null default '',
+  paid_at timestamptz,
+  fulfillment_updated_at timestamptz,
+  completed_at timestamptz,
+  estimated_ready_date date,
+  estimated_dispatch_date date,
+  estimated_delivery_from date,
+  estimated_delivery_to date,
+  source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
+  imported_at timestamptz not null default now()
+);
+
+create table if not exists private.kp_legacy_order_item_private_details (
+  order_item_id uuid primary key references public.kp_order_items(id) on delete restrict,
+  source_order_item_id uuid not null unique,
+  selected_size text,
+  selected_color text,
+  custom_name text,
+  custom_number text,
+  customization_fee_kes numeric not null default 0,
+  source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
+  imported_at timestamptz not null default now()
+);
+
+create table if not exists private.kp_legacy_payment_evidence (
+  payment_id uuid primary key references public.kp_payments(id) on delete restrict,
+  source_payment_id uuid not null unique,
+  provider_payload jsonb not null default '{}'::jsonb,
+  source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
+  imported_at timestamptz not null default now()
+);
+
+revoke all on private.kp_legacy_product_details,private.kp_legacy_order_private_details,
+  private.kp_legacy_order_item_private_details,private.kp_legacy_payment_evidence
+from public,anon,authenticated;
+grant select,insert on private.kp_legacy_product_details,private.kp_legacy_order_private_details,
+  private.kp_legacy_order_item_private_details,private.kp_legacy_payment_evidence to service_role;
+
+create or replace function private.kp_legacy_deterministic_uuid(p_entity text,p_source_id text)
 returns uuid language plpgsql immutable set search_path = ''
 as $$
 declare h text;
