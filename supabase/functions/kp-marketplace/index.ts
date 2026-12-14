@@ -87,7 +87,7 @@ Deno.serve(async (req: Request) => {
       p_amount_kes: Number(payment.amount_kes),
       p_currency: "KES",
       p_state: "verified",
-      p_provider_verified_at: new Date(Number(verified.paid_at || Date.now())).toISOString(),
+      p_provider_verified_at: verified.paid_at ? new Date(verified.paid_at).toISOString() : new Date().toISOString(),
     });
     if (error) throw error;
     return data;
