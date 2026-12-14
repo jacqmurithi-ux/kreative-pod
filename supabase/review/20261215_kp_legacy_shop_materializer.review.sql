@@ -522,6 +522,54 @@ begin
     v_count_fulfilment:=v_count_fulfilment+1;
   end loop;
 
+  -- Validate every deterministic target against its archived source before
+  -- accepting a retry. ON CONFLICT DO NOTHING is never treated as proof of equality.
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_products p
+      on p.id=private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    where a.batch_id=p_batch_id and a.source_entity='shop_products'
+      and (p.creator_id<>p_creator_id
+        or p.title is distinct from a.source_payload->>'name'
+        or p.price_kes is distinct from (a.source_payload->>'price_kes')::bigint)
+  ) then raise exception 'existing product target differs from archived source' using errcode='23505'; end if;
+
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_inventory i
+      on i.product_id=private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    where a.batch_id=p_batch_id and a.source_entity='shop_products'
+      and i.quantity_on_hand is distinct from (a.source_payload->>'stock_quantity')::integer
+  ) then raise exception 'existing inventory target differs from archived stock balance' using errcode='23505'; end if;
+
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_orders o
+      on o.id=private.kp_legacy_deterministic_uuid('order',a.source_record_id)
+    where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+      and (o.order_number is distinct from a.source_payload->>'order_number'
+        or o.total_kes is distinct from (a.source_payload->>'amount_kes')::bigint)
+  ) then raise exception 'existing order target differs from archived source' using errcode='23505'; end if;
+
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_order_items oi
+      on oi.id=private.kp_legacy_deterministic_uuid('order-item',a.source_record_id)
+    where a.batch_id=p_batch_id and a.source_entity='shop_order_items'
+      and (oi.product_title_snapshot is distinct from a.source_payload->>'product_name'
+        or oi.unit_price_kes is distinct from (a.source_payload->>'unit_price_kes')::bigint
+        or oi.quantity is distinct from (a.source_payload->>'quantity')::integer)
+  ) then raise exception 'existing order-item target differs from archived source' using errcode='23505'; end if;
+
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_payments p
+      on p.id=private.kp_legacy_deterministic_uuid('payment',a.source_record_id)
+    where a.batch_id=p_batch_id and a.source_entity='shop_payments'
+      and (p.provider_reference is distinct from a.source_payload->>'reference'
+        or p.amount_kes is distinct from (a.source_payload->>'amount_kes')::bigint)
+  ) then raise exception 'existing payment target differs from archived source' using errcode='23505'; end if;
+
   -- Every expected source mapping must point to the deterministic target ID.
   -- A pre-existing mapping to a different target is a hard conflict, not a no-op.
   if exists(
