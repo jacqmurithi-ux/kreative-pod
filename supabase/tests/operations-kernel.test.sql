@@ -290,7 +290,7 @@ begin
       where product_id='00000000-0000-4000-8000-000000000020')<>1 then
     raise exception 'rating summary does not count only approved verified reviews';
   end if;
-end $;
+end $kp_test$;
 
 -- Creator A must not see Creator B's product or raw payment records.
 set local role authenticated;
