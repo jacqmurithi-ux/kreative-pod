@@ -11,6 +11,7 @@
     window.KP_SUPABASE_ERROR = "The secure account service could not be loaded. Refresh and try again.";
     return;
   }
+  window.KP_SUPABASE_KEY = config.publishableKey;
   window.KP_SUPABASE = window.supabase.createClient(config.url, config.publishableKey, {
     auth: {
       persistSession: true,
