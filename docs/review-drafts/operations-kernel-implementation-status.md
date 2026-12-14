@@ -60,6 +60,22 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Crawlable per-product Open Graph/Twitter HTML generation and stale-page removal are not implemented.
 - The catalogue action currently retrieves a bounded working set for server-side filtering; it needs indexed database-side filtering/ranking and explicit abuse/rate controls before production.
 
+## Product media and secure upload — first implementation pass
+
+- `supabase/review/20261214_kp_product_media_storage.review.sql` adds creator-scoped product media metadata, moderation state, MIME/size constraints and a private `kp-product-media` bucket. It is review-only and depends on the marketplace foundation.
+- The `media_upload_url` action verifies the Supabase user, active creator membership and product ownership before issuing a signed upload URL. Paths are server-generated and scoped to creator/product/media UUID.
+- The `media_finalize` action downloads the uploaded object server-side, enforces the 8 MB limit, checks JPEG/PNG/WebP file signatures (not just client MIME), and registers it as `pending` moderation. SVG and other formats are rejected.
+- Pending uploads are not returned by public catalogue reads. Creators receive a short-lived signed preview URL. Approved media are returned by the catalogue using one-hour signed URLs.
+- The private bucket is not public. No browser Storage object policies are added; uploads and signed URL creation are brokered by the trusted Edge Function.
+- GitHub Actions now applies the media SQL against a minimal Storage catalog fixture. This validates the migration DDL shape, not the Supabase Storage API or object-policy runtime.
+
+### Product media limitations / release blockers
+
+- Image dimensions, decompression-bomb limits, EXIF stripping, resizing/derivative generation and malware scanning are not implemented. Magic-byte and size checks are not a complete image-sanitization pipeline.
+- Media moderation/approval administration is not implemented. Uploaded images remain pending and therefore do not appear in public catalogue results until a trusted review operation exists.
+- Product page social-preview assets need a stable public image delivery strategy; one-hour signed URLs are not suitable as permanent Open Graph image URLs.
+- The upload path and signed-upload behaviour require integration testing against an actual isolated Supabase Storage project before production.
+
 ## Not implemented yet — release blockers
 
 1. Full creator fulfilment transition RPCs, delivery/collection confirmation and customer-safe order tracking.
