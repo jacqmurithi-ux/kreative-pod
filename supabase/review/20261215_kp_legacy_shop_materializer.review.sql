@@ -84,6 +84,21 @@ begin
     end if;
   end loop;
 
+  -- Stock balances must match the movement ledger per product at the source snapshot.
+  if exists(
+    select 1 from private.kp_legacy_shop_archive p
+    where p.batch_id=p_batch_id and p.source_entity='shop_products'
+      and (p.source_payload->>'stock_quantity')::bigint <>
+        coalesce((
+          select sum((m.source_payload->>'quantity_change')::bigint)
+          from private.kp_legacy_shop_archive m
+          where m.batch_id=p_batch_id and m.source_entity='shop_stock_movements'
+            and m.source_payload->>'product_id'=p.source_record_id
+        ),0)
+  ) then
+    raise exception 'per-product stock quantity does not match legacy stock movements' using errcode='23514';
+  end if;
+
   -- Reconcile each order independently: order amount = item lines + customisation fees.
   select count(*) into v_order_mismatch_count
   from private.kp_legacy_shop_archive o
