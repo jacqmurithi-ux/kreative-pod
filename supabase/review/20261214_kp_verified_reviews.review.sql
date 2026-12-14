@@ -215,11 +215,11 @@ create or replace function public.kp_submit_verified_product_review(
   p_review_title text default null,p_review_body text default null
 ) returns jsonb
 language sql security definer set search_path=''
-as $
+as $kp_review$
   select private.kp_submit_verified_product_review(
     p_actor_user_id,p_order_item_id,p_rating,p_review_title,p_review_body
   );
-$;
+$kp_review$;
 revoke all on function public.kp_submit_verified_product_review(uuid,uuid,smallint,text,text)
   from public,anon,authenticated;
 grant execute on function public.kp_submit_verified_product_review(uuid,uuid,smallint,text,text)
@@ -229,9 +229,9 @@ create or replace function public.kp_moderate_product_review(
   p_actor_user_id uuid,p_review_id uuid,p_state text,p_reason text default null
 ) returns jsonb
 language sql security definer set search_path=''
-as $
+as $kp_review$
   select private.kp_moderate_product_review(p_actor_user_id,p_review_id,p_state,p_reason);
-$;
+$kp_review$;
 revoke all on function public.kp_moderate_product_review(uuid,uuid,text,text)
   from public,anon,authenticated;
 grant execute on function public.kp_moderate_product_review(uuid,uuid,text,text)
