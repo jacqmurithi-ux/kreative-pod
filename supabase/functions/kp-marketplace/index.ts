@@ -361,10 +361,17 @@ Deno.serve(async (req: Request) => {
       const filterCreatorSlug = String(body.creator || "").trim().toLowerCase();
       const minRating = body.min_rating == null ? null : Math.min(5, Math.max(1, Number(body.min_rating)));
       const availability = String(body.availability || "");
+      const condition = String(body.condition || "");
+      const minPrice = body.min_price_kes == null ? null : Number(body.min_price_kes);
+      const maxPrice = body.max_price_kes == null ? null : Number(body.max_price_kes);
       if ((body.limit != null && (!Number.isInteger(Number(body.limit)) || Number(body.limit) < 1 || Number(body.limit) > 48)) ||
           (body.offset != null && (!Number.isInteger(Number(body.offset)) || Number(body.offset) < 0)) ||
           (minRating !== null && (!Number.isFinite(minRating) || minRating < 1 || minRating > 5)) ||
-          !["","in_stock","made_to_order"].includes(availability)) {
+          !["","in_stock","made_to_order"].includes(availability) ||
+          !["","new","used","made_to_order"].includes(condition) ||
+          (minPrice !== null && (!Number.isSafeInteger(minPrice) || minPrice < 0)) ||
+          (maxPrice !== null && (!Number.isSafeInteger(maxPrice) || maxPrice < 0)) ||
+          (minPrice !== null && maxPrice !== null && minPrice > maxPrice)) {
         return reply({ error: "Invalid catalogue filters" }, 400, origin);
       }
 
@@ -373,6 +380,7 @@ Deno.serve(async (req: Request) => {
         .eq("status","active").order("display_name").limit(500);
       if (creatorError) throw creatorError;
       const creators = creatorRows || [];
+      if (!creators.length) return reply({products:[],total:0,has_more:false,entry_creator:null,focused_product:null,creators:[],categories:[],sort},200,origin);
       const creatorById = new Map(creators.map((c: any) => [c.id,c]));
       const creatorBySlug = new Map(creators.map((c: any) => [c.slug,c]));
       const requestedCreator = creatorSlug ? creatorBySlug.get(creatorSlug) : null;
@@ -394,7 +402,6 @@ Deno.serve(async (req: Request) => {
         .select("id,creator_id,category_id,title,slug,description,price_kes,currency,status,condition,created_at")
         .eq("status","published").in("creator_id",creators.map((c: any) => c.id))
         .order("created_at",{ascending:false}).limit(500);
-      if (search) productQuery = productQuery.or("title.ilike.%"+search.replace(/[%_]/g,"")+"%,description.ilike.%"+search.replace(/[%_]/g,"")+"%");
       const { data: productRows, error: productError } = await productQuery;
       if (productError) throw productError;
       let rows = productRows || [];
@@ -408,10 +415,22 @@ Deno.serve(async (req: Request) => {
         const category = categories.find((c: any) => c.slug === categorySlug);
         rows = category ? rows.filter((p: any) => p.category_id === category.id) : [];
       }
+      if (search) {
+        const term = search.toLocaleLowerCase();
+        rows = rows.filter((p: any) => {
+          const creator: any = creatorById.get(p.creator_id);
+          const category: any = categoryById.get(p.category_id);
+          return [p.title,p.description,creator?.display_name,category?.name]
+            .some(value => String(value || "").toLocaleLowerCase().includes(term));
+        });
+      }
       if (filterCreatorSlug) {
         const selected = creatorBySlug.get(filterCreatorSlug);
         rows = selected ? rows.filter((p: any) => p.creator_id === selected.id) : [];
       }
+      if (condition) rows = rows.filter((p: any) => p.condition === condition);
+      if (minPrice !== null) rows = rows.filter((p: any) => Number(p.price_kes) >= minPrice);
+      if (maxPrice !== null) rows = rows.filter((p: any) => Number(p.price_kes) <= maxPrice);
       if (availability === "made_to_order") rows = rows.filter((p: any) => p.condition === "made_to_order");
 
       const productIds = [...new Set([...rows.map((p: any) => p.id), ...(focused ? [focused.id] : [])])];
