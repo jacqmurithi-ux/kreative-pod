@@ -105,7 +105,7 @@ begin
     raise exception 'payment event mutation was allowed';
   exception when sqlstate '55000' then null;
   end;
-end $;
+end $$;
 
 -- Creator A must not see Creator B's product or raw payment records.
 set local role authenticated;
@@ -123,6 +123,6 @@ begin
     raise exception 'authenticated role can read raw payments';
   exception when insufficient_privilege then null;
   end;
-end $;
+end $$;
 reset role;
 rollback;
