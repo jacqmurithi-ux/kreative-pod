@@ -181,7 +181,7 @@ begin
   from public.kp_marketplace_admins
   where user_id=p_actor_user_id and active=true;
 
-  if v_role not in ('moderator','operations','superadmin') then
+  if v_role is null or v_role not in ('moderator','operations','superadmin') then
     raise exception 'marketplace moderation permission required' using errcode='42501';
   end if;
 
@@ -205,6 +205,36 @@ $$;
 revoke all on function private.kp_moderate_product_review(uuid,uuid,text,text)
   from public,anon,authenticated;
 grant execute on function private.kp_moderate_product_review(uuid,uuid,text,text)
+  to service_role;
+
+
+-- Public PostgREST wrappers are service-role only; caller identity is supplied
+-- only after the Edge Function validates the caller's JWT with Supabase Auth.
+create or replace function public.kp_submit_verified_product_review(
+  p_actor_user_id uuid,p_order_item_id uuid,p_rating smallint,
+  p_review_title text default null,p_review_body text default null
+) returns jsonb
+language sql security definer set search_path=''
+as $
+  select private.kp_submit_verified_product_review(
+    p_actor_user_id,p_order_item_id,p_rating,p_review_title,p_review_body
+  );
+$;
+revoke all on function public.kp_submit_verified_product_review(uuid,uuid,smallint,text,text)
+  from public,anon,authenticated;
+grant execute on function public.kp_submit_verified_product_review(uuid,uuid,smallint,text,text)
+  to service_role;
+
+create or replace function public.kp_moderate_product_review(
+  p_actor_user_id uuid,p_review_id uuid,p_state text,p_reason text default null
+) returns jsonb
+language sql security definer set search_path=''
+as $
+  select private.kp_moderate_product_review(p_actor_user_id,p_review_id,p_state,p_reason);
+$;
+revoke all on function public.kp_moderate_product_review(uuid,uuid,text,text)
+  from public,anon,authenticated;
+grant execute on function public.kp_moderate_product_review(uuid,uuid,text,text)
   to service_role;
 
 -- Protect the purchase identity and review content against direct mutation.
