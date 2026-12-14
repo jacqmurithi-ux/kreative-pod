@@ -104,3 +104,13 @@ One customer checkout creates one parent order and one creator sub-order per par
 - No marketplace-specific kp_ tables were present in the inspected schema.
 - creator/dashboard.html is a static layout prototype with no login, Supabase client or live data access.
 - No schema, RLS, payment, inventory or payout changes have been applied as part of this specification.
+
+## Customer reviews and marketplace discovery
+- Customers may review only a product line they purchased after verified delivery or collection; one review per order line, with repeat reviews allowed only for a separately purchased line.
+- Ratings are tied to verified order items and cannot be submitted by the creator for their own product. Review count, average rating and moderation state are derived from visible verified-purchase reviews.
+- Recommendations combine relevance, confidence-adjusted rating, verified sales velocity, freshness and stock availability. Do not rank solely by raw average stars; a small number of reviews must not overpower a well-reviewed product.
+- Supported sorts: Recommended, Top rated, Best sellers, Most reviewed, New arrivals, Price low-to-high and Price high-to-low.
+- Common filters: category/subcategory, KES price range, minimum rating, creator, stock availability, made-to-order, condition, delivery/collection availability when coverage is modelled, and date added.
+- Search covers product title/description, category and creator name. Filters are combinable, shareable in the URL, show active chips and provide clear-all/empty states.
+- Public discovery must exclude unpublished products, suspended creators and private order/review data. Sponsored/featured placement must be clearly labelled and must not masquerade as organic ranking.
+- Automated tests must cover verified-purchase review eligibility, duplicate review prevention, Creator A/B isolation, cross-creator IDOR, forbidden financial writes, anonymous access and customer-safe order visibility.
