@@ -48,3 +48,34 @@ Therefore:
 ## Explicit production safety
 
 Do not run any of these SQL drafts or pgTAP tests against `owvvimydkjsjlrmnzvdi`. Do not insert test data into the live project. Do not modify `shop_*` tables, club-shop functions, Paystack endpoints, existing Auth users or club financial/order history. No Vercel dependency is introduced.
+
+
+## Consolidated review candidate (2026-12-14)
+
+A single ordered review candidate has been added:
+- `kp-marketplace-foundation-consolidated.review.sql`
+- It combines the original table/RLS/view definitions followed by the scoped hardening layer and additional raw-review/member privacy guards.
+- It remains a review artifact, not a timestamped/deployable migration and has not been parsed or executed by PostgreSQL.
+
+### Main-project read-only checks
+
+Project `owvvimydkjsjlrmnzvdi` is active and reports PostgreSQL 17.11. The read-only catalogue check confirmed:
+- `private` and `extensions` schemas exist.
+- `pgcrypto` is installed.
+- No `kp_*` tables exist in the inspected public/private table inventory.
+- `anon` and `authenticated` do not have BYPASSRLS; `service_role` and `postgres` do.
+- Existing public/private schema access is present; the candidate does not need to create or change existing club role assignments.
+- The current migration history includes the existing Timau Union FC shop migrations; no marketplace migration is recorded.
+
+The consolidated SQL has only been statically inspected for transaction boundaries, namespace scope, inclusion of the hardening triggers, and the added privacy guards. This is not SQL parser validation, dependency validation by PostgreSQL, or an RLS test.
+
+### Outstanding blockers
+
+- No PostgreSQL parser, Supabase CLI, Docker, or psql execution was available; pgTAP has not run.
+- The current candidate is not a complete marketplace application foundation. Guarded server-side checkout/payment/webhook, inventory, delivery/collection, ledger, payout and review operations remain to be designed and implemented.
+- Public-safe catalogue/review projections, customer-safe order access, storage policies, admin provisioning, and a complete effective-grant/function-owner audit remain outstanding.
+- Product review raw table access is deliberately withheld from authenticated clients until a privacy-safe public projection is implemented.
+- Creator membership reads are limited to a user's own membership and marketplace admins; there is no member directory.
+- The existing critical advisory for `private.shop_checkout_rate_limits` (RLS disabled) remains a separate club-shop issue. It was not changed and is outside this marketplace migration. Do not auto-enable RLS without reviewing its privileged function access and required policy.
+
+No production SQL, DDL, fixtures, or data writes were executed.
