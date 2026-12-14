@@ -107,36 +107,40 @@
   }
 
   function renderCreatorWorkspace(creators) {
-    const flat = (key) => creators.flatMap(c => Array.isArray(c[key]) ? c[key] : []);
-    const sum = (fn) => creators.reduce((total,c) => total + Number(fn(c) || 0),0);
-    const paidSales = sum(c => c.overview?.paid_sales_kes);
-    const available = sum(c => c.earnings?.available_kes);
-    const pending = sum(c => c.earnings?.pending_kes);
-    const allocated = sum(c => c.earnings?.allocated_kes);
-    const paidOut = sum(c => c.earnings?.paid_kes);
+    const financialCreators = creators.filter(c => c.financial_access);
+    const financialAccess = financialCreators.length > 0;
+    const flat = (source,key) => source.flatMap(c => Array.isArray(c[key]) ? c[key] : []);
+    const sum = (source,fn) => source.reduce((total,c) => total + Number(fn(c) || 0),0);
+    const paidSales = sum(financialCreators,c => c.overview?.paid_sales_kes);
+    const available = sum(financialCreators,c => c.earnings?.available_kes);
+    const pending = sum(financialCreators,c => c.earnings?.pending_kes);
+    const allocated = sum(financialCreators,c => c.earnings?.allocated_kes);
+    const paidOut = sum(financialCreators,c => c.earnings?.paid_kes);
     const net = pending + available + allocated + paidOut;
-    const units = sum(c => c.overview?.units_sold);
-    const outstanding = sum(c => c.overview?.orders_to_fulfil);
-    const sales = flat("sales");
-    const orders = flat("orders");
-    const payouts = flat("payouts");
-    const performance = flat("performance");
+    const units = sum(financialCreators,c => c.overview?.units_sold);
+    const outstanding = sum(creators,c => c.overview?.orders_to_fulfil);
+    const sales = flat(financialCreators,"sales");
+    const orders = flat(creators,"orders");
+    const payouts = flat(financialCreators,"payouts");
+    const performance = flat(financialCreators,"performance");
 
-    $("#overview-sales").textContent = money(paidSales);
-    $("#overview-net").textContent = money(net);
-    $("#overview-available").textContent = money(available);
+    $("#overview-sales").textContent = financialAccess ? money(paidSales) : "Restricted";
+    $("#overview-net").textContent = financialAccess ? money(net) : "Restricted";
+    $("#overview-available").textContent = financialAccess ? money(available) : "Restricted";
     $("#overview-orders").textContent = String(outstanding);
-    $("#overview-payout-15").textContent = money(available);
-    $("#overview-payout-eom").textContent = money(available);
-    $("#sales-gross").textContent = money(paidSales);
-    $("#sales-net").textContent = money(net);
-    $("#sales-units").textContent = String(units);
-    $("#payout-available").textContent = money(available);
-    $("#payout-next").textContent = money(available);
-    $("#payout-paid").textContent = money(paidOut);
+    $("#overview-payout-15").textContent = financialAccess ? money(available) : "Restricted";
+    $("#overview-payout-eom").textContent = financialAccess ? money(available) : "Restricted";
+    $("#sales-gross").textContent = financialAccess ? money(paidSales) : "Restricted";
+    $("#sales-net").textContent = financialAccess ? money(net) : "Restricted";
+    $("#sales-units").textContent = financialAccess ? String(units) : "Restricted";
+    $("#payout-available").textContent = financialAccess ? money(available) : "Restricted";
+    $("#payout-next").textContent = financialAccess ? money(available) : "Restricted";
+    $("#payout-paid").textContent = financialAccess ? money(paidOut) : "Restricted";
 
     const salesTable = $("#sales-table");
-    salesTable.innerHTML = sales.length ? sales.map(sale => {
+    salesTable.innerHTML = !financialAccess
+      ? '<tr><td colspan="6" class="table-empty">Sales and earnings are restricted to creator owners and managers.</td></tr>'
+      : sales.length ? sales.map(sale => {
       const entries = Array.isArray(sale.ledger_entries) ? sale.ledger_entries : [];
       const netAmount = entries.reduce((n,e) => n + Number(e.amount_kes || 0),0);
       const netLabel = entries.length ? money(netAmount) : "Not posted";
@@ -170,7 +174,9 @@
     bindReadyButtons($("#overview-queue"));
 
     const payoutHistory = $("#payout-history");
-    payoutHistory.innerHTML = payouts.length ? payouts.map(p =>
+    payoutHistory.innerHTML = !financialAccess
+      ? '<div class="empty-state compact"><strong>Payout details restricted</strong><p>Only creator owners and managers can view financial and payout records.</p></div>'
+      : payouts.length ? payouts.map(p =>
       '<div class="calendar-row"><div class="calendar-date"><b>' +
       escapeHtml(new Date(p.payout_date + "T12:00:00+03:00").toLocaleDateString("en-KE",{day:"2-digit",timeZone:"Africa/Nairobi"})) +
       '</b><small>' + escapeHtml(p.batch_state || "recorded") +
@@ -180,10 +186,12 @@
 
     const views = performance.reduce((n,p) => n + Number(p.views_30d || 0),0);
     const attributed = performance.reduce((n,p) => n + Number(p.attributed_orders_30d || 0),0);
-    $("#perf-views").textContent = String(views);
-    $("#perf-conversion").textContent = views ? (attributed / views * 100).toFixed(1) + "%" : "—";
-    $("#perf-repeat").textContent = "Not measured";
-    $("#performance-list").innerHTML = performance.length
+    $("#perf-views").textContent = financialAccess ? String(views) : "Restricted";
+    $("#perf-conversion").textContent = financialAccess ? (views ? (attributed / views * 100).toFixed(1) + "%" : "—") : "Restricted";
+    $("#perf-repeat").textContent = financialAccess ? "Not measured" : "Restricted";
+    $("#performance-list").innerHTML = !financialAccess
+      ? '<div class="empty-state"><strong>Performance data restricted</strong><p>Only creator owners and managers can view performance analytics.</p></div>'
+      : performance.length
       ? performance.sort((a,b) => Number(b.orders_30d || 0)-Number(a.orders_30d || 0)).map(p =>
         '<div class="calendar-row"><div class="calendar-date"><b>⌁</b><small>30 DAYS</small></div><div><strong>' +
         escapeHtml(p.title) + '</strong><p>' + escapeHtml(p.views_30d) + ' engaged visitors · ' +
