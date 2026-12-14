@@ -120,5 +120,5 @@ begin
    or exists(select 1 from public.kp_orders where id=private.kp_legacy_deterministic_uuid('order','20000000-0000-4000-8000-000000000012')) then
    raise exception 'interrupted import left partial products or orders';
  end if;
-end $;
+end $$;
 rollback;
