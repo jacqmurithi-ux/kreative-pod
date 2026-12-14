@@ -1,7 +1,8 @@
 begin;
 insert into auth.users(id,email) values
 ('00000000-0000-4000-8000-000000000001','creator@example.test'),
-('00000000-0000-4000-8000-000000000002','other@example.test')
+('00000000-0000-4000-8000-000000000002','other@example.test'),
+('00000000-0000-4000-8000-000000000003','buyer@example.test')
 on conflict do nothing;
 insert into public.kp_creators(id,slug,display_name,status)
 values('00000000-0000-4000-8000-000000000010','test-creator','Test Creator','active');
@@ -188,6 +189,125 @@ begin
   exception when sqlstate '55000' then null;
   end;
 end $$;
+
+
+-- Verified-review eligibility, duplicate prevention and public privacy projection.
+do $
+declare
+  v_checkout jsonb;
+  v_order_id uuid;
+  v_payment_ref text;
+  v_creator_order_id uuid;
+  v_order_item_id uuid;
+  v_review jsonb;
+  v_review_id uuid;
+  v_self_checkout jsonb;
+  v_self_order uuid;
+  v_self_payment text;
+  v_self_creator_order uuid;
+  v_self_item uuid;
+  v_count integer;
+begin
+  v_checkout:=private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '00000000-0000-4000-8000-000000000003','buyer@example.test',
+    repeat('6',64),'review-buyer-001',repeat('7',64)
+  );
+  v_order_id:=(v_checkout->>'order_id')::uuid;
+  select provider_reference into strict v_payment_ref from public.kp_payments where order_id=v_order_id;
+  perform private.kp_record_verified_payment('review-payment-buyer',repeat('8',64),v_payment_ref,1000,'KES','verified',now());
+  select id into strict v_creator_order_id from public.kp_creator_orders where order_id=v_order_id;
+  select id into strict v_order_item_id from public.kp_order_items where creator_order_id=v_creator_order_id;
+  update public.kp_creator_orders set status='delivered' where id=v_creator_order_id;
+  insert into public.kp_delivery_confirmations(
+    creator_order_id,confirmation_type,confirmed_by,confirmation_source,
+    confirmed_at,refund_dispute_clear,reconciliation_clear
+  ) values(v_creator_order_id,'delivery','00000000-0000-4000-8000-000000000003','customer',now(),true,true);
+
+  set local role service_role;
+  v_review:=public.kp_submit_verified_product_review(
+    '00000000-0000-4000-8000-000000000003',v_order_item_id,5,
+    'Great quality','Exactly as described.'
+  );
+  reset role;
+  if v_review->>'moderation_state'<>'pending' or v_review->>'verified_purchase'<>'true' then
+    raise exception 'verified review was not created in pending moderation state';
+  end if;
+  v_review_id:=(v_review->>'review_id')::uuid;
+
+  begin
+    set local role service_role;
+    perform public.kp_submit_verified_product_review(
+      '00000000-0000-4000-8000-000000000003',v_order_item_id,4,'Duplicate','Second review'
+    );
+    reset role;
+    raise exception 'duplicate review for same order line was accepted';
+  exception when unique_violation then
+    reset role;
+  end;
+
+  begin
+    set local role service_role;
+    perform public.kp_submit_verified_product_review(
+      '00000000-0000-4000-8000-000000000002',v_order_item_id,4,'Wrong customer','Not the buyer'
+    );
+    reset role;
+    raise exception 'non-customer was allowed to review purchase';
+  exception when insufficient_privilege then
+    reset role;
+  end;
+
+  -- The creator owner cannot review their own catalogue, even after a valid paid delivery.
+  v_self_checkout:=private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '00000000-0000-4000-8000-000000000001','creator@example.test',
+    repeat('9',64),'review-self-001',repeat('a',64)
+  );
+  v_self_order:=(v_self_checkout->>'order_id')::uuid;
+  select provider_reference into strict v_self_payment from public.kp_payments where order_id=v_self_order;
+  perform private.kp_record_verified_payment('review-payment-self',repeat('b',64),v_self_payment,1000,'KES','verified',now());
+  select id into strict v_self_creator_order from public.kp_creator_orders where order_id=v_self_order;
+  select id into strict v_self_item from public.kp_order_items where creator_order_id=v_self_creator_order;
+  update public.kp_creator_orders set status='collected' where id=v_self_creator_order;
+  insert into public.kp_delivery_confirmations(
+    creator_order_id,confirmation_type,confirmed_by,confirmation_source,
+    confirmed_at,refund_dispute_clear,reconciliation_clear
+  ) values(v_self_creator_order,'collection','00000000-0000-4000-8000-000000000001','customer',now(),true,true);
+  begin
+    set local role service_role;
+    perform public.kp_submit_verified_product_review(
+      '00000000-0000-4000-8000-000000000001',v_self_item,5,'Self rating','Not allowed'
+    );
+    reset role;
+    raise exception 'creator member self-review was accepted';
+  exception when insufficient_privilege then
+    reset role;
+  end;
+
+  -- Only a trusted marketplace moderator can make a review public.
+  insert into public.kp_marketplace_admins(user_id,role,active)
+  values('00000000-0000-4000-8000-000000000002','moderator',true);
+  set local role service_role;
+  perform public.kp_moderate_product_review(
+    '00000000-0000-4000-8000-000000000002',v_review_id,'visible','Content checked'
+  );
+  reset role;
+
+  select count(*) into v_count from public.kp_product_reviews_public
+  where product_id='00000000-0000-4000-8000-000000000020';
+  if v_count<>1 then raise exception 'public review projection did not expose exactly one approved review'; end if;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='kp_product_reviews_public'
+      and column_name in ('customer_user_id','order_item_id','moderated_by','moderation_reason')
+  ) then
+    raise exception 'public review projection exposes private fields';
+  end if;
+  if (select rating_count from public.kp_product_rating_summary
+      where product_id='00000000-0000-4000-8000-000000000020')<>1 then
+    raise exception 'rating summary does not count only approved verified reviews';
+  end if;
+end $;
 
 -- Creator A must not see Creator B's product or raw payment records.
 set local role authenticated;
