@@ -118,6 +118,34 @@ Deno.serve(async (req: Request) => {
   try { body = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return reply({ error: "Invalid request" }, 400, origin); }
 
+  if (body.action === "customer_order_history") {
+    const authorization = req.headers.get("authorization") || "";
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!authorization.startsWith("Bearer ") || !anonKey) {
+      return reply({ error: "Sign in to view your orders" }, 401, origin);
+    }
+    const authClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await authClient.auth.getUser(authorization.slice(7));
+    if (authError || !authData.user) {
+      return reply({ error: "Your session could not be verified" }, 401, origin);
+    }
+    const limit = body.limit === undefined ? 50 : Number(body.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+      return reply({ error: "Invalid order-history limit" }, 400, origin);
+    }
+    const { data: history, error: historyError } = await authClient.rpc(
+      "kp_get_customer_order_history",
+      { p_limit: limit },
+    );
+    if (historyError || !history) {
+      return reply({ error: "Customer order history is unavailable" }, 403, origin);
+    }
+    return reply(history, 200, origin);
+  }
+
   if (body.action === "media_upload_url" || body.action === "media_finalize") {
     const authorization = req.headers.get("authorization") || "";
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
