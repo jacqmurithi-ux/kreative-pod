@@ -12,17 +12,17 @@ This manifest records the exact consolidated SQL artifact currently under valida
 - Artifact: `supabase/review/20261215_kp_marketplace_single_release.candidate.sql`
 - Artifact commit: `650cd97633b02164eb0d1471c6b789dc24c6f2e5`
 - Git blob SHA: `2c1e5b4855e4e30e97737088979b29bbc36dba03`
-- SHA-256 (UTF-8 file bytes): `0baf6639c0559a4c0482045cde7a871d878cc8174928c1e2cca61bea2406a630`
+- SHA-256 (UTF-8 file bytes): `ced272b7bb7a3181a4979b4dc3a4ae392023eca8a8361de7ac346bf0f07a606f`
 - Size: 184,172 bytes; 3,676 lines
 - Composition: 16 ordered SQL components, one outer `BEGIN` and one `COMMIT`; component-level transaction wrappers removed.
-- The SHA-256 was recomputed from the fetched committed file contents after the latest candidate commit. The candidate was refreshed after a payment-event source-of-truth review; do not use prior digests. The GitHub blob SHA is available from the exact file revision in the repository.
+- The SHA-256 was recomputed from the fetched committed file contents after the latest candidate commit. The candidate was refreshed after a payment-event source-of-truth review; do not use prior digests. The GitHub blob SHA identifies the exact committed file revision.
 
 ## Validation evidence
 
-- Component-level PostgreSQL workflow run `49410457699`: passed on PostgreSQL 16 and 17.11, including Edge Function type-check, creator workspace read API and creator isolation tests.
-- Exact single-candidate workflow run `49410708163`: PostgreSQL 16 single-candidate job passed, including all five SQL test suites; PostgreSQL 17.11 was still running when this manifest was prepared.
-- Latest static-site validation run `49410812264`: passed, including JavaScript syntax checks and homepage/customer-account/creator-workspace structure checks.
-- Latest full workflow for the then-current branch head: `49410812218` (candidate and component matrices running at manifest preparation).
+- Final exact-candidate workflow run `49411509043`: all four jobs passed. Both PostgreSQL 16 and 17.11 exact-candidate jobs successfully applied this exact candidate and passed legacy archive, typed materialization/reconciliation, customer order history, creator workspace isolation/projections, and checkout/payment idempotency tests.
+- The same run's component-kernel jobs passed on PostgreSQL 16 and 17.11, including the marketplace Edge Function Deno type-check.
+- Static-site validation run `49411392812`: passed, including JavaScript syntax and static page checks.
+- Final branch head at manifest update: `870b0ab19bbd3dbe57f8ebf9c7b6585009b14364`. The pull request remains open, draft and unmerged.
 
 Passing disposable PostgreSQL tests is not a Supabase platform runtime test and does not prove production grants, Auth, PostgREST, Storage, Edge Function secrets or Paystack configuration.
 
@@ -45,13 +45,13 @@ No production SQL has been applied. A read-only production schema inspection con
 ## Release blockers before production approval
 
 1. Complete and document the production PostgreSQL 17.11 security review: actual object inventory, foreign keys, indexes, triggers, effective grants, RLS, SECURITY DEFINER owners/search paths and role boundaries. Do not blanket-revoke existing club functions or change unrelated advisors to obtain a green dashboard.
-2. Finish the end-to-end Supabase Auth/PostgREST/Storage/Edge Function runtime tests against an isolated staging project with the exact candidate; disposable PostgreSQL does not emulate those services.
-3. Complete the operations state machine for dispatch, delivery/collection confirmation and evidence, failed delivery, returns, cancellations, refunds, disputes, reconciliation holds, customer notifications and cross-creator exceptions. Production completion is the only creator state-changing action currently wired.
-4. Implement and test payout batch creation, cutoff policy, approvals, transfer recording and reconciliation. The ledger is not escrow and no automated split settlement is claimed.
-5. Complete media safety controls (dimension limits, EXIF stripping, derivatives, malware/moderation workflow) and product-specific social crawler metadata/previews.
+2. Finish end-to-end Supabase Auth/PostgREST/Storage/Edge Function runtime tests against an isolated Supabase staging branch or project with the exact candidate. The linked Supabase project currently exposes only its production `main` branch; no staging branch/project has been created, and no staging runtime test has been claimed. Provisioning a Supabase branch/project may incur charges and requires a separate cost review and approval. Disposable PostgreSQL does not emulate those services.
+3. Complete and test the operations state machine for dispatch, customer delivery/collection confirmation and evidence, failed delivery, returns, cancellations, refunds, disputes, reconciliation holds, customer notifications and cross-creator exceptions. Production completion is the only creator fulfilment state-changing action currently wired in the marketplace Edge Function.
+4. Implement and test payout batch creation, cutoff policy, approval separation, transfer recording, failure handling and reconciliation. Payout tables and creator history projections exist, but an end-to-end payout operations workflow is not yet implemented. The ledger is not escrow and no automated split settlement is claimed.
+5. Complete media safety controls (dimension limits, EXIF stripping, derivatives, malware/moderation workflow) and product-specific social crawler metadata/previews. Current media upload checks file signatures but does not complete these controls.
 6. Rehearse legacy source snapshot extraction, exact order/line/payment/stock reconciliation and idempotent import on a production-like copy. No real import has run; historical Paystack evidence must never be replayed as new sales.
 7. Complete backup/restore, rollback and cutover rehearsal, including confirmation that the existing club shop remains functional and unchanged.
-8. Re-run all CI against the final branch head and record the final candidate SHA-256, commit SHA, run IDs and test evidence in this manifest.
+8. Re-run all CI after the remaining operations and UI/runtime work; record the final candidate SHA-256, commit SHA, run IDs and test evidence in this manifest. Current PostgreSQL candidate and component tests pass, but they do not close the runtime or operations blockers.
 9. Obtain explicit approval of this exact artifact and release action before any production SQL or Pages cutover.
 
 ## Rollback and cutover posture
