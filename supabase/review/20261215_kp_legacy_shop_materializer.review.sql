@@ -261,6 +261,17 @@ begin
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_products',r_row.source_record_id,'kp_inventory',v_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
+    insert into private.kp_legacy_product_details(
+      product_id,source_product_id,image_url,product_images,size_options,color_options,
+      customization_enabled,customization_fee_kes,source_payload_sha256
+    ) values (
+      v_id,(r_row.source_record_id)::uuid,v->>'image_url',
+      coalesce(array(select jsonb_array_elements_text(coalesce(v->'product_images','[]'::jsonb))),'{}'::text[]),
+      coalesce(array(select jsonb_array_elements_text(coalesce(v->'size_options','[]'::jsonb))),'{}'::text[]),
+      coalesce(array(select jsonb_array_elements_text(coalesce(v->'color_options','[]'::jsonb))),'{}'::text[]),
+      coalesce((v->>'customization_enabled')::boolean,false),
+      nullif(v->>'customization_fee_kes','')::numeric,r_row.source_payload_sha256
+    ) on conflict(product_id) do nothing;
     v_count_products:=v_count_products+1; v_count_inventory:=v_count_inventory+1;
   end loop;
 
@@ -294,6 +305,18 @@ begin
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_orders',r_row.source_record_id,'kp_creator_orders',v_creator_order_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
+    insert into private.kp_legacy_order_private_details(
+      order_id,source_order_id,customer_name,customer_email,customer_phone,fulfillment_method,
+      delivery_details,paid_at,fulfillment_updated_at,completed_at,estimated_ready_date,
+      estimated_dispatch_date,estimated_delivery_from,estimated_delivery_to,source_payload_sha256
+    ) values (
+      v_order_id,(r_row.source_record_id)::uuid,v->>'customer_name',v->>'customer_email',
+      v->>'customer_phone',v->>'fulfillment',coalesce(v->>'delivery_details',''),
+      nullif(v->>'paid_at','')::timestamptz,nullif(v->>'fulfillment_updated_at','')::timestamptz,
+      nullif(v->>'completed_at','')::timestamptz,nullif(v->>'estimated_ready_date','')::date,
+      nullif(v->>'estimated_dispatch_date','')::date,nullif(v->>'estimated_delivery_from','')::date,
+      nullif(v->>'estimated_delivery_to','')::date,r_row.source_payload_sha256
+    ) on conflict(order_id) do nothing;
     v_count_orders:=v_count_orders+1; v_count_suborders:=v_count_suborders+1;
   end loop;
 
@@ -316,6 +339,14 @@ begin
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_order_items',r_row.source_record_id,'kp_order_items',v_item_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
+    insert into private.kp_legacy_order_item_private_details(
+      order_item_id,source_order_item_id,selected_size,selected_color,custom_name,custom_number,
+      customization_fee_kes,source_payload_sha256
+    ) values (
+      v_item_id,(r_row.source_record_id)::uuid,v->>'selected_size',v->>'selected_color',
+      v->>'custom_name',v->>'custom_number',coalesce(nullif(v->>'customization_fee_kes','')::numeric,0),
+      r_row.source_payload_sha256
+    ) on conflict(order_item_id) do nothing;
     v_count_items:=v_count_items+1;
   end loop;
 
@@ -362,6 +393,9 @@ begin
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_payments',r_row.source_record_id,'kp_payments',v_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
+    insert into private.kp_legacy_payment_evidence(payment_id,source_payment_id,provider_payload,source_payload_sha256)
+    values(v_id,(r_row.source_record_id)::uuid,coalesce(v->'provider_payload','{}'::jsonb),r_row.source_payload_sha256)
+    on conflict(payment_id) do nothing;
     v_count_payments:=v_count_payments+1;
   end loop;
 
