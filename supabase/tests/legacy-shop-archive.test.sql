@@ -41,7 +41,9 @@ values('10000000-0000-4000-8000-000000000003',
 insert into public.shop_payments(id,order_id,reference,amount_kes,status)
 values('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000002','TUF-OLD-PAY-1',1000,'success');
 insert into public.shop_stock_movements(id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
-values('10000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000001','sale',-2,6,4,'legacy order');
+values
+('10000000-0000-4000-8000-000000000007','10000000-0000-4000-8000-000000000001','opening_stock',6,0,6,'legacy opening'),
+('10000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000001','sale',-2,6,4,'legacy order');
 insert into public.shop_fulfillment_events(id,order_id,previous_status,new_status,note)
 values('10000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000002','processing','ready','ready for collection');
 
@@ -64,13 +66,13 @@ begin
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch,false);
  if v_report->>'status' <> 'archive_captured' then raise exception 'archive capture failed'; end if;
  select count(*) into v_archived from private.kp_legacy_shop_archive;
- if v_archived <> 6 then raise exception 'expected six archived rows, got %',v_archived; end if;
+ if v_archived <> 7 then raise exception 'expected six archived rows, got %',v_archived; end if;
 
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch,false);
  if (v_report->'entities'->'shop_products'->>'already_archived_unchanged')::int <> 1 then
    raise exception 'repeat import was not idempotent';
  end if;
- if (select count(*) from private.kp_legacy_shop_archive) <> 6 then
+ if (select count(*) from private.kp_legacy_shop_archive) <> 7 then
    raise exception 'repeat import duplicated rows';
  end if;
 
@@ -87,7 +89,7 @@ begin
    v_conflict := true;
  end;
  if not v_conflict then raise exception 'changed source must abort write import'; end if;
- if (select count(*) from private.kp_legacy_shop_archive) <> 6 then
+ if (select count(*) from private.kp_legacy_shop_archive) <> 7 then
    raise exception 'conflicting import must roll back rows inserted earlier in same call';
  end if;
 end $$;
