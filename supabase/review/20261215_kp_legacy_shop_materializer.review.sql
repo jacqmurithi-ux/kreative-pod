@@ -52,6 +52,18 @@ begin
     raise exception 'legacy products are already bound to a different creator' using errcode='23505';
   end if;
 
+  -- If a source row was imported before, its canonical payload must be identical.
+  -- Changes require a separately reviewed correction workflow; never overwrite history.
+  if exists(
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+    where a.batch_id=p_batch_id and m.source_payload_sha256<>a.source_payload_sha256
+  ) then
+    raise exception 'previously imported source row changed; correction workflow required' using errcode='23514';
+  end if;
+
   -- Every one of the six source tables must have a complete archive snapshot.
   for a in select unnest(array['shop_products','shop_orders','shop_order_items','shop_payments','shop_stock_movements','shop_fulfillment_events']) entity loop
     execute format('select count(*) from public.%I',a.entity) into v_source_count;
@@ -221,6 +233,12 @@ begin
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
       a.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
     ) on conflict(provider_event_id) do nothing;
+    if not exists(select 1 from public.kp_payment_state_events e
+      where e.provider_event_id='legacy_import:'||a.source_record_id
+        and e.payment_id=v_id and e.amount_kes=v_amount::bigint
+        and e.payload_sha256=a.source_payload_sha256) then
+      raise exception 'legacy payment state event conflicts with existing event %',a.source_record_id using errcode='23505';
+    end if;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_payments',a.source_record_id,'kp_payments',v_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
