@@ -53,7 +53,7 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 
 ### Public catalogue still incomplete
 
-- Product media schema, Storage bucket policies, upload validation and approved image delivery are not implemented; the endpoint currently returns `image_url: null`.
+- Product media schema and first-pass upload validation are now drafted. The catalogue returns short-lived signed URLs for approved images. A complete sanitized derivative pipeline and permanent social-preview image delivery are still missing.
 - Share-token creation, hashed share-link storage, visit/conversion events and order attribution are not implemented. Current homepage share buttons still generate creator/product query links, but attribution is not yet recorded.
 - Public review submission and privacy-safe review DTO are not implemented. Rating aggregates are read from the existing rating summary view.
 - The homepage does not yet have a configured deployed API URL; no function has been deployed and no production catalogue is live.
@@ -74,7 +74,27 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Image dimensions, decompression-bomb limits, EXIF stripping, resizing/derivative generation and malware scanning are not implemented. Magic-byte and size checks are not a complete image-sanitization pipeline.
 - Media moderation/approval administration is not implemented. Uploaded images remain pending and therefore do not appear in public catalogue results until a trusted review operation exists.
 - Product page social-preview assets need a stable public image delivery strategy; one-hour signed URLs are not suitable as permanent Open Graph image URLs.
+- Supabase documents Storage image transformations as Pro-plan-and-above. Because this project must remain on Free, the implementation must not depend on that feature or incur transformation charges. A pinned WebAssembly image-processing pipeline (or another zero-cost controlled derivative build) must be validated before approval. Supabase's Edge Function image-manipulation guidance warns that large image processing can exceed function CPU/memory limits.
 - The upload path and signed-upload behaviour require integration testing against an actual isolated Supabase Storage project before production.
+
+## Share attribution schema — first implementation pass
+
+- `supabase/review/20261214_kp_share_attribution.review.sql` adds opaque-link storage using SHA-256 token hashes; the raw share token is not persisted.
+- Share links are tied by composite foreign keys to the exact product and creator. Event rows are similarly constrained so an event cannot be assigned to another creator's product.
+- The event model supports share opens, product views, add-to-cart, checkout-started and attributed-purchase events, with deduplication keys and a unique purchase attribution per order/share link.
+- Order items can retain a share-link reference and token hash. This is the intended attribution boundary: creator credit is attached only to the matching purchased line, never to other creators' lines in a mixed basket.
+- GitHub Actions run **49351017474** passed after applying this schema in the disposable PostgreSQL harness.
+
+### Share attribution still incomplete
+
+- The Edge Function does not yet issue or resolve share tokens, record engagement events, or pass attribution through checkout.
+- No homepage or creator dashboard sharing UI is connected to this schema. Do not describe attribution as live.
+- Conversion windows, visitor pseudonymization, bot filtering, consent/privacy wording and creator-visible analytics still need explicit design and tests.
+
+## Implementation constraints discovered
+
+- The project must remain on Supabase Free. Supabase's current Storage image-transformation documentation states that image resizing is available on Pro and above; do not rely on it for this project.
+- Supabase documents WebAssembly-based image manipulation for Edge Functions, while warning about memory/CPU limits for large images. Any derivative pipeline must be pinned, size-limited and tested within Free-tier constraints before adoption.
 
 ## Not implemented yet — release blockers
 
