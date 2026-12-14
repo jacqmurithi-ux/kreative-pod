@@ -138,7 +138,7 @@ Deno.serve(async (req: Request) => {
       global: { headers: { Authorization: authorization } },
       auth: { persistSession: false, autoRefreshToken: false },
     });
-    const { data: userData, error: userError } = await authClient.auth.getUser();
+    const { data: userData, error: userError } = await authClient.auth.getUser(authorization.slice(7));
     if (userError || !userData.user) {
       return reply({ error: "Your session could not be verified" }, 401, origin);
     }
