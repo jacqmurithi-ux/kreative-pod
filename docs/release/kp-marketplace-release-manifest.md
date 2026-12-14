@@ -11,7 +11,7 @@ This manifest records the exact consolidated SQL artifact currently under valida
 - Pull request: https://github.com/jacqmurithi-ux/kreative-pod/pull/1
 - Artifact: `supabase/review/20261215_kp_marketplace_single_release.candidate.sql`
 - Artifact commit: `650cd97633b02164eb0d1471c6b789dc24c6f2e5`
-- Git blob SHA: `[current candidate blob SHA verified in repository]`
+- Git blob SHA: `2c1e5b4855e4e30e97737088979b29bbc36dba03`
 - SHA-256 (UTF-8 file bytes): `0baf6639c0559a4c0482045cde7a871d878cc8174928c1e2cca61bea2406a630`
 - Size: 184,172 bytes; 3,676 lines
 - Composition: 16 ordered SQL components, one outer `BEGIN` and one `COMMIT`; component-level transaction wrappers removed.
