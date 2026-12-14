@@ -44,7 +44,8 @@
   document.querySelectorAll("[data-go]").forEach(button => button.addEventListener("click", () => showView(button.dataset.go)));
   $("#mobileMenu").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
 
-  function renderProducts(products, creators) {
+  function renderProducts(products, creators, inventory = []) {
+    const inventoryByProduct = new Map(inventory.map(item => [item.product_id,item]));
     const creatorById = new Map(creators.map(c => [c.id,c]));
     if (!products.length) {
       productList.innerHTML = '<div class="empty-state"><span class="empty-icon">◇</span><strong>No products found yet</strong><p>Products attached to your creator account will appear here.</p></div>';
@@ -58,7 +59,10 @@
         '<h3>' + escapeHtml(product.title) + '</h3><p>' + escapeHtml(creator?.display_name || "Your creator profile") +
         (product.condition ? " · " + escapeHtml(product.condition.replaceAll("_"," ")) : "") + '</p></div>' +
         '<strong class="creator-product-price">' + money(product.price_kes) + '</strong>' +
-        (published ? '<button class="primary-button creator-share-button" type="button" data-share-product="' + escapeHtml(product.id) + '">Create share link</button>' :
+        '<p class="creator-product-stock">' + (inventoryByProduct.has(product.id)
+          ? 'Available stock: ' + Math.max(0,Number(inventoryByProduct.get(product.id).quantity_on_hand)-Number(inventoryByProduct.get(product.id).quantity_reserved))
+          : 'Stock record unavailable') + '</p>' +
+        (published ? '<button class="primary-button creator-share-button' type="button" data-share-product="' + escapeHtml(product.id) + '">Create share link</button>' :
         '<span class="creator-share-unavailable">Share available after publication</span>') +
         '</article>';
     }).join("");
@@ -244,6 +248,14 @@
     const activeCreators = (creators || []).filter(c => c.status === "active");
     const activeIds = new Set(activeCreators.map(c => c.id));
     const ownProducts = (products || []).filter(p => activeIds.has(p.creator_id));
+    const productIds = ownProducts.map(p => p.id);
+    let inventory = [];
+    if (productIds.length) {
+      const {data:inventoryRows,error:inventoryError} = await authClient
+        .from("kp_inventory").select("product_id,quantity_on_hand,quantity_reserved")
+        .in("product_id",productIds);
+      if (!inventoryError) inventory = inventoryRows || [];
+    }
     const workspaceCreators = (workspaceResult?.creators || []).filter(c => activeIds.has(c.creator_id));
     const productsByCreator = new Map(activeCreators.map(c => [c.id,[]]));
     ownProducts.forEach(p => productsByCreator.get(p.creator_id)?.push(p));
@@ -253,7 +265,7 @@
     $("#creator-avatar").textContent = (activeCreators[0]?.display_name || "KP").slice(0,2).toUpperCase();
     setStatus("CONNECTED", "Authenticated creator workspace loaded from verified marketplace records. Financial and order data is scoped to your active creator memberships.", "success");
     signOutButton.hidden = false;
-    renderProducts(ownProducts, activeCreators);
+    renderProducts(ownProducts, activeCreators, inventory);
     renderCreatorWorkspace(workspaceCreators);
   }
 
