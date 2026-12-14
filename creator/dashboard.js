@@ -150,6 +150,9 @@
       : '<div class="empty-state"><span class="empty-icon">⌁</span><strong>No discovery activity yet</strong><p>Performance metrics will appear when real product engagement and verified sales are recorded.</p></div>';
 
     const ownProducts = creators.flatMap(c => c.products || []);
+    $("#products-published").textContent = String(ownProducts.filter(p => p.status === "published").length);
+    $("#products-review").textContent = String(ownProducts.filter(p => p.status === "pending_review").length);
+    $("#products-low-stock").textContent = "Not configured";
     $("#overview-catalogue").innerHTML = ownProducts.length
       ? '<div class="creator-products">' + ownProducts.slice(0,4).map(p =>
         '<p><strong>' + escapeHtml(p.title) + '</strong> · ' + money(p.price_kes) + '</p>'
