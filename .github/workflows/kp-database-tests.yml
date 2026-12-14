@@ -93,5 +93,9 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_verified_reviews.review.sql
       - name: Apply product discovery metrics review SQL
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_product_discovery_metrics.review.sql
+      - name: Apply authenticated creator workspace read API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_creator_workspace_read_api.review.sql
+      - name: Run creator workspace isolation and projection tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-workspace-read-api.test.sql
       - name: Run checkout and payment idempotency tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
