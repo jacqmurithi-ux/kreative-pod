@@ -31,6 +31,7 @@ declare
   v_event_type text; v_amount numeric; v_price numeric;
   v_archived_count bigint; v_source_count bigint;
   v_order_mismatch_count bigint; v_payment_mismatch_count bigint;
+  v_snapshot_check jsonb;
 begin
   perform pg_advisory_xact_lock(hashtextextended('kp-legacy-materialize:'||p_batch_id::text,0));
   if not exists(select 1 from public.kp_migration_batches b where b.id=p_batch_id
@@ -40,6 +41,13 @@ begin
   select id into v_creator from public.kp_creators where id=p_creator_id and status='active';
   if v_creator is null then
     raise exception 'verified active Timau Union FC marketplace creator is required' using errcode='23514';
+  end if;
+
+  -- Re-check the live source against the captured archive and hold SHARE locks
+  -- for this transaction. No typed rows are materialized from a stale snapshot.
+  v_snapshot_check:=private.kp_capture_legacy_shop_snapshot(p_batch_id,true);
+  if v_snapshot_check->>'status'<>'preview_only' then
+    raise exception 'legacy source changed or no longer reconciles with archived snapshot' using errcode='23514';
   end if;
 
   -- A deterministic creator binding must never silently change between retries.
