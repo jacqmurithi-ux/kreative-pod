@@ -11,8 +11,10 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'docs/review-drafts/**'
       - 'supabase/review/**'
       - 'supabase/tests/**'
+      - 'supabase/functions/**'
       - '.github/workflows/kp-database-tests.yml'
 
 jobs:
