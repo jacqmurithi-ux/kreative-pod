@@ -754,6 +754,7 @@ begin
       m.batch_id mapped_batch_id,
       (m.id is not null) mapping_exists,
       (m.id is not null and m.target_record_id=e.target_record_id) mapping_matches,
+      (m.id is not null and m.source_payload_sha256=e.source_payload_sha256) mapping_payload_matches,
       case e.target_entity
         when 'kp_products' then exists(select 1 from public.kp_products p where p.id=e.target_record_id)
         when 'kp_inventory' then exists(select 1 from public.kp_inventory i where i.product_id=e.target_record_id)
@@ -825,12 +826,13 @@ begin
     'mapping_rows_present',count(*) filter(where mapping_exists),
     'missing_mappings',count(*) filter(where not mapping_exists),
     'wrong_target_mappings',count(*) filter(where mapping_exists and not mapping_matches),
+    'payload_hash_mismatches',count(*) filter(where mapping_exists and not mapping_payload_matches),
     'missing_target_rows',count(*) filter(where not target_exists),
     'target_content_mismatches',count(*) filter(where target_exists and not target_content_matches),
     'missing_private_detail_rows',count(*) filter(where not private_details_exist),
     'duplicate_source_mappings',(select n from duplicate_source),
     'duplicate_target_mappings',(select n from duplicate_target),
-    'status',case when count(*) filter(where not mapping_exists or (mapping_exists and not mapping_matches)
+    'status',case when count(*) filter(where not mapping_exists or (mapping_exists and (not mapping_matches or not mapping_payload_matches))
       or not target_exists or (target_exists and not target_content_matches) or not private_details_exist)=0
       and (select n from duplicate_source)=0 and (select n from duplicate_target)=0
       then 'reconciled' else 'incomplete' end,
@@ -839,14 +841,14 @@ begin
         'expected_target_rows',x.expected_target_rows,'mapped_target_rows',x.mapped_target_rows)
         order by x.source_entity),'[]'::jsonb)
       from (select source_entity,count(distinct source_record_id) source_rows,count(*) expected_target_rows,
-        count(*) filter(where mapping_exists and mapping_matches and target_exists) mapped_target_rows
+        count(*) filter(where mapping_exists and mapping_matches and mapping_payload_matches and target_exists) mapped_target_rows
         from inspected group by source_entity) x
     ),
     'rows',coalesce(jsonb_agg(jsonb_build_object(
       'source_entity',source_entity,'source_record_id',source_record_id,
       'target_entity',target_entity,'expected_target_record_id',target_record_id,
       'mapped_target_record_id',mapped_target_record_id,'mapped_batch_id',mapped_batch_id,
-      'mapping_exists',mapping_exists,'mapping_matches',mapping_matches,
+      'mapping_exists',mapping_exists,'mapping_matches',mapping_matches,'mapping_payload_matches',mapping_payload_matches,
       'target_exists',target_exists,'target_content_matches',target_content_matches,
       'private_details_exist',private_details_exist,
       'source_payload_sha256',source_payload_sha256,
