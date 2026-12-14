@@ -122,7 +122,6 @@ begin
     creator_order_id,clearance_type,cleared,reason
   ) values(v_creator_order_id,'refund_dispute',false,'Test active dispute hold');
 
-  set local role service_role;
   begin
     perform public.kp_mark_production_complete(
       v_creator_order_id,'00000000-0000-4000-8000-000000000001',
@@ -131,7 +130,6 @@ begin
     raise exception 'production completion ignored an active dispute hold';
   exception when sqlstate '55000' then null;
   end;
-  reset role;
 
   insert into public.kp_delivery_clearance_events(
     creator_order_id,clearance_type,cleared,reason
@@ -140,7 +138,6 @@ begin
     creator_order_id,clearance_type,cleared,reason
   ) values(v_creator_order_id,'reconciliation',true,'Test reconciliation clear');
 
-  set local role service_role;
   v_production_result := public.kp_mark_production_complete(
     v_creator_order_id,'00000000-0000-4000-8000-000000000001',
     'Test production completed','test:evidence:production-001'
@@ -156,7 +153,6 @@ begin
   if v_production_result->>'replayed' <> 'true' then
     raise exception 'production completion retry was not idempotent';
   end if;
-  reset role;
 
   if (select state from public.kp_ledger_state_events
       where ledger_entry_id in (
@@ -224,37 +220,29 @@ begin
     confirmed_at,refund_dispute_clear,reconciliation_clear
   ) values(v_creator_order_id,'delivery','00000000-0000-4000-8000-000000000003','customer',now(),true,true);
 
-  set local role service_role;
   v_review:=public.kp_submit_verified_product_review(
     '00000000-0000-4000-8000-000000000003',v_order_item_id,5,
     'Great quality','Exactly as described.'
   );
-  reset role;
   if v_review->>'moderation_state'<>'pending' or v_review->>'verified_purchase'<>'true' then
     raise exception 'verified review was not created in pending moderation state';
   end if;
   v_review_id:=(v_review->>'review_id')::uuid;
 
   begin
-    set local role service_role;
     perform public.kp_submit_verified_product_review(
       '00000000-0000-4000-8000-000000000003',v_order_item_id,4,'Duplicate','Second review'
     );
-    reset role;
     raise exception 'duplicate review for same order line was accepted';
   exception when unique_violation then
-    reset role;
   end;
 
   begin
-    set local role service_role;
     perform public.kp_submit_verified_product_review(
       '00000000-0000-4000-8000-000000000002',v_order_item_id,4,'Wrong customer','Not the buyer'
     );
-    reset role;
     raise exception 'non-customer was allowed to review purchase';
   exception when insufficient_privilege then
-    reset role;
   end;
 
   -- The creator owner cannot review their own catalogue, even after a valid paid delivery.
@@ -274,24 +262,19 @@ begin
     confirmed_at,refund_dispute_clear,reconciliation_clear
   ) values(v_self_creator_order,'collection','00000000-0000-4000-8000-000000000001','customer',now(),true,true);
   begin
-    set local role service_role;
     perform public.kp_submit_verified_product_review(
       '00000000-0000-4000-8000-000000000001',v_self_item,5,'Self rating','Not allowed'
     );
-    reset role;
     raise exception 'creator member self-review was accepted';
   exception when insufficient_privilege then
-    reset role;
   end;
 
   -- Only a trusted marketplace moderator can make a review public.
   insert into public.kp_marketplace_admins(user_id,role,active)
   values('00000000-0000-4000-8000-000000000002','moderator',true);
-  set local role service_role;
   perform public.kp_moderate_product_review(
     '00000000-0000-4000-8000-000000000002',v_review_id,'visible','Content checked'
   );
-  reset role;
 
   select count(*) into v_count from public.kp_product_reviews_public
   where product_id='00000000-0000-4000-8000-000000000020';
