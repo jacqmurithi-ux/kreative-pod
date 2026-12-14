@@ -6,14 +6,26 @@
  */
 (() => {
   const $ = (selector) => document.querySelector(selector);
-  const state = { creator: "", product: "", search: "", sort: "recommended", category: "", filterCreator: "", rating: "", stock: "", offset: 0, limit: 18, loading: false };
+  const state = { creator: query.get("creator") || "", product: query.get("product") || "", search: query.get("q") || "", sort: query.get("sort") || "recommended", category: query.get("category") || "", filterCreator: query.get("by") || "", rating: query.get("rating") || "", stock: query.get("stock") || "", condition: query.get("condition") || "", minPrice: query.get("min_price") || "", maxPrice: query.get("max_price") || "", offset: 0, limit: 18, loading: false, requestId: 0 };
   const config = window.KP_CONFIG || {};
   const apiUrl = typeof config.marketplaceApi === "string" ? config.marketplaceApi : "";
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
   const money = (value) => new Intl.NumberFormat("en-KE", { style:"currency", currency:"KES", maximumFractionDigits:0 }).format(Number(value || 0));
   const query = new URLSearchParams(location.search);
-  state.creator = query.get("creator") || "";
-  state.product = query.get("product") || "";
+  $("#product-search").value = state.search;
+  $("#sort-products").value = state.sort;
+  $("#filter-rating").value = state.rating;
+  $("#filter-stock").value = state.stock;
+  $("#filter-condition").value = state.condition;
+  $("#filter-min-price").value = state.minPrice;
+  $("#filter-max-price").value = state.maxPrice;
+
+  function syncUrl() {
+    const params = new URLSearchParams();
+    const values = {creator:state.creator,product:state.product,q:state.search,sort:state.sort,category:state.category,by:state.filterCreator,rating:state.rating,stock:state.stock,condition:state.condition,min_price:state.minPrice,max_price:state.maxPrice};
+    for (const [key,value] of Object.entries(values)) if (value) params.set(key,value);
+    history.replaceState({}, "", location.pathname + (params.toString() ? "?" + params.toString() : "") + "#shop");
+  }
 
   $("#year").textContent = new Date().getFullYear();
 
@@ -72,6 +84,45 @@
     }
   }
 
+  function renderFocusedProduct(product, creator) {
+    const panel = $("#focused-product");
+    if (!product) { panel.hidden = true; panel.innerHTML = ""; return; }
+    panel.hidden = false;
+    const image = product.image_url ? '<img loading="lazy" src="' + escapeHtml(product.image_url) + '" alt="' + escapeHtml(product.image_alt || product.title) + '">' : '<div class="product-image-fallback">✳</div>';
+    panel.innerHTML = '<div class="focused-product-copy"><p class="eyebrow">SHARED BY ' + escapeHtml(creator?.display_name || product.creator_name) + '</p><h3>' + escapeHtml(product.title) + '</h3><p>' + escapeHtml(product.description || "Discover this creator’s work and explore more from the union.") + '</p><div class="focused-product-actions"><strong>' + money(product.price_kes) + '</strong><button class="button button-dark" id="share-focused-product" type="button">Share product ↗</button></div></div><div class="focused-product-image">' + image + '</div>';
+    $("#share-focused-product").addEventListener("click", () => shareProduct(product));
+  }
+
+  function renderActiveFilters() {
+    const host = $("#active-context");
+    host.querySelectorAll(".filter-chip").forEach(node => node.remove());
+    const chips = [];
+    if (state.search) chips.push(["Search: " + state.search,"search"]);
+    if (state.category) chips.push(["Category: " + ($("#filter-category").selectedOptions[0]?.textContent || state.category),"category"]);
+    if (state.filterCreator) chips.push(["Creator: " + ($("#filter-creator").selectedOptions[0]?.textContent || state.filterCreator),"filterCreator"]);
+    if (state.rating) chips.push([state.rating + "★ and up","rating"]);
+    if (state.stock) chips.push(["In stock","stock"]);
+    if (state.condition) chips.push([state.condition.replace("_"," "),"condition"]);
+    if (state.minPrice) chips.push(["From " + money(state.minPrice),"minPrice"]);
+    if (state.maxPrice) chips.push(["Up to " + money(state.maxPrice),"maxPrice"]);
+    for (const [label,key] of chips) {
+      const chip = document.createElement("button");
+      chip.type = "button"; chip.className = "filter-chip"; chip.textContent = label + " ×";
+      chip.addEventListener("click", () => {
+        const map = {search:"search",category:"category",filterCreator:"filterCreator",rating:"rating",stock:"stock",condition:"condition",minPrice:"minPrice",maxPrice:"maxPrice"};
+        state[map[key]] = "";
+        const selectors = {search:"#product-search",category:"#filter-category",filterCreator:"#filter-creator",rating:"#filter-rating",stock:"#filter-stock",condition:"#filter-condition",minPrice:"#filter-min-price",maxPrice:"#filter-max-price"};
+        $(selectors[key]).value = "";
+        syncUrl(); loadCatalogue();
+      });
+      host.append(chip);
+    }
+    if (chips.length) {
+      const clear = document.createElement("button"); clear.type="button"; clear.className="filter-chip filter-chip-clear"; clear.textContent="Clear all";
+      clear.addEventListener("click", () => $("#clear-filters").click()); host.append(clear); host.hidden=false;
+    } else if (!state.creator) host.hidden=true;
+  }
+
   function renderProducts(products, append = false) {
     const grid = $("#product-grid");
     if (!append) grid.innerHTML = "";
@@ -87,7 +138,8 @@
         '<button class="product-share" type="button" data-share="' + escapeHtml(product.id) + '" aria-label="Share ' + escapeHtml(product.title) + '">↗</button>' +
         '<div class="product-meta"><span>' + escapeHtml(product.category_name || "CREATOR PICK") + '</span><span class="product-rating">' + (product.rating_count ? "★ " + Number(product.average_rating).toFixed(1) + " · " + Number(product.rating_count) : "New") + '</span></div>' +
         '<h4>' + escapeHtml(product.title) + '</h4><div class="product-price">' + money(product.price_kes) + '</div>' +
-        '<div class="product-creator">by ' + escapeHtml(product.creator_name) + '</div>';
+        '<div class="product-creator">by ' + escapeHtml(product.creator_name) + '</div>' +
+        '<div class="product-card-status">' + (product.condition === "made_to_order" ? "Made to order" : product.in_stock ? "In stock" : "Currently unavailable") + '</div>';
       card.querySelector(".product-share").addEventListener("click", () => shareProduct(product));
       grid.append(card);
     }
@@ -156,6 +208,9 @@
           creator: state.filterCreator,
           min_rating: state.rating ? Number(state.rating) : null,
           availability: state.stock || null,
+          condition: state.condition || null,
+          min_price_kes: state.minPrice === "" ? null : Number(state.minPrice),
+          max_price_kes: state.maxPrice === "" ? null : Number(state.maxPrice),
           limit: state.limit,
           offset: state.offset
         })
@@ -163,7 +218,11 @@
       if (!response.ok) throw new Error("Catalogue unavailable");
       const data = await response.json();
       if (!Array.isArray(data.products)) throw new Error("Catalogue response is invalid");
-      renderProducts(data.products, append);
+      if (!append && state.product && data.focused_product) {
+        const focused = data.products.find(product => product.slug === state.product);
+        renderFocusedProduct(focused || null, data.entry_creator);
+        renderProducts(focused ? data.products.filter(product => product.id !== focused.id) : data.products, false);
+      } else renderProducts(data.products, append);
       renderCreators(data.creators || []);
       updateCreatorContext(data);
       $("#result-count").textContent = (data.total ?? data.products.length) + " products";
@@ -172,9 +231,8 @@
       const more = data.has_more === true;
       $("#pagination").hidden = !more;
       state.offset += data.products.length;
-      if (state.product && data.focused_product) {
-        $("#catalogue-heading").textContent = "More from " + (data.entry_creator?.display_name || "this creator");
-      }
+      if (state.product && data.focused_product) $("#catalogue-heading").textContent = "More from " + (data.entry_creator?.display_name || "this creator");
+      renderActiveFilters();
     } catch {
       $("#result-count").textContent = "Catalogue temporarily unavailable";
       if (!append) $("#product-grid").innerHTML = '<div class="catalogue-empty"><div class="empty-symbol">✳</div><h3>We’ll be back shortly.</h3><p>Product discovery is temporarily unavailable. Please try again in a moment.</p></div>';
@@ -187,19 +245,20 @@
   $("#product-search").addEventListener("input", (event) => {
     state.search = event.target.value.trim();
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => loadCatalogue(), 300);
+    searchTimer = setTimeout(() => { syncUrl(); loadCatalogue(); }, 300);
   });
-  $("#sort-products").addEventListener("change", (event) => { state.sort = event.target.value; loadCatalogue(); });
-  $("#filter-category").addEventListener("change", (event) => { state.category = event.target.value; loadCatalogue(); });
-  $("#filter-creator").addEventListener("change", (event) => { state.filterCreator = event.target.value; loadCatalogue(); });
-  $("#filter-rating").addEventListener("change", (event) => { state.rating = event.target.value; loadCatalogue(); });
-  $("#filter-stock").addEventListener("change", (event) => { state.stock = event.target.value; loadCatalogue(); });
+  $("#sort-products").addEventListener("change", (event) => { state.sort = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-category").addEventListener("change", (event) => { state.category = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-creator").addEventListener("change", (event) => { state.filterCreator = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-rating").addEventListener("change", (event) => { state.rating = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-stock").addEventListener("change", (event) => { state.stock = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-condition").addEventListener("change", (event) => { state.condition = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-min-price").addEventListener("change", (event) => { state.minPrice = event.target.value; syncUrl(); loadCatalogue(); });
+  $("#filter-max-price").addEventListener("change", (event) => { state.maxPrice = event.target.value; syncUrl(); loadCatalogue(); });
   $("#clear-filters").addEventListener("click", () => {
-    state.category = state.filterCreator = state.rating = state.stock = "";
-    $("#filter-category").value = $("#filter-creator").value = $("#filter-rating").value = $("#filter-stock").value = "";
-    $("#product-search").value = "";
-    state.search = "";
-    loadCatalogue();
+    state.category = state.filterCreator = state.rating = state.stock = state.condition = state.minPrice = state.maxPrice = state.search = "";
+    ["#filter-category","#filter-creator","#filter-rating","#filter-stock","#filter-condition","#filter-min-price","#filter-max-price","#product-search"].forEach(selector => $(selector).value = "");
+    syncUrl(); loadCatalogue();
   });
   $("#load-more").addEventListener("click", () => loadCatalogue(true));
 
