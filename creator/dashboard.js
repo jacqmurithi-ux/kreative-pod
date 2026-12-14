@@ -71,6 +71,41 @@
     dateStyle:"medium", timeStyle:"short", timeZone:"Africa/Nairobi"
   }).format(new Date(value)) : "—";
 
+  async function completeProduction(creatorOrderId, button) {
+    if (!authClient || !apiUrl || !window.confirm("Confirm that production is complete and this order is ready for dispatch or collection?")) return;
+    const {data:{session}} = await authClient.auth.getSession();
+    if (!session?.access_token) {
+      setStatus("SESSION EXPIRED", "Sign in again before updating fulfilment.", "warning");
+      authPanel.hidden = false;
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Updating…";
+    try {
+      const response = await fetch(apiUrl, {
+        method:"POST",
+        headers:{
+          "Content-Type":"application/json",
+          "apikey":authClient.supabaseKey,
+          "Authorization":"Bearer " + session.access_token
+        },
+        body:JSON.stringify({
+          action:"creator_production_complete",
+          creator_order_id:creatorOrderId,
+          reason:"Creator confirmed production complete and ready for dispatch or collection."
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "The order could not be updated.");
+      setStatus("ORDER READY", "Production completion was recorded. Eligible earnings were evaluated against payment and active holds.", "success");
+      await refreshSession();
+    } catch (error) {
+      button.disabled = false;
+      button.textContent = "Mark production complete";
+      setStatus("UPDATE NOT COMPLETED", error.message || "Please retry.", "error");
+    }
+  }
+
   function renderCreatorWorkspace(creators) {
     const flat = (key) => creators.flatMap(c => Array.isArray(c[key]) ? c[key] : []);
     const sum = (fn) => creators.reduce((total,c) => total + Number(fn(c) || 0),0);
@@ -120,12 +155,19 @@
       '</strong><p>' + escapeHtml(formatDate(order.created_at)) + ' · ' +
       (order.items || []).map(item => escapeHtml(item.title) + ' × ' + escapeHtml(item.quantity)).join(", ") +
       '</p><small>' + escapeHtml((order.timeline || []).map(e => String(e.event || "").replaceAll("_"," ")).join(" · ") || "No fulfilment events recorded") +
-      '</small></div></article>'
+      '</small>' + (order.status === "processing"
+        ? '<button class="primary-button" type="button" data-ready-order="' + escapeHtml(order.creator_order_id) + '">Mark production complete</button>'
+        : '') + '</div></article>'
     ).join("") : '<div class="empty-state"><span class="empty-icon">▤</span><strong>No creator orders yet</strong><p>There are no order records assigned to your active creator membership.</p></div>';
     $("#orders-list").innerHTML = orderMarkup;
+    const bindReadyButtons = (container) => container.querySelectorAll("[data-ready-order]").forEach(button =>
+      button.addEventListener("click", () => completeProduction(button.dataset.readyOrder, button))
+    );
+    bindReadyButtons($("#orders-list"));
     $("#overview-queue").innerHTML = orders.length
       ? orderMarkup
       : '<div class="empty-state"><span class="empty-icon">▤</span><strong>No orders need attention</strong><p>There are no creator orders assigned to your account.</p></div>';
+    bindReadyButtons($("#overview-queue"));
 
     const payoutHistory = $("#payout-history");
     payoutHistory.innerHTML = payouts.length ? payouts.map(p =>
