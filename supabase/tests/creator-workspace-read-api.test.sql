@@ -1,7 +1,7 @@
 \set ON_ERROR_STOP on
 begin;
 
-do $$
+do $fixture$
 declare
   u1 uuid := '10000000-0000-4000-8000-000000000001';
   u2 uuid := '10000000-0000-4000-8000-000000000002';
@@ -22,31 +22,24 @@ begin
   insert into auth.users(id,email) values
     (u1,'creator-one@example.test'),(u2,'creator-two@example.test')
   on conflict (id) do nothing;
-
   insert into public.kp_creators(id,slug,display_name,status) values
     (c1,'workspace-one-test','Workspace One','active'),
     (c2,'workspace-two-test','Workspace Two','active')
   on conflict (id) do nothing;
-
   insert into public.kp_creator_members(creator_id,user_id,membership_role,status) values
     (c1,u1,'owner','active'),(c2,u2,'owner','active')
   on conflict (creator_id,user_id) do nothing;
-
-  insert into public.kp_products(id,creator_id,title,slug,price_kes,currency,status)
-  values
+  insert into public.kp_products(id,creator_id,title,slug,price_kes,currency,status) values
     (p1,c1,'Creator One Product','workspace-one-product',1000,'KES','published'),
     (p2,c2,'Creator Two Product','workspace-two-product',2000,'KES','published')
   on conflict (id) do nothing;
-
   insert into public.kp_orders(id,customer_email,order_number,total_kes,payment_state) values
     (o1,'private-one@example.test','KP-WORKSPACE-ONE',1000,'verified'),
     (o2,'private-two@example.test','KP-WORKSPACE-TWO',2000,'verified')
   on conflict (id) do nothing;
-
   insert into public.kp_creator_orders(id,order_id,creator_id,status) values
     (co1,o1,c1,'processing'),(co2,o2,c2,'processing')
   on conflict (id) do nothing;
-
   insert into public.kp_order_items(
     id,creator_order_id,creator_id,product_id,product_title_snapshot,
     unit_price_kes,quantity,commission_bps_snapshot
@@ -54,25 +47,21 @@ begin
     (oi1,co1,c1,p1,'Creator One Product',1000,1,1000),
     (oi2,co2,c2,p2,'Creator Two Product',2000,1,1000)
   on conflict (id) do nothing;
-
   insert into public.kp_creator_ledger(
     id,creator_id,order_item_id,entry_type,amount_kes,eligibility_state,idempotency_key
   ) values
     (l1,c1,oi1,'sale_pending',900,'pending','workspace-test-one'),
     (l2,c2,oi2,'sale_pending',1800,'pending','workspace-test-two')
   on conflict (id) do nothing;
-
   insert into public.kp_payout_batches(id,payout_date,cutoff_at,state)
   values (b1,current_date,now(),'draft') on conflict (id) do nothing;
   insert into public.kp_payout_items(batch_id,ledger_entry_id,creator_id,amount_kes)
   values (b1,l1,c1,900) on conflict (ledger_entry_id) do nothing;
-
-
-end $;
+end $fixture$;
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
-do $
+do $test$
 declare result_json jsonb;
 begin
   result_json := public.kp_get_creator_workspace();
@@ -107,6 +96,6 @@ begin
   exception when insufficient_privilege then
     null;
   end;
-end $;
+end $test$;
 
 rollback;
