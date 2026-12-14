@@ -1,0 +1,93 @@
+-- Legacy shop archive/import tests. Disposable PostgreSQL only.
+begin;
+
+create table public.shop_products(
+ id uuid primary key, name text not null, price_kes numeric not null,
+ stock_quantity integer not null, active boolean not null,
+ created_at timestamptz not null default now(), updated_at timestamptz not null default now()
+);
+create table public.shop_orders(
+ id uuid primary key, order_number text not null, amount_kes numeric not null,
+ status text not null, created_at timestamptz not null default now()
+);
+create table public.shop_order_items(
+ id uuid primary key, order_id uuid not null, product_id uuid not null,
+ product_name text not null, unit_price_kes numeric not null, quantity integer not null,
+ line_total_kes numeric not null, customization_fee_kes numeric not null default 0,
+ created_at timestamptz not null default now()
+);
+create table public.shop_payments(
+ id uuid primary key, order_id uuid not null, reference text not null,
+ amount_kes numeric not null, status text not null, provider_payload jsonb not null default '{}',
+ created_at timestamptz not null default now()
+);
+create table public.shop_stock_movements(
+ id uuid primary key, product_id uuid not null, movement_type text not null,
+ quantity_change integer not null, quantity_before integer not null,
+ quantity_after integer not null, reason text not null, created_at timestamptz not null default now()
+);
+create table public.shop_fulfillment_events(
+ id uuid primary key, order_id uuid not null, previous_status text not null,
+ new_status text not null, note text not null, created_at timestamptz not null default now()
+);
+
+insert into public.shop_products(id,name,price_kes,stock_quantity,active)
+values('10000000-0000-4000-8000-000000000001','Legacy cap',500,4,true);
+insert into public.shop_orders(id,order_number,amount_kes,status)
+values('10000000-0000-4000-8000-000000000002','TUF-OLD-1',1000,'paid');
+insert into public.shop_order_items(id,order_id,product_id,product_name,unit_price_kes,quantity,line_total_kes)
+values('10000000-0000-4000-8000-000000000003',
+'10000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000001','Legacy cap',500,2,1000);
+insert into public.shop_payments(id,order_id,reference,amount_kes,status)
+values('10000000-0000-4000-8000-000000000004','10000000-0000-4000-8000-000000000002','TUF-OLD-PAY-1',1000,'success');
+insert into public.shop_stock_movements(id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
+values('10000000-0000-4000-8000-000000000005','10000000-0000-4000-8000-000000000001','sale',-2,6,4,'legacy order');
+insert into public.shop_fulfillment_events(id,order_id,previous_status,new_status,note)
+values('10000000-0000-4000-8000-000000000006','10000000-0000-4000-8000-000000000002','processing','ready','ready for collection');
+
+do $$
+declare
+ v_batch uuid := gen_random_uuid();
+ v_report jsonb;
+ v_archived bigint;
+ v_conflict boolean := false;
+begin
+ insert into public.kp_migration_batches(source_system,source_snapshot_at,dry_run,state)
+ values('timau_union_fc_shop',clock_timestamp(),true,'planned') returning id into v_batch;
+
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch,true);
+ if v_report->>'status' <> 'preview_only' then raise exception 'dry-run should preview clean source'; end if;
+ if (select count(*) from private.kp_legacy_shop_archive) <> 0 then
+   raise exception 'dry-run wrote archive rows';
+ end if;
+
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch,false);
+ if v_report->>'status' <> 'archive_captured' then raise exception 'archive capture failed'; end if;
+ select count(*) into v_archived from private.kp_legacy_shop_archive;
+ if v_archived <> 6 then raise exception 'expected six archived rows, got %',v_archived; end if;
+
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch,false);
+ if (v_report->'entities'->'shop_products'->>'already_archived_unchanged')::int <> 1 then
+   raise exception 'repeat import was not idempotent';
+ end if;
+ if (select count(*) from private.kp_legacy_shop_archive) <> 6 then
+   raise exception 'repeat import duplicated rows';
+ end if;
+
+ update public.shop_products set stock_quantity=3
+ where id='10000000-0000-4000-8000-000000000001';
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch,true);
+ if v_report->>'status' <> 'blocked' then raise exception 'changed source must block dry-run'; end if;
+
+ begin
+   perform private.kp_capture_legacy_shop_snapshot(v_batch,false);
+ exception when check_violation then
+   v_conflict := true;
+ end;
+ if not v_conflict then raise exception 'changed source must abort write import'; end if;
+ if (select count(*) from private.kp_legacy_shop_archive) <> 6 then
+   raise exception 'conflicting import must not partially write archive';
+ end if;
+end $$;
+
+rollback;
