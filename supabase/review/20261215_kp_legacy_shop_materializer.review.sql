@@ -511,7 +511,7 @@ begin
     ) values(
       v_event_id,v_creator_order_id,v_event_type,
       case when nullif(v->>'actor_id','') is not null and exists(select 1 from auth.users u where u.id=(v->>'actor_id')::uuid) then (v->>'actor_id')::uuid else null end,
-      case when v_event_type in ('delivery_confirmed','collection_confirmed') then 'operations' else null end,
+      null,
       null,
       concat_ws(' | ',nullif(v->>'previous_status',''),nullif(v->>'new_status',''),nullif(v->>'note','')),
       coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'created_at','')::timestamptz,now())
