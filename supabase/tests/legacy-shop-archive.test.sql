@@ -53,6 +53,7 @@ declare
  v_report jsonb;
  v_archived bigint;
  v_conflict boolean := false;
+ v_batch_two uuid := gen_random_uuid();
 begin
  insert into public.kp_migration_batches(source_system,source_snapshot_at,dry_run,state)
  values('timau_union_fc_shop',clock_timestamp(),true,'planned') returning id into v_batch;
@@ -101,6 +102,17 @@ begin
  if not v_conflict then raise exception 'changed source must abort write import'; end if;
  if (select count(*) from private.kp_legacy_shop_archive) <> 7 then
    raise exception 'conflicting import must roll back rows inserted earlier in same call';
+ end if;
+
+ -- A separate batch captures a fresh immutable source snapshot independently.
+ insert into public.kp_migration_batches(source_system,source_snapshot_at,dry_run,state)
+ values('timau_union_fc_shop',clock_timestamp(),true,'planned') returning id into v_batch_two;
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch_two,true);
+ if v_report->>'status'<>'preview_only' then raise exception 'second batch dry-run should preview'; end if;
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch_two,false);
+ if v_report->>'status'<>'archive_captured' then raise exception 'second batch should capture its own snapshot'; end if;
+ if (select count(*) from private.kp_legacy_shop_archive where batch_id=v_batch_two)<>7 then
+   raise exception 'second batch snapshot missing source rows';
  end if;
 end $$;
 
