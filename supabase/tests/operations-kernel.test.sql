@@ -394,7 +394,7 @@ begin
       (select payment_state from public.kp_orders where id=v_order),
       (select state||' @ '||created_at::text from public.kp_payment_state_events
        where payment_id=(select id from public.kp_payments where order_id=v_order)
-       order by created_at desc,id desc limit 1);
+       order by event_sequence desc limit 1);
   end if;
 end
 $kp_metrics_test$;
