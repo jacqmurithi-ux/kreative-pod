@@ -1,0 +1,99 @@
+begin;
+insert into auth.users(id,email) values
+('00000000-0000-4000-8000-000000000001','creator@example.test')
+on conflict do nothing;
+insert into public.kp_creators(id,slug,display_name,status)
+values('00000000-0000-4000-8000-000000000010','test-creator','Test Creator','active');
+insert into public.kp_commission_rules(version,rate_bps,active_from)
+values(1,1000,now()-interval '1 day');
+insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
+values('00000000-0000-4000-8000-000000000020',
+       '00000000-0000-4000-8000-000000000010','Test product','test-product',1000,'published');
+insert into public.kp_inventory(product_id,quantity_on_hand,quantity_reserved)
+values('00000000-0000-4000-8000-000000000020',5,0);
+
+do $$
+declare
+  v_checkout jsonb;
+  v_replay jsonb;
+  v_payment_ref text;
+  v_order_id uuid;
+  v_failed_checkout jsonb;
+  v_failed_ref text;
+  v_duplicate jsonb;
+  v_count integer;
+begin
+  v_checkout := private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":2}]'::jsonb,
+    null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
+  );
+  v_order_id := (v_checkout->>'order_id')::uuid;
+  if v_checkout->>'amount_kes' <> '2000' then raise exception 'checkout total incorrect'; end if;
+  if v_checkout->>'replayed' <> 'false' then raise exception 'first checkout incorrectly replayed'; end if;
+
+  v_replay := private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":2}]'::jsonb,
+    null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
+  );
+  if v_replay->>'replayed' <> 'true' or (v_replay->>'order_id')::uuid <> v_order_id then
+    raise exception 'idempotent retry did not return original order';
+  end if;
+
+  begin
+    perform private.kp_create_checkout(
+      '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+      null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('c',64)
+    );
+    raise exception 'idempotency payload mismatch was accepted';
+  exception when sqlstate '22023' then null;
+  end;
+
+  select provider_reference into strict v_payment_ref
+  from public.kp_payments where order_id=v_order_id;
+  v_duplicate := private.kp_record_verified_payment(
+    'paystack-event-001',repeat('d',64),v_payment_ref,2000,'KES','verified',now()
+  );
+  if v_duplicate->>'duplicate' <> 'false' then raise exception 'first payment event marked duplicate'; end if;
+
+  v_duplicate := private.kp_record_verified_payment(
+    'paystack-event-001',repeat('d',64),v_payment_ref,2000,'KES','verified',now()
+  );
+  if v_duplicate->>'duplicate' <> 'true' then raise exception 'duplicate webhook was not idempotent'; end if;
+
+  if (select quantity_on_hand from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 3 then
+    raise exception 'stock was not deducted exactly once';
+  end if;
+  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+    raise exception 'reservation was not cleared after payment';
+  end if;
+  select count(*) into v_count from public.kp_creator_ledger
+  where order_item_id in (select id from public.kp_order_items where creator_order_id in
+    (select id from public.kp_creator_orders where order_id=v_order_id));
+  if v_count <> 1 then raise exception 'creator ledger entry missing or duplicated'; end if;
+  if (select amount_kes from public.kp_creator_ledger limit 1) <> 1800 then
+    raise exception 'creator net ledger amount incorrect';
+  end if;
+
+  v_failed_checkout := private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    null,'buyer@example.test',repeat('e',64),'test-idem-002',repeat('f',64)
+  );
+  select provider_reference into strict v_failed_ref
+  from public.kp_payments where order_id=(v_failed_checkout->>'order_id')::uuid;
+  perform private.kp_record_verified_payment(
+    'paystack-event-002',repeat('1',64),v_failed_ref,1000,'KES','failed',now()
+  );
+  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+    raise exception 'failed payment did not release stock';
+  end if;
+  if (select quantity_on_hand from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 3 then
+    raise exception 'failed payment incorrectly deducted stock';
+  end if;
+
+  begin
+    update public.kp_payment_state_events set state='failed' where provider_event_id='paystack-event-001';
+    raise exception 'payment event mutation was allowed';
+  exception when sqlstate '55000' then null;
+  end;
+end $$;
+rollback;
