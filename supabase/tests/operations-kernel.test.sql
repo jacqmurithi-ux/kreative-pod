@@ -188,7 +188,7 @@ end $$;
 
 
 -- Verified-review eligibility, duplicate prevention and public privacy projection.
-do $
+do $kp_test$
 declare
   v_checkout jsonb;
   v_order_id uuid;
