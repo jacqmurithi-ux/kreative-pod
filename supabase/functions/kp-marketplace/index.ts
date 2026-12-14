@@ -513,9 +513,11 @@ Deno.serve(async (req: Request) => {
     const items = body.items.map((item: any) => ({
       product_id: String(item.product_id || ""),
       quantity: Number(item.quantity),
+      share_token: item.share_token == null || item.share_token === "" ? null : String(item.share_token),
     }));
     if (items.some((item: any) => !/^[0-9a-f-]{36}$/i.test(item.product_id) ||
-        !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 100)) {
+        !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 100 ||
+        (item.share_token !== null && !/^[0-9a-f]{64}$/i.test(item.share_token)))) {
       return reply({ error: "Invalid product or quantity" }, 400, origin);
     }
     items.sort((a: any, b: any) => a.product_id.localeCompare(b.product_id));
@@ -559,6 +561,11 @@ Deno.serve(async (req: Request) => {
     if (checkoutError || !checkout?.order_id) throw new Error("Checkout could not be created");
 
     const orderId = String(checkout.order_id);
+    const { error: attributionError } = await admin.rpc("kp_attach_checkout_share_attribution", {
+      p_order_id: orderId,
+      p_items: items.map((item: any) => ({ product_id: item.product_id, share_token: item.share_token })),
+    });
+    if (attributionError) throw new Error("Checkout attribution could not be applied");
     const [{ data: payment, error: paymentError }, { data: order, error: orderError }] = await Promise.all([
       admin.from("kp_payments").select("provider_reference,amount_kes").eq("order_id", orderId).single(),
       admin.from("kp_orders").select("order_number").eq("id", orderId).single(),
