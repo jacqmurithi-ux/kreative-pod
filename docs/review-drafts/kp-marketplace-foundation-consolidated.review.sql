@@ -562,7 +562,7 @@ declare t text;
 begin
   foreach t in array array[
     'kp_inventory_events','kp_fulfilment_events','kp_payments',
-    'kp_webhook_events','kp_creator_ledger','kp_payout_items',
+    'kp_webhook_events','kp_creator_ledger','kp_payout_items','kp_creator_verifications',
     'kp_delivery_confirmations','kp_creator_provisioning_events',
     'kp_source_record_map','kp_migration_row_results'
   ] loop
@@ -620,7 +620,7 @@ commit;
 ),
   source_updated_at timestamptz,
   imported_at timestamptz not null default now(),
-  unique (source_system, source_entity, source_record_id),
+  unique (source_system, source_entity, source_record_id, target_entity),
   unique (target_entity, target_record_id)
 );
 create index if not exists kp_source_record_map_batch_idx
