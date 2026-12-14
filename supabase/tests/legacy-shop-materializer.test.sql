@@ -89,9 +89,11 @@ begin
  if (select count(*) from public.kp_payments where provider_reference='TUF-LEGACY-PAY-1' and state='verified')<>1 then raise exception 'historical payment missing'; end if;
  if (select count(*) from public.kp_payment_state_events where provider_event_id='legacy_import:20000000-0000-4000-8000-000000000004' and state='verified')<>1 then raise exception 'historical payment event missing'; end if;
  if (select count(*) from public.kp_creator_ledger where order_item_id=v_item)<>0 then raise exception 'legacy history must not create creator earnings'; end if;
- if (select source_payload->>'customer_phone' from private.kp_legacy_shop_archive where source_entity='shop_orders' and source_record_id='20000000-0000-4000-8000-000000000002')<>'0700000000' then raise exception 'customer contact history not preserved privately'; end if;
- if (select source_payload->>'custom_name' from private.kp_legacy_shop_archive where source_entity='shop_order_items' and source_record_id='20000000-0000-4000-8000-000000000003')<>'JACK' then raise exception 'customisation history not preserved privately'; end if;
- if (select source_payload->>'provider_payload' from private.kp_legacy_shop_archive where source_entity='shop_payments' and source_record_id='20000000-0000-4000-8000-000000000004') is null then raise exception 'provider evidence not preserved privately'; end if;
+ if (select customer_phone from private.kp_legacy_order_private_details where order_id=v_order)<>'0700000000' then raise exception 'typed private customer contact details missing'; end if;
+ if (select customer_name from private.kp_legacy_order_private_details where order_id=v_order)<>'Legacy Customer' then raise exception 'typed private customer name missing'; end if;
+ if (select custom_name from private.kp_legacy_order_item_private_details where order_item_id=v_item)<>'JACK' then raise exception 'typed private customisation history missing'; end if;
+ if (select customization_fee_kes from private.kp_legacy_order_item_private_details where order_item_id=v_item)<>25 then raise exception 'typed private customization fee missing'; end if;
+ if (select provider_payload->>'legacy' from private.kp_legacy_payment_evidence where payment_id=private.kp_legacy_deterministic_uuid('payment','20000000-0000-4000-8000-000000000004'))<>'evidence' then raise exception 'typed private payment evidence missing'; end if;
 
  -- A second run must not duplicate target rows.
  perform private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
