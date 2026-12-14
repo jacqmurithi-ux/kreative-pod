@@ -128,7 +128,7 @@ Deno.serve(async (req: Request) => {
       const offset = Math.min(10000, Math.max(0, Number.isSafeInteger(Number(body.offset)) ? Number(body.offset) : 0));
       const creatorSlug = String(body.creator_slug || "").trim().toLowerCase();
       const productSlug = String(body.product_slug || "").trim().toLowerCase();
-      const search = String(body.search || "").trim().slice(0, 120);
+      const search = String(body.search || "").replace(/[^a-zA-Z0-9 -]/g," ").trim().slice(0, 120);
       const categorySlug = String(body.category || "").trim().toLowerCase();
       const filterCreatorSlug = String(body.creator || "").trim().toLowerCase();
       const minRating = body.min_rating == null ? null : Math.min(5, Math.max(1, Number(body.min_rating)));
@@ -241,8 +241,23 @@ Deno.serve(async (req: Request) => {
       if (requestedCreator) {
         products.sort((a: any,b: any) => Number(b.creator_slug === requestedCreator.slug)-Number(a.creator_slug === requestedCreator.slug));
       }
-      const total = products.length;
-      const page = products.slice(offset,offset+limit);
+      const total = products.length + (focused ? 1 : 0);
+      const pageOffset = Math.max(0, offset - (focused ? 1 : 0));
+      const page = products.slice(pageOffset,pageOffset+limit);
+      const focusRating: any = focused ? ratingById.get(focused.id) : null;
+      const focusInventory: any = focused ? inventoryById.get(focused.id) : null;
+      const focusedDto = focused ? {
+        id:focused.id,slug:focused.slug,title:focused.title,description:focused.description,
+        price_kes:Number(focused.price_kes),currency:"KES",condition:focused.condition,
+        creator_slug:requestedCreator.slug,creator_name:requestedCreator.display_name,
+        category_name:categoryById.get(focused.category_id)?.name || null,
+        rating_count:Number(focusRating?.rating_count || 0),
+        average_rating:focusRating?.average_rating == null ? null : Number(focusRating.average_rating),
+        available_quantity:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)),
+        in_stock:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)) > 0,
+        image_url:null,created_at:focused.created_at,
+      } : null;
+      const orderedPage = focusedDto && offset === 0 ? [focusedDto,...page].slice(0,limit) : page;
       const safeCreators = creators.map((c: any) => ({
         slug:c.slug,display_name:c.display_name,bio:c.bio,
         product_count:rows.filter((p: any) => p.creator_id === c.id).length,
@@ -254,7 +269,7 @@ Deno.serve(async (req: Request) => {
         category_name:categoryById.get(focused.category_id)?.name || null,
       } : null;
       return reply({
-        products:page, total, has_more:offset+page.length<total,
+        products:orderedPage, total, has_more:offset+orderedPage.length<total,
         entry_creator:requestedCreator ? {slug:requestedCreator.slug,display_name:requestedCreator.display_name,bio:requestedCreator.bio} : null,
         focused_product:safeFocused,
         creators:safeCreators,
