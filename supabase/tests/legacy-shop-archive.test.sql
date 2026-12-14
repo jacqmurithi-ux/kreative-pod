@@ -89,6 +89,8 @@ begin
 
  insert into public.shop_products(id,name,price_kes,stock_quantity,active)
  values('10000000-0000-4000-8000-000000000000','New row before conflict',250,1,true);
+ insert into public.shop_stock_movements(id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
+ values('10000000-0000-4000-8000-000000000008','10000000-0000-4000-8000-000000000000','opening_stock',1,0,1,'opening');
  update public.shop_products set stock_quantity=3
  where id='10000000-0000-4000-8000-000000000001';
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch,true);
@@ -113,7 +115,7 @@ begin
  if v_report->>'status'<>'preview_only' then raise exception 'second batch dry-run should preview'; end if;
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch_two,false);
  if v_report->>'status'<>'archive_captured' then raise exception 'second batch should capture its own snapshot'; end if;
- if (select count(*) from private.kp_legacy_shop_archive where batch_id=v_batch_two)<>7 then
+ if (select count(*) from private.kp_legacy_shop_archive where batch_id=v_batch_two)<>9 then
    raise exception 'second batch snapshot missing source rows';
  end if;
 end $$;
