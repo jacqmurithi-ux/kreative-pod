@@ -1,0 +1,173 @@
+-- KREATIVE POD legacy shop archive/import stage (review artifact).
+-- NOT A PRODUCTION MIGRATION. Depends on the foundation + Stage 1 addendum.
+-- This stage preserves every source column as canonical JSONB before any
+-- transformation. It intentionally does NOT create marketplace sales/earnings.
+-- A later typed materializer must map the archive into kp_* and reconcile it.
+
+begin;
+
+create schema if not exists private;
+
+create table if not exists private.kp_legacy_shop_archive (
+  source_system text not null check (source_system = 'timau_union_fc_shop'),
+  source_entity text not null check (source_entity in (
+    'shop_products','shop_orders','shop_order_items','shop_payments',
+    'shop_stock_movements','shop_fulfillment_events'
+  )),
+  source_record_id text not null,
+  source_payload jsonb not null,
+  source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
+  source_created_at timestamptz,
+  source_updated_at timestamptz,
+  batch_id uuid not null references public.kp_migration_batches(id) on delete restrict,
+  archived_at timestamptz not null default clock_timestamp(),
+  primary key (source_system, source_entity, source_record_id)
+);
+
+create index if not exists kp_legacy_shop_archive_batch_idx
+  on private.kp_legacy_shop_archive(batch_id, source_entity);
+create index if not exists kp_legacy_shop_archive_payload_gin
+  on private.kp_legacy_shop_archive using gin(source_payload jsonb_path_ops);
+
+revoke all on private.kp_legacy_shop_archive from public, anon, authenticated;
+grant select, insert on private.kp_legacy_shop_archive to service_role;
+
+create or replace function private.kp_capture_legacy_shop_snapshot(
+  p_batch_id uuid,
+  p_dry_run boolean default true
+) returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_entity text;
+  v_table text;
+  v_row record;
+  v_payload jsonb;
+  v_id text;
+  v_hash text;
+  v_existing_hash text;
+  v_count bigint;
+  v_inserted bigint;
+  v_existing bigint;
+  v_conflicts bigint;
+  v_orphans bigint;
+  v_report jsonb := '{}'::jsonb;
+  v_entities text[] := array[
+    'shop_products','shop_orders','shop_order_items','shop_payments',
+    'shop_stock_movements','shop_fulfillment_events'
+  ];
+  v_allowed_count integer := 0;
+begin
+  if not exists (
+    select 1 from public.kp_migration_batches b
+    where b.id = p_batch_id
+      and b.source_system = 'timau_union_fc_shop'
+      and b.state in ('planned','running')
+  ) then
+    raise exception 'valid planned/running Timau shop migration batch required'
+      using errcode = '22023';
+  end if;
+
+  foreach v_entity in array v_entities loop
+    v_table := v_entity;
+    v_count := 0; v_inserted := 0; v_existing := 0;
+    v_conflicts := 0; v_orphans := 0;
+
+    for v_row in execute format(
+      'select to_jsonb(s) as payload from public.%I s order by s.id',
+      v_table
+    ) loop
+      v_payload := v_row.payload;
+      v_id := v_payload ->> 'id';
+      if v_id is null then
+        raise exception 'source row without id in %', v_entity using errcode = '23502';
+      end if;
+
+      v_hash := encode(
+        extensions.digest(convert_to(v_payload::text, 'UTF8'), 'sha256'),
+        'hex'
+      );
+      v_count := v_count + 1;
+
+      select a.source_payload_sha256 into v_existing_hash
+      from private.kp_legacy_shop_archive a
+      where a.source_system = 'timau_union_fc_shop'
+        and a.source_entity = v_entity
+        and a.source_record_id = v_id;
+
+      if found then
+        if v_existing_hash = v_hash then
+          v_existing := v_existing + 1;
+        else
+          v_conflicts := v_conflicts + 1;
+        end if;
+      elsif not p_dry_run then
+        insert into private.kp_legacy_shop_archive(
+          source_system, source_entity, source_record_id, source_payload,
+          source_payload_sha256, source_created_at, source_updated_at, batch_id
+        ) values (
+          'timau_union_fc_shop', v_entity, v_id, v_payload, v_hash,
+          nullif(v_payload ->> 'created_at','')::timestamptz,
+          nullif(v_payload ->> 'updated_at','')::timestamptz,
+          p_batch_id
+        );
+        v_inserted := v_inserted + 1;
+      end if;
+
+      -- Detect broken source references without guessing replacements.
+      if v_entity = 'shop_order_items' and not exists (
+        select 1 from public.shop_orders o where o.id::text = v_payload ->> 'order_id'
+      ) then v_orphans := v_orphans + 1; end if;
+      if v_entity = 'shop_order_items' and not exists (
+        select 1 from public.shop_products p where p.id::text = v_payload ->> 'product_id'
+      ) then v_orphans := v_orphans + 1; end if;
+      if v_entity = 'shop_payments' and not exists (
+        select 1 from public.shop_orders o where o.id::text = v_payload ->> 'order_id'
+      ) then v_orphans := v_orphans + 1; end if;
+      if v_entity = 'shop_stock_movements' and not exists (
+        select 1 from public.shop_products p where p.id::text = v_payload ->> 'product_id'
+      ) then v_orphans := v_orphans + 1; end if;
+      if v_entity = 'shop_fulfillment_events' and not exists (
+        select 1 from public.shop_orders o where o.id::text = v_payload ->> 'order_id'
+      ) then v_orphans := v_orphans + 1; end if;
+    end loop;
+
+    v_report := v_report || jsonb_build_object(v_entity, jsonb_build_object(
+      'source_rows', v_count,
+      'archived_now', v_inserted,
+      'already_archived_unchanged', v_existing,
+      'payload_conflicts', v_conflicts,
+      'orphaned_references', v_orphans
+    ));
+  end loop;
+
+  if exists (
+    select 1 from jsonb_each(v_report) e
+    where coalesce((e.value ->> 'payload_conflicts')::bigint,0) > 0
+       or coalesce((e.value ->> 'orphaned_references')::bigint,0) > 0
+  ) then
+    return jsonb_build_object(
+      'batch_id', p_batch_id, 'dry_run', p_dry_run,
+      'status', 'blocked', 'entities', v_report
+    );
+  end if;
+
+  return jsonb_build_object(
+    'batch_id', p_batch_id, 'dry_run', p_dry_run,
+    'status', case when p_dry_run then 'preview_only' else 'archive_captured' end,
+    'entities', v_report
+  );
+end;
+$$;
+
+revoke all on function private.kp_capture_legacy_shop_snapshot(uuid,boolean)
+  from public, anon, authenticated;
+grant execute on function private.kp_capture_legacy_shop_snapshot(uuid,boolean)
+  to service_role;
+
+commit;
+
+-- Important scope: this is a lossless, idempotent private source archive stage.
+-- It is not the typed kp_* materializer and does not establish cutover readiness.
