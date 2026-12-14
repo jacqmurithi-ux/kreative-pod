@@ -266,6 +266,86 @@ Deno.serve(async (req: Request) => {
     return reply({recorded:!eventError,replayed:eventError?.code==="23505"},200,origin);
   }
 
+  if (body.action === "review_list") {
+    const productId=String(body.product_id || "");
+    const limit=Number(body.limit ?? 10);
+    const offset=Number(body.offset ?? 0);
+    if(!/^[0-9a-f-]{36}$/i.test(productId) ||
+       !Number.isInteger(limit) || limit<1 || limit>30 ||
+       !Number.isInteger(offset) || offset<0 || offset>10000) {
+      return reply({error:"Invalid review request"},400,origin);
+    }
+    const {data:rows,error}=await admin.from("kp_product_reviews_public")
+      .select("product_id,rating,review_title,review_body,reviewer_label,created_at")
+      .eq("product_id",productId)
+      .order("created_at",{ascending:false})
+      .range(offset,offset+limit-1);
+    if(error) return reply({error:"Reviews are temporarily unavailable"},503,origin);
+    return reply({reviews:rows || [],limit,offset},200,origin);
+  }
+
+  if(body.action==="review_submit" || body.action==="review_moderate") {
+    const authorization=req.headers.get("authorization") || "";
+    const anonKey=Deno.env.get("SUPABASE_ANON_KEY");
+    if(!authorization.startsWith("Bearer ") || !anonKey) {
+      return reply({error:"Sign in to continue"},401,origin);
+    }
+    const authClient=createClient(supabaseUrl,anonKey,{
+      global:{headers:{Authorization:authorization}},
+      auth:{persistSession:false,autoRefreshToken:false},
+    });
+    const {data:userData,error:userError}=await authClient.auth.getUser(authorization.slice(7));
+    if(userError || !userData.user) return reply({error:"Your session could not be verified"},401,origin);
+    const actorId=userData.user.id;
+
+    if(body.action==="review_submit") {
+      const orderItemId=String(body.order_item_id || "");
+      const rating=Number(body.rating);
+      const title=body.review_title == null ? null : String(body.review_title);
+      const reviewBody=body.review_body == null ? null : String(body.review_body);
+      if(!/^[0-9a-f-]{36}$/i.test(orderItemId) ||
+         !Number.isInteger(rating) || rating<1 || rating>5 ||
+         (title!==null && title.length>120) || (reviewBody!==null && reviewBody.length>2000)) {
+        return reply({error:"Invalid review details"},400,origin);
+      }
+      const {data,error}=await admin.rpc("kp_submit_verified_product_review",{
+        p_actor_user_id:actorId,
+        p_order_item_id:orderItemId,
+        p_rating:rating,
+        p_review_title:title,
+        p_review_body:reviewBody,
+      });
+      if(error) {
+        const status=error.code==="42501" ? 403 :
+          error.code==="23505" ? 409 :
+          error.code==="55000" ? 409 :
+          error.code==="P0002" ? 404 : 400;
+        const messages:Record<string,string>={
+          "42501":"This purchase cannot be reviewed by this account.",
+          "23505":"A review has already been submitted for this purchase.",
+          "55000":"This purchase is not yet eligible for a review.",
+          "P0002":"Eligible purchase line not found.",
+        };
+        return reply({error:messages[error.code] || "Review could not be submitted"},status,origin);
+      }
+      return reply({submitted:true,result:data},201,origin);
+    }
+
+    const reviewId=String(body.review_id || "");
+    const state=String(body.moderation_state || "");
+    const reason=body.reason == null ? null : String(body.reason);
+    if(!/^[0-9a-f-]{36}$/i.test(reviewId) ||
+       !["visible","hidden","flagged"].includes(state) ||
+       (reason!==null && reason.length>500)) {
+      return reply({error:"Invalid moderation details"},400,origin);
+    }
+    const {data,error}=await admin.rpc("kp_moderate_product_review",{
+      p_actor_user_id:actorId,p_review_id:reviewId,p_state:state,p_reason:reason,
+    });
+    if(error) return reply({error:"Review moderation was not authorized or the review was not found"},403,origin);
+    return reply({moderated:true,result:data},200,origin);
+  }
+
   if (body.action === "catalogue") {
     // Public, privacy-safe read model. The service-role client is used only
     // server-side; response fields are explicitly allow-listed below.
