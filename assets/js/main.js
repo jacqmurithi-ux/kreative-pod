@@ -7,7 +7,7 @@
 (() => {
   const $ = (selector) => document.querySelector(selector);
   const query = new URLSearchParams(location.search);
-  const state = { creator: query.get("creator") || "", product: query.get("product") || "", search: query.get("q") || "", sort: query.get("sort") || "recommended", category: query.get("category") || "", filterCreator: query.get("by") || "", rating: query.get("rating") || "", stock: query.get("stock") || "", condition: query.get("condition") || "", minPrice: query.get("min_price") || "", maxPrice: query.get("max_price") || "", offset: 0, limit: 18, loading: false, requestId: 0 };
+  const state = { creator: query.get("creator") || "", product: query.get("product") || "", ref: query.get("ref") || "", shareError: false, search: query.get("q") || "", sort: query.get("sort") || "recommended", category: query.get("category") || "", filterCreator: query.get("by") || "", rating: query.get("rating") || "", stock: query.get("stock") || "", condition: query.get("condition") || "", minPrice: query.get("min_price") || "", maxPrice: query.get("max_price") || "", offset: 0, limit: 18, loading: false, requestId: 0 };
   const config = window.KP_CONFIG || {};
   const apiUrl = typeof config.marketplaceApi === "string" ? config.marketplaceApi : "";
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
@@ -22,7 +22,7 @@
 
   function syncUrl() {
     const params = new URLSearchParams();
-    const values = {creator:state.creator,product:state.product,q:state.search,sort:state.sort,category:state.category,by:state.filterCreator,rating:state.rating,stock:state.stock,condition:state.condition,min_price:state.minPrice,max_price:state.maxPrice};
+    const values = {creator:state.creator,product:state.product,ref:state.ref,q:state.search,sort:state.sort,category:state.category,by:state.filterCreator,rating:state.rating,stock:state.stock,condition:state.condition,min_price:state.minPrice,max_price:state.maxPrice};
     for (const [key,value] of Object.entries(values)) if (value) params.set(key,value);
     history.replaceState({}, "", location.pathname + (params.toString() ? "?" + params.toString() : "") + "#shop");
   }
@@ -272,7 +272,36 @@
   });
   $("#load-more").addEventListener("click", () => loadCatalogue(true));
 
-  // A creator-share landing is intentionally resolved by the trusted catalogue API:
-  // it returns that creator's published products first and then union-wide results.
-  loadCatalogue();
+  // Opaque creator share links are resolved server-side before the catalogue is queried.
+  // Invalid/expired links fall back to the wider public marketplace without exposing drafts.
+  async function startMarketplace() {
+    if (state.ref && apiUrl) {
+      try {
+        const response = await fetch(apiUrl, {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({action:"share_resolve",share_token:state.ref})
+        });
+        if (!response.ok) throw new Error("Share link unavailable");
+        const resolved = await response.json();
+        if (!resolved.creator?.slug || !resolved.product?.slug) throw new Error("Invalid share response");
+        state.creator = resolved.creator.slug;
+        state.product = resolved.product.slug;
+        syncUrl();
+      } catch {
+        state.shareError = true;
+        state.ref = "";
+        state.creator = "";
+        state.product = "";
+        syncUrl();
+      }
+    }
+    await loadCatalogue();
+    if (state.shareError) {
+      $("#catalogue-heading").textContent = "Explore the wider union";
+      $("#active-context").hidden = false;
+      $("#active-context").textContent = "That shared product link is no longer available. You can still discover other creators and products below.";
+      $("#result-count").textContent = "Shared product unavailable · showing the marketplace";
+    }
+  }
+  startMarketplace();
 })();
