@@ -91,7 +91,10 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Public engagement accepts only `share_opened`, `product_viewed` and `add_to_cart`; event and visitor IDs are validated as UUIDs, visitor IDs are stored only as SHA-256 hashes, and client event submissions cannot claim checkout or purchase conversions.
 - Isolated PostgreSQL schema test run **49351017474** passed. Edge Function type-check and the full existing database suite passed in run **49351296963**.
 - No homepage or creator dashboard sharing UI is connected to these actions. Do not describe attribution as live.
-- Checkout does not yet persist share attribution to the purchased matching order item, and server-side checkout/purchase conversion events are not implemented.
+- Checkout now accepts an optional opaque share token per cart line, includes it in the idempotency request hash, and calls a service-role-only SQL routine to bind a still-valid token only to the matching product/creator order line. Invalid, expired or revoked tokens are ignored rather than blocking a legitimate checkout.
+- A verified payment-state event creates an idempotent `purchase_attributed` event only for order lines with a bound share link. The event is created inside the payment-state transaction; a repeated provider event cannot create another attributed purchase.
+- Checkout-bound attribution SQL and the full Edge Function type-check/database harness passed in GitHub Actions run **49352453368**.
+- Runtime integration tests with realistic creator/product/order fixtures, token replay, revocation races, mixed-creator baskets and webhook retries remain required. Creator-visible attribution analytics and UI are not connected.
 - Conversion windows, visitor pseudonymization, bot filtering, consent/privacy wording and creator-visible analytics still need explicit design and tests.
 
 ## Implementation constraints discovered
