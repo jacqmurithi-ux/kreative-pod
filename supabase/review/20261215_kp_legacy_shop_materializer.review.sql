@@ -30,6 +30,7 @@ declare
   v_order_status text; v_payment_state text; v_suborder_status text;
   v_event_type text; v_amount numeric; v_price numeric;
   v_archived_count bigint; v_source_count bigint;
+  v_order_mismatch_count bigint; v_payment_mismatch_count bigint;
 begin
   perform pg_advisory_xact_lock(hashtextextended('kp-legacy-materialize:'||p_batch_id::text,0));
   if not exists(select 1 from public.kp_migration_batches b where b.id=p_batch_id
@@ -41,6 +42,16 @@ begin
     raise exception 'verified active Timau Union FC marketplace creator is required' using errcode='23514';
   end if;
 
+  -- A deterministic creator binding must never silently change between retries.
+  if exists(select 1 from public.kp_products p
+    join public.kp_source_record_map m on m.target_entity='kp_products' and m.target_record_id=p.id
+    where m.source_system='timau_union_fc_shop' and p.id in (
+      select private.kp_legacy_deterministic_uuid('product',source_record_id)
+      from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_products'
+    ) and p.creator_id<>p_creator_id) then
+    raise exception 'legacy products are already bound to a different creator' using errcode='23505';
+  end if;
+
   -- Every one of the six source tables must have a complete archive snapshot.
   for a in select unnest(array['shop_products','shop_orders','shop_order_items','shop_payments','shop_stock_movements','shop_fulfillment_events']) entity loop
     execute format('select count(*) from public.%I',a.entity) into v_source_count;
@@ -50,6 +61,36 @@ begin
       raise exception 'archive incomplete for %, source %, archived %',a.entity,v_source_count,v_archived_count using errcode='23514';
     end if;
   end loop;
+
+  -- Reconcile each order independently: order amount = item lines + customisation fees.
+  select count(*) into v_order_mismatch_count
+  from private.kp_legacy_shop_archive o
+  where o.batch_id=p_batch_id and o.source_entity='shop_orders'
+    and (o.source_payload->>'amount_kes')::numeric <>
+      coalesce((
+        select sum((i.source_payload->>'line_total_kes')::numeric
+          + coalesce((i.source_payload->>'customization_fee_kes')::numeric,0))
+        from private.kp_legacy_shop_archive i
+        where i.batch_id=p_batch_id and i.source_entity='shop_order_items'
+          and i.source_payload->>'order_id'=o.source_record_id
+      ),0);
+  if v_order_mismatch_count>0 then
+    raise exception '% legacy orders do not reconcile to their line totals and customisation fees',v_order_mismatch_count using errcode='23514';
+  end if;
+
+  -- Every successful payment must match its order total. Failed/initialized
+  -- attempts are preserved but are not counted as captured revenue.
+  select count(*) into v_payment_mismatch_count
+  from private.kp_legacy_shop_archive p
+  join private.kp_legacy_shop_archive o
+    on o.batch_id=p.batch_id and o.source_entity='shop_orders'
+   and o.source_record_id=p.source_payload->>'order_id'
+  where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+    and lower(p.source_payload->>'status')='success'
+    and (p.source_payload->>'amount_kes')::numeric<>(o.source_payload->>'amount_kes')::numeric;
+  if v_payment_mismatch_count>0 then
+    raise exception '% successful legacy payments do not match their order totals',v_payment_mismatch_count using errcode='23514';
+  end if;
 
   -- Dry run reports target counts and validates numeric amounts without writes.
   if p_dry_run then
@@ -69,7 +110,7 @@ begin
     return jsonb_build_object('batch_id',p_batch_id,'dry_run',true,'status','preview_only',
       'counts',jsonb_build_object('products',v_count_products,'orders',v_count_orders,'items',v_count_items,
       'payments',v_count_payments,'stock_movements',v_count_stock_events,'fulfilment_events',v_count_fulfilment),
-      'historical_ledger_entries',0,'customer_and_provider_details','preserved in private source archive only');
+      'historical_ledger_entries',0,'order_total_mismatches',v_order_mismatch_count,'successful_payment_mismatches',v_payment_mismatch_count,'customer_and_provider_details','preserved in private source archive only');
   end if;
 
   -- Products and their current inventory balances.
@@ -110,7 +151,7 @@ begin
       select 1 from private.kp_legacy_shop_archive p where p.batch_id=p_batch_id and p.source_entity='shop_payments'
       and p.source_payload->>'order_id'=a.source_record_id and lower(p.source_payload->>'status')='success') then 'verified'
       when lower(v->>'status') in ('expired','cancelled','failed') then 'failed' else 'pending' end;
-    v_suborder_status:=case when v_payment_state<>'verified' then 'awaiting_payment'
+    v_suborder_status:=case when v_payment_state='failed' then 'cancelled' when v_payment_state<>'verified' then 'awaiting_payment'
       when lower(v->>'fulfillment_status') in ('ready','ready_for_collection') then 'ready'
       when lower(v->>'fulfillment_status') in ('dispatched','in_transit') then 'dispatched'
       when lower(v->>'fulfillment_status') in ('delivered','collected','cancelled','exception') then lower(v->>'fulfillment_status')
