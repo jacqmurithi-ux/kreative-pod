@@ -1,7 +1,7 @@
 -- KREATIVE POD — SINGLE MARKETPLACE RELEASE CANDIDATE
 -- REVIEW ONLY: NOT APPROVED, NOT DEPLOYED, DO NOT EXECUTE IN PRODUCTION.
--- Generated from the ordered component sources below. This exact artifact is
--- the candidate to validate on PostgreSQL 16 and 17.11 before any approval.
+-- Generated from the ordered component sources below. Validate this exact
+-- artifact on PostgreSQL 16 and 17.11 before any approval.
 -- Scope: kp_* marketplace objects and explicitly named private.kp_* objects only.
 -- Existing Timau Union FC club-shop objects, Auth configuration and Paystack
 -- secrets/settings are outside scope and must remain unchanged.
@@ -9,10 +9,7 @@
 begin;
 
 
--- ============================================================================
--- Foundation and hardening
--- Source: docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql
--- ============================================================================
+-- COMPONENT 1: docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql
 
 -- KREATIVE POD — CONSOLIDATED FOUNDATION REVIEW CANDIDATE
 -- Status: NOT APPROVED / NOT VALIDATED / DO NOT EXECUTE.
@@ -560,10 +557,7 @@ revoke all on public.kp_product_rating_summary from anon, authenticated;
 -- END OF REVIEW CANDIDATE. This is not yet a complete application migration.
 
 
--- ============================================================================
--- Stage 1 onboarding and trusted provisioning
--- Source: docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql
--- ============================================================================
+-- COMPONENT 2: docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql
 
 -- KREATIVE POD — STAGE 1 FOUNDATION ADDENDUM
 -- Status: REVIEW ONLY / NOT VALIDATED / DO NOT EXECUTE IN PRODUCTION.
@@ -854,10 +848,7 @@ end $$;
 -- procedures, import worker, safe projections, admin bootstrap and tests remain.
 
 
--- ============================================================================
--- Legacy shop archive and source protection
--- Source: supabase/review/20261215_kp_legacy_shop_archive_import.review.sql
--- ============================================================================
+-- COMPONENT 3: supabase/review/20261215_kp_legacy_shop_archive_import.review.sql
 
 -- KREATIVE POD legacy shop archive/import stage (review artifact).
 -- NOT A PRODUCTION MIGRATION. Depends on the foundation + Stage 1 addendum.
@@ -1130,10 +1121,7 @@ grant execute on function private.kp_capture_legacy_shop_snapshot(uuid,boolean)
 -- It is not the typed kp_* materializer and does not establish cutover readiness.
 
 
--- ============================================================================
--- Checkout, payment, inventory and ledger operations
--- Source: supabase/review/20261214_kp_operations_kernel.review.sql
--- ============================================================================
+-- COMPONENT 4: supabase/review/20261214_kp_operations_kernel.review.sql
 
 -- KREATIVE POD — OPERATIONS KERNEL (REVIEW ONLY)
 -- Depends on:
@@ -1453,10 +1441,7 @@ grant execute on function private.kp_create_checkout(jsonb,uuid,text,text,text,t
 grant execute on function private.kp_record_verified_payment(text,text,text,bigint,text,text,timestamptz) to service_role;
 
 
--- ============================================================================
--- Append-only payment and ledger event guards
--- Source: supabase/review/20261214_kp_operations_event_guards.review.sql
--- ============================================================================
+-- COMPONENT 5: supabase/review/20261214_kp_operations_event_guards.review.sql
 
 -- KREATIVE POD — APPEND-ONLY GUARDS FOR OPERATIONS EVENT STREAMS
 -- Review only. Apply after foundation, onboarding addendum and operations kernel.
@@ -1513,10 +1498,7 @@ before insert on public.kp_payment_state_events
 for each row execute function private.kp_guard_payment_state_transition();
 
 
--- ============================================================================
--- Typed legacy shop materializer and reconciliation
--- Source: supabase/review/20261215_kp_legacy_shop_materializer.review.sql
--- ============================================================================
+-- COMPONENT 6: supabase/review/20261215_kp_legacy_shop_materializer.review.sql
 
 -- KREATIVE POD typed legacy shop materializer (review only).
 -- Depends on foundation, Stage 1 addendum and 20261215 archive stage.
@@ -2382,10 +2364,7 @@ revoke all on function private.kp_legacy_shop_reconciliation_manifest(uuid,uuid)
 grant execute on function private.kp_legacy_shop_reconciliation_manifest(uuid,uuid) to service_role;
 
 
--- ============================================================================
--- Customer-safe order history
--- Source: supabase/review/20261215_kp_customer_order_history.review.sql
--- ============================================================================
+-- COMPONENT 7: supabase/review/20261215_kp_customer_order_history.review.sql
 
 -- KREATIVE POD customer-safe order history and verified legacy identity linking.
 -- REVIEW ONLY. Apply after the foundation, onboarding, operations kernel and
@@ -2534,10 +2513,7 @@ comment on function public.kp_get_customer_order_history(integer) is
   'Returns a bounded customer-safe order history. Links legacy orders only by exact match to the authenticated user''s verified email; excludes contact, delivery-address, payment-provider and internal evidence fields.';
 
 
--- ============================================================================
--- Inventory reservation expiry
--- Source: supabase/review/20261214_kp_reservation_expiry.review.sql
--- ============================================================================
+-- COMPONENT 8: supabase/review/20261214_kp_reservation_expiry.review.sql
 
 -- KREATIVE POD — inventory reservation expiry worker
 -- Review only; run after the operations kernel.
@@ -2583,10 +2559,7 @@ revoke all on function public.kp_expire_inventory_reservations(timestamptz) from
 grant execute on function public.kp_expire_inventory_reservations(timestamptz) to service_role;
 
 
--- ============================================================================
--- Production completion and creator earnings eligibility
--- Source: supabase/review/20261214_kp_production_completion_eligibility.review.sql
--- ============================================================================
+-- COMPONENT 9: supabase/review/20261214_kp_production_completion_eligibility.review.sql
 
 -- KREATIVE POD — PRODUCTION COMPLETION RELEASES PAID CREATOR EARNINGS
 -- Review only. Apply after the foundation, onboarding addendum and operations kernel.
@@ -2782,10 +2755,7 @@ from ledger_current
 group by creator_id;
 
 
--- ============================================================================
--- Service-role RPC wrappers
--- Source: supabase/review/20261214_kp_service_rpc_wrappers.review.sql
--- ============================================================================
+-- COMPONENT 10: supabase/review/20261214_kp_service_rpc_wrappers.review.sql
 
 -- KREATIVE POD — service-role RPC surface for Edge Functions
 -- No browser role may execute these wrappers.
@@ -2818,10 +2788,7 @@ grant execute on function public.kp_create_checkout(jsonb,uuid,text,text,text,te
 grant execute on function public.kp_record_verified_payment(text,text,text,bigint,text,text,timestamptz) to service_role;
 
 
--- ============================================================================
--- Product media storage
--- Source: supabase/review/20261214_kp_product_media_storage.review.sql
--- ============================================================================
+-- COMPONENT 11: supabase/review/20261214_kp_product_media_storage.review.sql
 
 -- KREATIVE POD product media — review-only migration
 -- NOT APPROVED / NOT EXECUTED. Depends on marketplace foundation and creator onboarding addendum.
@@ -2872,10 +2839,7 @@ on conflict (id) do update set
 revoke all on public.kp_product_media from public;
 
 
--- ============================================================================
--- Creator share attribution
--- Source: supabase/review/20261214_kp_share_attribution.review.sql
--- ============================================================================
+-- COMPONENT 12: supabase/review/20261214_kp_share_attribution.review.sql
 
 -- KREATIVE POD share attribution foundation — REVIEW ONLY
 -- NOT APPROVED / NOT EXECUTED. Apply after the consolidated foundation and
@@ -2948,10 +2912,7 @@ revoke all privileges on public.kp_product_share_links,public.kp_product_engagem
 -- record events. No visitor can query raw tokens, visitor hashes, or event rows.
 
 
--- ============================================================================
--- Checkout share attribution
--- Source: supabase/review/20261214_kp_share_checkout_attribution.review.sql
--- ============================================================================
+-- COMPONENT 13: supabase/review/20261214_kp_share_checkout_attribution.review.sql
 
 -- KREATIVE POD — checkout-bound share attribution (REVIEW ONLY)
 -- Apply after operations kernel and share attribution schema.
@@ -3053,10 +3014,7 @@ after insert on public.kp_payment_state_events
 for each row execute function private.kp_record_share_purchase_attribution();
 
 
--- ============================================================================
--- Verified purchase reviews
--- Source: supabase/review/20261214_kp_verified_reviews.review.sql
--- ============================================================================
+-- COMPONENT 14: supabase/review/20261214_kp_verified_reviews.review.sql
 
 -- KREATIVE POD verified reviews and privacy-safe public projections.
 -- REVIEW ONLY. Apply after foundation, operations kernel and event guards.
@@ -3365,10 +3323,7 @@ revoke all on public.kp_product_reviews_public,public.kp_product_rating_summary 
 grant select on public.kp_product_reviews_public,public.kp_product_rating_summary to anon,authenticated;
 
 
--- ============================================================================
--- Product discovery metrics
--- Source: supabase/review/20261214_kp_product_discovery_metrics.review.sql
--- ============================================================================
+-- COMPONENT 15: supabase/review/20261214_kp_product_discovery_metrics.review.sql
 
 -- KREATIVE POD discovery metrics: recorded engagement + verified net sales.
 -- REVIEW ONLY. Requires share attribution and operations kernel SQL.
@@ -3452,10 +3407,7 @@ revoke all on public.kp_product_discovery_metrics from public,anon,authenticated
 grant select on public.kp_product_discovery_metrics to anon,authenticated;
 
 
--- ============================================================================
--- Authenticated creator workspace read API
--- Source: supabase/review/20261215_kp_creator_workspace_read_api.review.sql
--- ============================================================================
+-- COMPONENT 16: supabase/review/20261215_kp_creator_workspace_read_api.review.sql
 
 -- KREATIVE POD — authenticated creator workspace read API
 -- REVIEW ONLY. Apply after the foundation, operations, production eligibility,
@@ -3529,8 +3481,13 @@ begin
           select count(*)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
+          join public.kp_payments pay on pay.order_id = o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id = pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state = 'verified'
           where co.creator_id = c.id
-            and o.payment_state = 'verified'
             and co.status in ('processing','awaiting_payment','exception')
         )
       ),
@@ -3588,7 +3545,7 @@ begin
               'order_id', o.id,
               'order_number', o.order_number,
               'created_at', o.created_at,
-              'payment_state', o.payment_state,
+              'payment_state', 'verified',
               'item_id', oi.id,
               'product_id', oi.product_id,
               'title', oi.product_title_snapshot,
@@ -3616,8 +3573,14 @@ begin
             ) as row_data
           from public.kp_creator_orders co
           join public.kp_orders o on o.id=co.order_id
+          join public.kp_payments pay on pay.order_id=o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id=pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state='verified'
           join public.kp_order_items oi on oi.creator_order_id=co.id
-          where co.creator_id=c.id and o.payment_state='verified'
+          where co.creator_id=c.id
           order by o.created_at desc,oi.created_at desc
           limit 250
         ) s
