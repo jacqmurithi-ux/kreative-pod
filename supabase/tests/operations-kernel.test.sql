@@ -203,6 +203,7 @@ declare
   v_self_creator_order uuid;
   v_self_item uuid;
   v_count integer;
+  v_blocked boolean := false;
 begin
   v_checkout:=private.kp_create_checkout(
     '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
@@ -228,9 +229,10 @@ begin
       '00000000-0000-4000-8000-000000000003'::uuid,v_order_item_id,5::smallint,
       'Blocked while held','This must not be accepted yet.'
     );
-    raise exception 'review submission ignored active refund/dispute hold';
-  exception when sqlstate '55000' then null;
+  exception when sqlstate '55000' then
+    v_blocked:=true;
   end;
+  if not v_blocked then raise exception 'review submission ignored active refund/dispute hold'; end if;
   insert into public.kp_delivery_clearance_events(
     creator_order_id,clearance_type,cleared,reason
   ) values(v_creator_order_id,'refund_dispute',true,'Test review hold cleared');
