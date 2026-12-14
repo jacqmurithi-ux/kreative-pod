@@ -69,5 +69,7 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_service_rpc_wrappers.review.sql
       - name: Apply private product media storage review SQL
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_product_media_storage.review.sql
+      - name: Apply product share attribution review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_share_attribution.review.sql
       - name: Run checkout and payment idempotency tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
