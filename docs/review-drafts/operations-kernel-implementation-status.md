@@ -119,6 +119,24 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - Confirmation records are trusted operational records. Delivery/courier/customer confirmation workflows and evidence verification need to be completed and integrated before reviews can be used in production.
 - Review submission and moderation have not been deployed. No production schema, data or website has changed.
 
+## Popularity and verified best-seller metrics — first implementation pass
+
+- Added `supabase/review/20261214_kp_product_discovery_metrics.review.sql`, a read-only public aggregate view over the append-only share-engagement and payment-state event streams.
+- Engagement signals: unique hashed visitors for `share_opened` / `product_viewed` and `add_to_cart`, with 7-day and 30-day windows. A visitor is counted once per product/window/event class; raw event rows and visitor hashes are never exposed by the public view.
+- Popularity score (30-day) is an explicit weighted score: engaged visitors + 4× cart visitors + 8× verified net orders. It is a ranking signal, not a promise of organic reach or proof against coordinated/bot traffic.
+- Best sellers are based on order-line quantities linked to Paystack payment-state events whose latest state remains `verified`. Orders whose latest payment state is `refunded` or `disputed` are excluded. Failed, pending and unverified orders do not count. Metrics include 7-day, 30-day and all-time verified net units, plus 30-day net orders.
+- Catalogue now reads the metrics view and enables `popular` and `best_sellers` sorts. Best sellers sort by 30-day net units, then net orders and all-time units; popularity sorts by the recorded 30-day score, then verified sales tie-breakers.
+- Existing ranking options remain available. The metrics are returned as aggregate DTO fields only; no order/customer/payment identifiers are returned.
+- The isolated database workflow applies this view after the operations, share-attribution and verified-review SQL. New tests exercise deduplicated visitor counts, inclusion of verified paid units, and exclusion after a refund event.
+
+### Popularity and sales metric limitations
+
+- Current engagement event capture is tied to creator product share links. It does not yet represent all organic catalogue impressions or on-site search exposure.
+- Visitor hashes are pseudonymous, not proof of a unique human. Public event rate limiting, bot scoring and abuse monitoring are still required before using popularity for paid placement or creator compensation.
+- Refund/dispute exclusion is currently at payment/order state level. Partial refunds and item-level returns require explicit line-level adjustment events before they can be reflected precisely.
+- No engagement or sales counts have been fabricated or seeded. Products without qualifying events naturally show zero.
+- The new SQL is review-only and is applied only in the disposable PostgreSQL CI harness. Production Supabase and the public website remain unchanged.
+
 ## Implementation constraints discovered
 
 - The project must remain on Supabase Free. Supabase's current Storage image-transformation documentation states that image resizing is available on Pro and above; do not rely on it for this project.
