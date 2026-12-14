@@ -1,6 +1,7 @@
 # KREATIVE POD
 
-**Create. Connect. Sell. Grow.**
+**Union for Creators.**  
+Create. Connect. Sell. Grow.
 
 KREATIVE POD is a creator-commerce and lifestyle marketplace being piloted through Timau Union FC in Timau, Kenya.
 
@@ -30,12 +31,13 @@ KREATIVE POD is a creator-commerce and lifestyle marketplace being piloted throu
 
 ## Initial build sequence
 
-1. Establish the KREATIVE POD visual identity and responsive public shell.
-2. Define the pilot marketplace roles and user journeys.
-3. Design and review the isolated Supabase schema and RLS policies.
-4. Implement creator profiles, storefronts and product listings.
-5. Add cart, checkout, order management and fulfilment workflows.
-6. Test the pilot before connecting a public Timau Union FC subdomain.
+1. Establish the KREATIVE POD visual identity and responsive Union for Creators homepage.
+2. Implement the central marketplace catalogue, creator-attributed product sharing and discovery filters.
+3. Define the pilot marketplace roles and customer/creator journeys.
+4. Design and review the isolated Supabase schema, RLS policies and privacy-safe public catalogue.
+5. Implement shared cart, checkout, order management, creator fulfilment and payouts.
+6. Preserve and reconcile all Timau Union FC shop history before approved cutover.
+7. Test the pilot before switching the Timau Union FC merchandise links.
 
 ## Local preview
 
