@@ -102,6 +102,14 @@ begin
     raise exception 'failed payment incorrectly deducted stock';
   end if;
 
+  begin
+    perform private.kp_record_verified_payment(
+      'paystack-event-late-success',repeat('4',64),v_failed_ref,1000,'KES','verified',now()
+    );
+    raise exception 'late success after failed payment was automatically accepted';
+  exception when sqlstate '55000' then null;
+  end;
+
   v_expiry_checkout := private.kp_create_checkout(
     '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('2',64),'test-idem-003',repeat('3',64)
