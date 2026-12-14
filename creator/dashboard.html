@@ -34,11 +34,15 @@
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
         <div class="crumb">Workspace <span>/</span> <strong id="currentCrumb">Overview</strong></div>
-        <div class="top-actions"><button class="icon-button" aria-label="Notifications">♧<i></i></button><div class="profile"><div class="avatar">CP</div><div><strong>Creator account</strong><small>Pilot preview</small></div><span>⌄</span></div></div>
+        <div class="top-actions"><button class="icon-button" aria-label="Notifications">♧<i></i></button><div class="profile"><div class="avatar" id="creator-avatar">KP</div><div><strong id="creator-profile-name">Creator account</strong><small id="creator-profile-state">Not signed in</small></div><button id="creator-signout" type="button" hidden>Sign out</button></div></div>
       </header>
 
       <div class="content-wrap">
-        <div class="preview-notice"><span>DESIGN PREVIEW</span> This workspace is a layout prototype. Live account data, authentication and actions are not connected yet.</div>
+        <div class="preview-notice" id="workspace-status" role="status"><span>CONNECTING</span> Checking your secure creator session…</div>
+        <section class="auth-panel" id="creator-auth-panel" hidden>
+          <div><p class="eyebrow">CREATOR ACCESS</p><h2>Sign in to your workspace</h2><p>Use the email address already registered to your creator account. We’ll send you a secure sign-in link.</p></div>
+          <form id="creator-signin-form"><label for="creator-email">Account email</label><input id="creator-email" type="email" autocomplete="email" required placeholder="you@example.com"><button class="primary-button" type="submit">Email me a sign-in link</button><p id="creator-auth-message" role="status"></p></form>
+        </section>
         <section class="page-heading">
           <div><p class="eyebrow">YOUR CREATOR BUSINESS</p><h1 id="pageTitle">Good to have you here.</h1><p id="pageSubtitle">Your business at a glance. Track orders, understand your earnings and keep growing.</p></div>
           <div class="date-chip">Africa / Nairobi <span>·</span> KES</div>
@@ -78,7 +82,7 @@
         <section class="view-panel" id="view-products">
           <div class="panel-heading standalone"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2><p class="muted-note">Manage your listings in the shared KREATIVE POD storefront.</p></div><button class="primary-button" disabled title="Available when creator tools are connected">＋ Add a product</button></div>
           <div class="metric-grid three"><article class="metric-card"><span>Published products</span><strong>—</strong><small>Visible in the marketplace</small></article><article class="metric-card"><span>Awaiting approval</span><strong>—</strong><small>Under marketplace review</small></article><article class="metric-card"><span>Low stock</span><strong>—</strong><small>Needs your attention</small></article></div>
-          <article class="panel"><div class="empty-state"><span class="empty-icon">◇</span><strong>Your product catalogue will appear here</strong><p>Draft, submit, update stock and track approval status for your own products.</p></div></article>
+          <article class="panel"><div class="creator-products" id="creator-products-list"><div class="empty-state"><span class="empty-icon">◇</span><strong>Loading your products</strong><p>Your own product listings will appear here.</p></div></div></article>
         </section>
 
         <section class="view-panel" id="view-performance">
@@ -89,6 +93,8 @@
       </div>
     </main>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-client.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>
