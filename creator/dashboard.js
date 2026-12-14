@@ -62,7 +62,7 @@
         '<p class="creator-product-stock">' + (inventoryByProduct.has(product.id)
           ? 'Available stock: ' + Math.max(0,Number(inventoryByProduct.get(product.id).quantity_on_hand)-Number(inventoryByProduct.get(product.id).quantity_reserved))
           : 'Stock record unavailable') + '</p>' +
-        (published ? '<button class="primary-button creator-share-button' type="button" data-share-product="' + escapeHtml(product.id) + '">Create share link</button>' :
+        (published ? '<button class="primary-button creator-share-button" type="button" data-share-product="' + escapeHtml(product.id) + '">Create share link</button>' :
         '<span class="creator-share-unavailable">Share available after publication</span>') +
         '</article>';
     }).join("");
