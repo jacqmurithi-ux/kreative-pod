@@ -80,8 +80,10 @@ begin
 
   if v_order.payment_state <> 'verified'
      or not exists (
-       select 1 from public.kp_payments p
-       where p.order_id=v_order.id and p.state='verified'
+       select 1
+       from public.kp_payments p
+       join public.kp_payment_state_events pse on pse.payment_id=p.id
+       where p.order_id=v_order.id and pse.state='verified'
      ) then
     raise exception 'verified payment is required' using errcode='55000';
   end if;
