@@ -42,11 +42,11 @@ create table public.shop_fulfillment_events(
 insert into public.shop_products(id,name,description,price_kes,stock_quantity,active,category,customization_enabled,customization_fee_kes)
 values('20000000-0000-4000-8000-000000000001','Legacy cap','Test description',500,4,true,'Fan Merchandise',true,25);
 insert into public.shop_orders(id,order_number,customer_name,customer_email,customer_phone,fulfillment,delivery_details,amount_kes,status,fulfillment_status)
-values('20000000-0000-4000-8000-000000000002','TUF-LEGACY-1','Legacy Customer','legacy@example.test','0700000000','pickup','Collect at shop',1000,'paid','awaiting_processing');
+values('20000000-0000-4000-8000-000000000002','TUF-LEGACY-1','Legacy Customer','legacy@example.test','0700000000','pickup','Collect at shop',1025,'paid','awaiting_processing');
 insert into public.shop_order_items(id,order_id,product_id,product_name,unit_price_kes,quantity,line_total_kes,selected_size,selected_color,custom_name,custom_number,customization_fee_kes)
 values('20000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000001','Legacy cap',500,2,1000,'L','Navy','JACK','10',25);
 insert into public.shop_payments(id,order_id,reference,amount_kes,status,provider_payload,verified_at)
-values('20000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000002','TUF-LEGACY-PAY-1',1000,'success','{"legacy":"evidence"}',now());
+values('20000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000002','TUF-LEGACY-PAY-1',1025,'success','{"legacy":"evidence"}',now());
 insert into public.shop_stock_movements(id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
 values
 ('20000000-0000-4000-8000-000000000005','20000000-0000-4000-8000-000000000001','opening_stock',6,0,6,'opening'),
@@ -78,9 +78,10 @@ begin
  if v_result->>'status'<>'materialized' then raise exception 'materializer write failed'; end if;
  if (select count(*) from public.kp_products where id=v_product and status='published')<>1 then raise exception 'product not materialized'; end if;
  if (select quantity_on_hand from public.kp_inventory where product_id=v_product)<>4 then raise exception 'stock balance not materialized'; end if;
- if (select count(*) from public.kp_orders where id=v_order and payment_state='verified')<>1 then raise exception 'historical order state incorrect'; end if;
+ if (select count(*) from public.kp_orders where id=v_order and total_kes=1025 and payment_state='verified')<>1 then raise exception 'historical order state incorrect'; end if;
  if (select count(*) from public.kp_order_items where id=v_item and commission_bps_snapshot=0)<>1 then raise exception 'historical order item missing or commission snapshot not neutral'; end if;
  if (select count(*) from public.kp_payments where provider_reference='TUF-LEGACY-PAY-1' and state='verified')<>1 then raise exception 'historical payment missing'; end if;
+ if (select count(*) from public.kp_payment_state_events where provider_event_id='legacy_import:20000000-0000-4000-8000-000000000004' and state='verified')<>1 then raise exception 'historical payment event missing'; end if;
  if (select count(*) from public.kp_creator_ledger where order_item_id=v_item)<>0 then raise exception 'legacy history must not create creator earnings'; end if;
  if (select source_payload->>'customer_phone' from private.kp_legacy_shop_archive where source_entity='shop_orders' and source_record_id='20000000-0000-4000-8000-000000000002')<>'0700000000' then raise exception 'customer contact history not preserved privately'; end if;
  if (select source_payload->>'custom_name' from private.kp_legacy_shop_archive where source_entity='shop_order_items' and source_record_id='20000000-0000-4000-8000-000000000003')<>'JACK' then raise exception 'customisation history not preserved privately'; end if;
