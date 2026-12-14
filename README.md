@@ -40,3 +40,32 @@ KREATIVE POD is a creator-commerce and lifestyle marketplace being piloted throu
 ## Local preview
 
 Open `index.html` in a browser. No build step is required.
+
+## Marketplace storefront and checkout model
+
+**KREATIVE POD has one shared public storefront for every creator.** Do not build a separate public e-commerce store or separate checkout for each creator.
+
+### Customer experience
+- All approved creator products appear in one central catalogue and shared storefront.
+- Customers browse and search across all creators, categories and products in one place.
+- Each product identifies its creator (for attribution and trust), but creator identity does not create a separate shop or checkout.
+- A customer can add products from multiple creators to one shared cart.
+- The intended customer journey is one cart and one unified checkout.
+
+### Behind-the-scenes operations
+- Every product is linked to its creator account.
+- A completed marketplace order is recorded as one customer-facing parent order.
+- The system groups relevant order items into creator-specific fulfilment sub-orders.
+- Creators should only access their own products, relevant customer order details and their own fulfilment tasks.
+- Marketplace administrators have oversight across the full catalogue, orders, creators, commissions and settlements.
+- Commission and creator payable amounts must be recorded transparently and auditable.
+
+### Checkout and payment implementation
+- Design the data model to support multi-creator carts and one customer checkout.
+- Do not assume that a payment gateway automatically supports split settlement to multiple Kenyan creators. Verify the selected provider's marketplace, split-payment and payout capabilities before implementing live money movement.
+- If automated split settlement is not supported or approved, the platform can record creator balances and use an approved, reconciled payout process. Do not represent internal ledger balances as funds held in escrow.
+- Shipping and fulfilment may differ by creator even though the buyer uses one checkout. Show delivery costs and expectations clearly before payment.
+- A partial seller fulfilment issue must not silently mark the entire parent order complete.
+
+### Product design rule
+Creator profiles may exist as identity/about pages, but **they are not separate storefronts**. Product discovery, cart and checkout remain centralized under KREATIVE POD.
