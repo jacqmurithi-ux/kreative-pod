@@ -57,7 +57,7 @@ begin
     ) values (
       v_link.id,v_link.product_id,v_link.creator_id,'checkout_started',
       encode(sha256(convert_to(v_link.id::text||':'||p_order_id::text,'UTF8')),'hex'),
-      p_order_id
+      null
     ) on conflict(event_key) do nothing;
     v_attached:=v_attached+1;
   end loop;
