@@ -61,5 +61,12 @@ jobs:
           assert 'id="support-details"' in html
           assert 'id="shop"' in html
           assert 'id="creator-entry"' in html
+          assert 'id="focused-product"' in html
+          for control in ("filter-condition", "filter-min-price", "filter-max-price", "active-context", "sort-products"):
+              assert f'id="{control}"' in html, f"Missing marketplace control: {control}"
+          assert "KP_CONFIG" in html and "kp-marketplace" in html
+          js = Path("assets/js/main.js").read_text()
+          for feature in ("min_price_kes", "max_price_kes", "share_resolve", "renderActiveFilters", "renderFocusedProduct"):
+              assert feature in js, f"Missing marketplace integration: {feature}"
           print(f"Homepage structure OK: {len(parser.ids)} unique IDs, {len(parser.links)} local anchors.")
           PY
