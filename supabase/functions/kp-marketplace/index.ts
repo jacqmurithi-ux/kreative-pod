@@ -245,7 +245,7 @@ Deno.serve(async (req: Request) => {
     if(body.action==="share_resolve") {
       return reply({
         share_link_id:link.id,
-        creator:{slug:creator.slug,name:creator.display_name,bio:creator.bio},
+        creator:{slug:creator.slug,display_name:creator.display_name,name:creator.display_name,bio:creator.bio},
         product:{id:product.id,slug:product.slug,title:product.title,description:product.description,price_kes:Number(product.price_kes),currency:"KES",condition:product.condition,created_at:product.created_at},
       },200,origin);
     }
