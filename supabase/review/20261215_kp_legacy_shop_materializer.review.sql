@@ -210,11 +210,38 @@ begin
       case when lower(v->>'status')='success' then 'verified' when lower(v->>'status') in ('failed','cancelled') then 'failed' else 'pending' end,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
+    insert into public.kp_payment_state_events(
+      payment_id,provider_event_id,state,amount_kes,currency,provider_reference,
+      provider_verified_at,payload_sha256,created_at
+    ) values (
+      v_id,'legacy_import:'||a.source_record_id,
+      case when lower(v->>'status')='success' then 'verified'
+        when lower(v->>'status') in ('failed','cancelled') then 'failed' else 'initialized' end,
+      v_amount::bigint,'KES',v->>'reference',
+      case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
+      a.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
+    ) on conflict(provider_event_id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_payments',a.source_record_id,'kp_payments',v_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_payments:=v_count_payments+1;
   end loop;
+
+  -- Payment state events are written while parent orders remain pending, then
+  -- the compatibility payment_state snapshot is advanced to the historical
+  -- verified/failed/pending result. No webhook is replayed and no ledger entry
+  -- or inventory deduction is generated.
+  update public.kp_orders o set payment_state=case
+    when lower(a.source_payload->>'status')='paid' and exists(
+      select 1 from private.kp_legacy_shop_archive p
+      where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+        and p.source_payload->>'order_id'=a.source_record_id
+        and lower(p.source_payload->>'status')='success') then 'verified'
+    when lower(a.source_payload->>'status') in ('expired','cancelled','failed') then 'failed'
+    else 'pending' end
+  from private.kp_legacy_shop_archive a
+  where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+    and o.id=private.kp_legacy_deterministic_uuid('order',a.source_record_id);
 
   -- All source stock movements are imported once; current inventory is sourced
   -- from shop_products.stock_quantity and independently reconciled by archive stage.
