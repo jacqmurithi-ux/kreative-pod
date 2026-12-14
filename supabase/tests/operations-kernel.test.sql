@@ -316,6 +316,67 @@ begin
   end if;
 end $kp_test$;
 
+-- Discovery metrics: deduplicated engagement plus verified net sales only.
+do $kp_metrics_test$
+declare
+  v_link uuid;
+  v_metrics record;
+  v_order uuid;
+  v_payment_ref text;
+begin
+  insert into public.kp_product_share_links(
+    product_id,creator_id,token_sha256,created_by,label
+  ) values(
+    '00000000-0000-4000-8000-000000000020',
+    '00000000-0000-4000-8000-000000000010',
+    repeat('c',64),
+    '00000000-0000-4000-8000-000000000001',
+    'Metrics test'
+  ) returning id into v_link;
+
+  insert into public.kp_product_engagement_events(
+    share_link_id,product_id,creator_id,event_type,event_key,visitor_sha256,occurred_at
+  ) values
+  (v_link,'00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000010',
+   'share_opened','metrics-open-1',repeat('d',64),now()),
+  (v_link,'00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000010',
+   'product_viewed','metrics-view-1',repeat('d',64),now()),
+  (v_link,'00000000-0000-4000-8000-000000000020','00000000-0000-4000-8000-000000000010',
+   'add_to_cart','metrics-cart-1',repeat('e',64),now());
+
+  select * into strict v_metrics
+  from public.kp_product_discovery_metrics
+  where product_id='00000000-0000-4000-8000-000000000020';
+
+  if v_metrics.engaged_visitors_30d<>1 or v_metrics.cart_visitors_30d<>1 then
+    raise exception 'engagement metrics did not deduplicate visitors by event class';
+  end if;
+  if v_metrics.net_units_30d<1 or v_metrics.net_orders_30d<1 then
+    raise exception 'verified payment was not included in net sales metrics';
+  end if;
+
+  -- A later refund state must remove the order from net seller counts.
+  select co.order_id,p.provider_reference into strict v_order,v_payment_ref
+  from public.kp_creator_orders co
+  join public.kp_payments p on p.order_id=co.order_id
+  join public.kp_order_items oi on oi.creator_order_id=co.id
+  where oi.product_id='00000000-0000-4000-8000-000000000020'
+    and co.status='ready'
+  order by p.created_at desc limit 1;
+
+  perform private.kp_record_verified_payment(
+    'metrics-refund-event',repeat('f',64),v_payment_ref,1000,'KES','refunded',now()
+  );
+
+  select * into strict v_metrics
+  from public.kp_product_discovery_metrics
+  where product_id='00000000-0000-4000-8000-000000000020';
+  if v_metrics.net_units_30d<>0 or v_metrics.net_orders_30d<>0 then
+    raise exception 'refunded order remained in best-seller metrics';
+  end if;
+end
+$kp_metrics_test$;
+
 -- Creator A must not see Creator B's product or raw payment records.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
