@@ -32,6 +32,8 @@ declare
   v_archived_count bigint; v_source_count bigint;
   v_order_mismatch_count bigint; v_payment_mismatch_count bigint;
   v_snapshot_check jsonb;
+  v_order_reconciliation jsonb := '[]'::jsonb;
+  v_payment_reconciliation jsonb := '[]'::jsonb;
 begin
   perform pg_advisory_xact_lock(hashtextextended('kp-legacy-materialize:'||p_batch_id::text,0));
   if not exists(select 1 from public.kp_migration_batches b where b.id=p_batch_id
@@ -127,6 +129,61 @@ begin
     raise exception '% successful legacy payments do not match their order totals',v_payment_mismatch_count using errcode='23514';
   end if;
 
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'source_order_id',o.source_record_id,
+    'order_amount_kes',(o.source_payload->>'amount_kes')::numeric,
+    'line_total_plus_customization_kes',coalesce((
+      select sum((i.source_payload->>'line_total_kes')::numeric
+        +coalesce((i.source_payload->>'customization_fee_kes')::numeric,0))
+      from private.kp_legacy_shop_archive i
+      where i.batch_id=p_batch_id and i.source_entity='shop_order_items'
+        and i.source_payload->>'order_id'=o.source_record_id
+    ),0),
+    'difference_kes',(o.source_payload->>'amount_kes')::numeric-coalesce((
+      select sum((i.source_payload->>'line_total_kes')::numeric
+        +coalesce((i.source_payload->>'customization_fee_kes')::numeric,0))
+      from private.kp_legacy_shop_archive i
+      where i.batch_id=p_batch_id and i.source_entity='shop_order_items'
+        and i.source_payload->>'order_id'=o.source_record_id
+    ),0)
+  ) order by o.source_record_id),'[]'::jsonb)
+  into v_order_reconciliation
+  from private.kp_legacy_shop_archive o
+  where o.batch_id=p_batch_id and o.source_entity='shop_orders';
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'source_order_id',o.source_record_id,
+    'all_payment_attempts_kes',coalesce((
+      select sum((p.source_payload->>'amount_kes')::numeric)
+      from private.kp_legacy_shop_archive p
+      where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+        and p.source_payload->>'order_id'=o.source_record_id
+    ),0),
+    'successful_payment_kes',coalesce((
+      select sum((p.source_payload->>'amount_kes')::numeric)
+      from private.kp_legacy_shop_archive p
+      where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+        and p.source_payload->>'order_id'=o.source_record_id
+        and lower(p.source_payload->>'status')='success'
+    ),0),
+    'non_success_payment_attempts_kes',coalesce((
+      select sum((p.source_payload->>'amount_kes')::numeric)
+      from private.kp_legacy_shop_archive p
+      where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+        and p.source_payload->>'order_id'=o.source_record_id
+        and lower(p.source_payload->>'status')<>'success'
+    ),0),
+    'successful_payment_count',(
+      select count(*) from private.kp_legacy_shop_archive p
+      where p.batch_id=p_batch_id and p.source_entity='shop_payments'
+        and p.source_payload->>'order_id'=o.source_record_id
+        and lower(p.source_payload->>'status')='success'
+    )
+  ) order by o.source_record_id),'[]'::jsonb)
+  into v_payment_reconciliation
+  from private.kp_legacy_shop_archive o
+  where o.batch_id=p_batch_id and o.source_entity='shop_orders';
+
   -- Dry run reports target counts and validates numeric amounts without writes.
   if p_dry_run then
     select count(*) into v_count_products from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_products';
@@ -146,7 +203,7 @@ begin
     return jsonb_build_object('batch_id',p_batch_id,'dry_run',true,'status','preview_only',
       'counts',jsonb_build_object('products',v_count_products,'orders',v_count_orders,'items',v_count_items,
       'payments',v_count_payments,'stock_movements',v_count_stock_events,'fulfilment_events',v_count_fulfilment),
-      'historical_ledger_entries',0,'order_total_mismatches',v_order_mismatch_count,'successful_payment_mismatches',v_payment_mismatch_count,'customer_and_provider_details','preserved in private source archive only');
+      'historical_ledger_entries',0,'order_total_mismatches',v_order_mismatch_count,'successful_payment_mismatches',v_payment_mismatch_count,'per_order_amount_reconciliation',v_order_reconciliation,'per_order_payment_reconciliation',v_payment_reconciliation,'customer_and_provider_details','preserved in private source archive only');
   end if;
 
   -- Products and their current inventory balances.
