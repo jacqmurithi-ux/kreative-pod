@@ -18,7 +18,6 @@ declare
   l1 uuid := '70000000-0000-4000-8000-000000000001';
   l2 uuid := '70000000-0000-4000-8000-000000000002';
   b1 uuid := '80000000-0000-4000-8000-000000000001';
-  result_json jsonb;
 begin
   insert into auth.users(id,email) values
     (u1,'creator-one@example.test'),(u2,'creator-two@example.test')
@@ -68,10 +67,15 @@ begin
   insert into public.kp_payout_items(batch_id,ledger_entry_id,creator_id,amount_kes)
   values (b1,l1,c1,900) on conflict (ledger_entry_id) do nothing;
 
-  perform set_config('request.jwt.claim.sub',u1::text,true);
-  set local role authenticated;
-  result_json := public.kp_get_creator_workspace();
 
+end $;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000001',true);
+do $
+declare result_json jsonb;
+begin
+  result_json := public.kp_get_creator_workspace();
   if jsonb_array_length(result_json->'creators') <> 1 then
     raise exception 'creator received another creator membership or no workspace';
   end if;
@@ -80,7 +84,7 @@ begin
      or result_json::text like '%private-two@example.test%' then
     raise exception 'creator workspace leaked another creator or customer private data';
   end if;
-  if result_json#>>'{creators,0,creator_id}' <> c1::text then
+  if result_json#>>'{creators,0,creator_id}' <> '20000000-0000-4000-8000-000000000001' then
     raise exception 'creator workspace returned the wrong creator';
   end if;
   if (result_json#>>'{creators,0,overview,paid_sales_kes}')::bigint <> 1000 then
@@ -96,7 +100,6 @@ begin
      or jsonb_array_length(result_json#>'{creators,0,orders}') <> 1 then
     raise exception 'creator sales or fulfilment order projection is incomplete';
   end if;
-
   perform set_config('request.jwt.claim.sub','',true);
   begin
     perform public.kp_get_creator_workspace();
@@ -104,6 +107,6 @@ begin
   exception when insufficient_privilege then
     null;
   end;
-end $$;
+end $;
 
 rollback;
