@@ -26,6 +26,15 @@
   - `supabase/tests/legacy-shop-materializer.test.sql` — includes wrong pre-existing mapping, target-content drift, duplicate target mapping, isolated stock arithmetic failure, retry idempotency, interrupted import rollback and full manifest assertions.
   - Existing `supabase/tests/operations-kernel.test.sql`
 
+## Customer-safe historical order access — database contract implemented
+
+- `supabase/review/20261215_kp_customer_order_history.review.sql` adds an authenticated customer-history RPC.
+- Legacy orders are linked only when the signed-in Auth account has a confirmed email that exactly matches the archived customer email after case/whitespace normalization. Name and phone are never used as identity evidence; orders already linked to another Auth user are not reassigned.
+- The returned projection includes order totals/payment state, creator suborders, product/quantity/price snapshots and fulfilment event timelines. It excludes archived phone numbers, delivery details, payment-provider references and raw provider payloads.
+- Tests cover successful verified-email matching, no cross-customer order enumeration, rejection of unverified email accounts, and exclusion of private contact/delivery/payment evidence.
+- [CI run 49404406098](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49404406098): Deno type-check plus the complete review-SQL sequence and all database tests passed on PostgreSQL 16 and PostgreSQL 17.11, including the new customer-history suite.
+- This is database-contract validation in the disposable PostgreSQL harness. The customer account UI/Edge Function call path and actual Supabase Auth/PostgREST runtime integration are still not connected or validated.
+
 ## Read-only source reconciliation snapshot
 
 The last inspected production snapshot showed:
@@ -63,10 +72,10 @@ The harness is disposable PostgreSQL, not a full Supabase Auth, PostgREST, Stora
 
 1. Verify all relevant production foreign keys, triggers, policies, grants, RLS behavior, SECURITY DEFINER owners and search paths against the live PostgreSQL 17.11 schema.
 2. Decide and validate product image migration: source URLs and image arrays are preserved privately, but they are not yet copied into approved KREATIVE POD Storage objects or exposed as approved marketplace media.
-3. Confirm verified customer identity links using an auditable rule; unmatched or unverified customer identities remain guest/private historical records.
-4. Complete customer-safe historical order tracking and the rollback/cutover rehearsal.
-5. Assemble all required marketplace SQL components into one ordered, single-transaction production migration only after the remaining marketplace operations, projections, payouts, fulfilment/refund workflows and security review are complete.
-6. Calculate SHA-256 from the exact final committed migration bytes, then publish the final release manifest, test run IDs, impact statement, import plan, rollback and post-deploy verification.
+3. Wire the customer-history RPC into the authenticated customer account/Edge Function flow and validate it against the actual Supabase Auth/PostgREST runtime; unmatched or unverified historical identities must remain guest/private records.
+4. Complete the remaining marketplace customer projections, fulfilment/refund/dispute/return workflows, payout processing and operational controls, plus the rollback/cutover rehearsal.
+5. Assemble all required marketplace SQL components into one ordered, single-transaction production migration only after the remaining marketplace operations and production security review are complete.
+6. Run CI against that exact final migration file, calculate SHA-256 from the exact committed bytes, and publish the complete release manifest, test run IDs, impact statement, import plan, rollback and post-deployment verification.
 
 ## Production boundary
 
