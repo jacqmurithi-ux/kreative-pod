@@ -67,7 +67,7 @@ This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles a
 - The `media_finalize` action downloads the uploaded object server-side, enforces the 8 MB limit, checks JPEG/PNG/WebP file signatures (not just client MIME), and registers it as `pending` moderation. SVG and other formats are rejected.
 - Pending uploads are not returned by public catalogue reads. Creators receive a short-lived signed preview URL. Approved media are returned by the catalogue using one-hour signed URLs.
 - The private bucket is not public. No browser Storage object policies are added; uploads and signed URL creation are brokered by the trusted Edge Function.
-- GitHub Actions now applies the media SQL against a minimal Storage catalog fixture. This validates the migration DDL shape, not the Supabase Storage API or object-policy runtime.
+- GitHub Actions run **49350401102** passed after applying the media SQL against a minimal Storage catalog fixture and type-checking the Edge Function. This validates the migration DDL shape, not the Supabase Storage API or object-policy runtime.
 
 ### Product media limitations / release blockers
 
