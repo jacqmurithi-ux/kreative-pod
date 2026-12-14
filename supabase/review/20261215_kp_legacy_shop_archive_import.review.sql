@@ -53,6 +53,9 @@ declare
   v_existing bigint;
   v_conflicts bigint;
   v_orphans bigint;
+  v_kes_total numeric;
+  v_stock_total bigint;
+  v_movement_delta bigint;
   v_report jsonb := '{}'::jsonb;
   v_entities text[] := array[
     'shop_products','shop_orders','shop_order_items','shop_payments',
@@ -74,6 +77,7 @@ begin
     v_table := v_entity;
     v_count := 0; v_inserted := 0; v_existing := 0;
     v_conflicts := 0; v_orphans := 0;
+    v_kes_total := 0; v_stock_total := 0; v_movement_delta := 0;
 
     for v_row in execute format(
       'select to_jsonb(s) as payload from public.%I s order by s.id',
@@ -90,6 +94,17 @@ begin
         'hex'
       );
       v_count := v_count + 1;
+      if v_entity = 'shop_orders' then
+        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+      elsif v_entity = 'shop_order_items' then
+        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'line_total_kes','')::numeric,0);
+      elsif v_entity = 'shop_payments' then
+        v_kes_total := v_kes_total + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+      elsif v_entity = 'shop_products' then
+        v_stock_total := v_stock_total + coalesce(nullif(v_payload ->> 'stock_quantity','')::bigint,0);
+      elsif v_entity = 'shop_stock_movements' then
+        v_movement_delta := v_movement_delta + coalesce(nullif(v_payload ->> 'quantity_change','')::bigint,0);
+      end if;
 
       select a.source_payload_sha256 into v_existing_hash
       from private.kp_legacy_shop_archive a
@@ -139,7 +154,12 @@ begin
       'archived_now', v_inserted,
       'already_archived_unchanged', v_existing,
       'payload_conflicts', v_conflicts,
-      'orphaned_references', v_orphans
+      'orphaned_references', v_orphans,
+      'reconciliation', jsonb_build_object(
+        'source_order_and_line_and_payment_kes_sums', v_kes_total,
+        'product_stock_quantity_sum', v_stock_total,
+        'stock_movement_quantity_delta_sum', v_movement_delta
+      )
     ));
   end loop;
 
@@ -148,10 +168,16 @@ begin
     where coalesce((e.value ->> 'payload_conflicts')::bigint,0) > 0
        or coalesce((e.value ->> 'orphaned_references')::bigint,0) > 0
   ) then
-    return jsonb_build_object(
-      'batch_id', p_batch_id, 'dry_run', p_dry_run,
-      'status', 'blocked', 'entities', v_report
-    );
+    if p_dry_run then
+      return jsonb_build_object(
+        'batch_id', p_batch_id, 'dry_run', true,
+        'status', 'blocked', 'entities', v_report
+      );
+    end if;
+    -- Raising aborts the function statement and rolls back every archive insert
+    -- from this invocation. A failed import cannot leave a partial snapshot.
+    raise exception 'legacy archive blocked by payload conflicts or orphaned references'
+      using errcode = '23514';
   end if;
 
   return jsonb_build_object(
