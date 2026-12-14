@@ -69,8 +69,8 @@ Do not grant direct creator INSERT/UPDATE/DELETE on ledger, payments, webhook, p
 ## Workspace data contract
 The same authenticated session loads all five modules. The frontend never calculates authoritative balances from raw order totals.
 1. Overview: creator-safe aggregates for paid sales, net earnings, available balance, outstanding fulfilment count and next payout projection.
-2. Sales & Earnings: verified paid order lines plus immutable ledger entries; gross, commission, fee allocation, refunds/adjustments and net.
-3. Payouts: own payout batches, included/held ledger entries, projected next 15th and month-end amount, paid status and reference.
+2. Sales & Earnings: verified paid order lines plus immutable ledger entries; gross, commission, fee allocation, refunds/adjustments, pending earnings and net.
+3. Payouts: own payout batches, included/held ledger entries, projected next 15th and month-end amount, paid status and reference. Available balance includes only delivered/collected, reconciled eligible earnings.
 4. Orders & Fulfilment: own creator sub-orders and lines only; status changes through guarded endpoint and append-only events.
 5. Products & Inventory: own products, image paths, approval state, current stock and movement history.
 Use one shared client session and one data-access layer with explicit functions per module. Missing/expired session returns to sign-in; authenticated users without active creator membership see access-pending, never another creator's records.
@@ -82,6 +82,7 @@ Use one shared client session and one data-access layer with explicit functions 
 - On verified payment, atomically finalize parent order, allocate creator sub-orders, commit inventory movements and append creator ledger entries from frozen line/commission snapshots.
 - Failed, pending, duplicate, refunded, disputed or mismatched events do not create duplicate earnings.
 - Do not assume Paystack split settlement, escrow or automatic creator transfers. Confirm account eligibility, product support and compliance requirements first. Until then, merchant settlement and creator payouts remain separately reconciled.
+- Earnings become payout-eligible only after delivery or collection is confirmed and applicable refund, dispute and reconciliation checks pass. A verified payment before fulfilment is recorded as pending creator earnings, not available balance. A dispatch update alone never makes earnings eligible.
 - Payout batch creation locks eligible ledger rows and uniquely allocates each entry once. Batch is immutable after approval; later corrections use new adjustment entries.
 - Schedule: 15th and actual month-end (last calendar day where no 30th). Cutoff time, fulfilment eligibility, minimum payout, payout method and weekend/holiday handling remain configurable policy decisions.
 
@@ -89,7 +90,7 @@ Use one shared client session and one data-access layer with explicit functions 
 One customer checkout creates one parent order and one creator sub-order per participating creator. A creator advances only their own sub-order. Parent progress is derived from all child sub-orders; partial fulfilment remains visible. Dispatch is not delivery proof. Record confirmation source (customer, courier evidence or authorized operations), timestamp, actor and evidence reference. Cross-creator exceptions, cancellation/refund approval and overrides are operations-only and audited.
 
 ## Implementation sequence and release gates
-1. Finalize payout eligibility policy and creator/admin role assignment model.
+1. Payout eligibility confirmed: only after delivery/collection confirmation and refund/dispute/reconciliation checks. Finalize creator/admin role assignment model and remaining payout mechanics (cutoff, minimum, payout method, weekend/holiday handling).
 2. Build namespaced schema and RLS migration in a development branch; do not apply to production yet.
 3. Add automated RLS tests using at least two creator identities, a customer, anonymous access and operations/admin. Include cross-creator IDOR attempts and attempted ledger/payment writes.
 4. Implement dedicated server-side payment/order/fulfilment/ledger functions with idempotency and audit logging.
