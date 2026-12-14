@@ -31,6 +31,8 @@ declare
   v_failed_checkout jsonb;
   v_failed_ref text;
   v_duplicate jsonb;
+  v_expiry_checkout jsonb;
+  v_expired integer;
   v_count integer;
 begin
   v_checkout := private.kp_create_checkout(
@@ -98,6 +100,19 @@ begin
   end if;
   if (select quantity_on_hand from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 3 then
     raise exception 'failed payment incorrectly deducted stock';
+  end if;
+
+  v_expiry_checkout := private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    null,'buyer@example.test',repeat('2',64),'test-idem-003',repeat('3',64)
+  );
+  update public.kp_inventory_reservations
+  set expires_at=now()-interval '1 minute'
+  where order_id=(v_expiry_checkout->>'order_id')::uuid and state='held';
+  v_expired := public.kp_expire_inventory_reservations(now());
+  if v_expired <> 1 then raise exception 'reservation expiry worker did not expire one hold'; end if;
+  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+    raise exception 'expired reservation still occupies stock';
   end if;
 
   begin
