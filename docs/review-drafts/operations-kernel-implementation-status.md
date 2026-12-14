@@ -29,13 +29,13 @@
 
 ## Latest isolated CI result
 
-GitHub Actions run **49342953969** completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation and raw-payment privacy tests.
+GitHub Actions run **49344727388** completed the Deno type-check, applied the review SQL in disposable PostgreSQL, and passed the checkout, payment, inventory, expiry, event immutability, creator product isolation, raw-payment privacy and production-completion cashout tests. The production-completion test verifies that an active dispute hold blocks release, a cleared hold allows paid earnings to become available, and duplicate completion requests do not create duplicate releases.
 
 This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles and an Auth table. It is not a complete Supabase platform emulator and does not validate Paystack credentials or external webhook delivery.
 
 ## Implemented in this stage — production completion eligibility
 
-- `supabase/review/20261214_kp_production_completion_eligibility.review.sql` adds an audited `production_completed` event and a service-role-only operation.
+- `supabase/review/20261214_kp_production_completion_eligibility.review.sql` adds an audited `production_completed` event and a service-role-only operation. The `kp-marketplace` Edge Function verifies the caller's Supabase JWT before forwarding the actor ID to this RPC.
 - Creator earnings become available for payout after verified payment AND explicit production completion (`creator_order.status = 'ready'`). Delivery/collection is not required for cashout.
 - Paid but production-incomplete earnings remain pending; unpaid orders cannot become available.
 - Latest refund/dispute and reconciliation holds block release. A repeated production-completion request is idempotent.
