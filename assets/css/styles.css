@@ -8,3 +8,5 @@
 /* Marketplace cards and mobile navigation enhancements */
 .creator-link{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line);font-size:10px}.creator-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#e8eee4;color:var(--green);font:700 13px var(--display);flex:none}.creator-link b,.creator-link small{display:block}.creator-link b{font-size:10px}.creator-link small{font-size:8px;color:#8b948d;margin-top:4px}.creator-link i{font-style:normal;color:var(--orange);margin-left:auto}.product-image-fallback{width:100%;height:100%;display:grid;place-items:center;background:#e9eee5;color:var(--green);font-size:42px}
 @media(max-width:650px){.desktop-nav{display:none;position:absolute;top:68px;left:0;right:0;padding:18px 7vw;background:var(--paper);border-bottom:1px solid var(--line);box-shadow:0 14px 22px #17211d12;z-index:25}.desktop-nav.mobile-open{display:grid;gap:18px}.desktop-nav a{font-size:13px}.mobile-menu{cursor:pointer}}
+
+.product-card{position:relative}.product-share{z-index:2}
