@@ -130,6 +130,14 @@ begin
  if (select count(*) from private.kp_legacy_shop_archive where batch_id=v_batch_two)<>9 then
    raise exception 'second batch snapshot missing source rows';
  end if;
+
+ begin
+   update private.kp_legacy_shop_archive set source_payload='{}'::jsonb
+   where batch_id=v_batch_two and source_entity='shop_products';
+   raise exception 'archive unexpectedly allowed mutation';
+ exception when sqlstate '55000' then
+   null;
+ end;
 end $$;
 
 rollback;
