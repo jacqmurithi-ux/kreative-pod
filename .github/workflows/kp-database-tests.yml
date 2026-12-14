@@ -6,6 +6,7 @@ on:
     paths:
       - 'supabase/review/**'
       - 'supabase/tests/**'
+      - 'supabase/functions/**'
       - '.github/workflows/kp-database-tests.yml'
   pull_request:
     branches: [main]
