@@ -292,7 +292,17 @@ using (private.kp_is_creator_member(id) or private.kp_is_marketplace_admin());
 create policy kp_creator_member_read on public.kp_creator_members for select to authenticated
 using (user_id = (select auth.uid()) or private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
 create policy kp_products_creator_read on public.kp_products for select to authenticated
-using (private.kp_is_creator_member(creator_id) or status = 'published' or private.kp_is_marketplace_admin());
+using (
+  private.kp_is_creator_member(creator_id)
+  or (
+    status = 'published'
+    and exists (
+      select 1 from public.kp_creators c
+      where c.id = creator_id and c.status = 'active'
+    )
+  )
+  or private.kp_is_marketplace_admin()
+);
 create policy kp_products_creator_insert on public.kp_products for insert to authenticated
 with check (private.kp_is_creator_member(creator_id) and status in ('draft','pending_review'));
 create policy kp_products_creator_update on public.kp_products for update to authenticated
