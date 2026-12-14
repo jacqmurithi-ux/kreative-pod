@@ -148,3 +148,21 @@ Rollback:
 ## 10. Current status
 
 This document records the architecture direction and a safe migration sequence. It is not executable SQL and does not authorize production writes. Production inspection to date is read-only. The current consolidated foundation SQL remains a review draft and must be updated to support creator-owned catalogue and the migration mapping model before any final migration is proposed.
+
+
+## 11. Stage 1 implementation companion
+
+The detailed Stage 1 target design, trusted creator provisioning contract, source-to-target mapping model, idempotent import/reconciliation algorithm, transactional marketplace operation contracts, security requirements and release gates are maintained in:
+
+- `docs/review-drafts/stage-1-marketplace-foundation-and-migration-spec.md`
+- `docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql`
+
+The consolidated SQL now contains review-draft structures for:
+- superadmin-attested creator ownership verification and pending creator-owner provisioning;
+- separate creator activation after catalogue review;
+- append-only provisioning events;
+- migration batch metadata, immutable source-to-target mappings and sanitized row outcomes;
+- checkout idempotency, inventory reservations and a transactional outbox.
+
+Important: these additions are still unparsed and untested review material. The transactional checkout, payment finalization, inventory workers, fulfilment transitions, ledger posting, payout procedures, safe public/customer projections, storage policies, marketplace admin bootstrap and historical importer are not yet complete. No production SQL or data import has been applied. The detailed companion specification does not authorize production writes or cutover.
+
