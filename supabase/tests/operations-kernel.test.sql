@@ -220,6 +220,21 @@ begin
     confirmed_at,refund_dispute_clear,reconciliation_clear
   ) values(v_creator_order_id,'delivery','00000000-0000-4000-8000-000000000003','customer',now(),true,true);
 
+  insert into public.kp_delivery_clearance_events(
+    creator_order_id,clearance_type,cleared,reason
+  ) values(v_creator_order_id,'refund_dispute',false,'Test active review hold');
+  begin
+    perform public.kp_submit_verified_product_review(
+      '00000000-0000-4000-8000-000000000003'::uuid,v_order_item_id,5::smallint,
+      'Blocked while held','This must not be accepted yet.'
+    );
+    raise exception 'review submission ignored active refund/dispute hold';
+  exception when sqlstate '55000' then null;
+  end;
+  insert into public.kp_delivery_clearance_events(
+    creator_order_id,clearance_type,cleared,reason
+  ) values(v_creator_order_id,'refund_dispute',true,'Test review hold cleared');
+
   v_review:=public.kp_submit_verified_product_review(
     '00000000-0000-4000-8000-000000000003'::uuid,v_order_item_id,5::smallint,
     'Great quality','Exactly as described.'
