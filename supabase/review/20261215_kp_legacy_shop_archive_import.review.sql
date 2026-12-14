@@ -145,6 +145,10 @@ begin
       if v_entity = 'shop_stock_movements' and not exists (
         select 1 from public.shop_products p where p.id::text = v_payload ->> 'product_id'
       ) then v_orphans := v_orphans + 1; end if;
+      if v_entity = 'shop_stock_movements'
+        and nullif(v_payload ->> 'order_id','') is not null
+        and not exists (select 1 from public.shop_orders o where o.id::text = v_payload ->> 'order_id')
+      then v_orphans := v_orphans + 1; end if;
       if v_entity = 'shop_fulfillment_events' and not exists (
         select 1 from public.shop_orders o where o.id::text = v_payload ->> 'order_id'
       ) then v_orphans := v_orphans + 1; end if;
