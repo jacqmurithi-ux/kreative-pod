@@ -28,27 +28,28 @@ begin
       'slug', c.slug,
       'display_name', c.display_name,
       'membership_role', m.membership_role,
+      'financial_access', (m.membership_role in ('owner','manager')),
       'overview', jsonb_build_object(
-        'paid_sales_kes', coalesce((
+        'paid_sales_kes', case when m.membership_role in ('owner','manager') then coalesce((
           select sum(oi.unit_price_kes * oi.quantity)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
           join public.kp_order_items oi on oi.creator_order_id = co.id
           where co.creator_id = c.id and o.payment_state = 'verified'
-        ),0)::bigint,
-        'paid_orders', (
+        ),0)::bigint else null end,
+        'paid_orders', case when m.membership_role in ('owner','manager') then (
           select count(distinct co.id)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
           where co.creator_id = c.id and o.payment_state = 'verified'
-        ),
-        'units_sold', coalesce((
+        ) else null end,
+        'units_sold', case when m.membership_role in ('owner','manager') then coalesce((
           select sum(oi.quantity)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
           join public.kp_order_items oi on oi.creator_order_id = co.id
           where co.creator_id = c.id and o.payment_state = 'verified'
-        ),0)::bigint,
+        ),0)::bigint else null end,
         'orders_to_fulfil', (
           select count(*)
           from public.kp_creator_orders co
@@ -58,7 +59,7 @@ begin
             and co.status in ('processing','awaiting_payment','exception')
         )
       ),
-      'earnings', jsonb_build_object(
+      'earnings', case when m.membership_role in ('owner','manager') then jsonb_build_object(
         'pending_kes', coalesce((
           select sum(l.amount_kes)
           from public.kp_creator_ledger l
@@ -103,8 +104,8 @@ begin
           where l.creator_id = c.id
             and coalesce(latest.state,l.eligibility_state) = 'paid'
         ),0)::bigint
-      ),
-      'sales', coalesce((
+      ) else null end,
+      'sales', case when m.membership_role in ('owner','manager') then coalesce((
         select jsonb_agg(s.row_data order by s.created_at desc)
         from (
           select o.created_at,
@@ -145,7 +146,7 @@ begin
           order by o.created_at desc,oi.created_at desc
           limit 250
         ) s
-      ),'[]'::jsonb),
+      ),'[]'::jsonb) else null end,
       'orders', coalesce((
         select jsonb_agg(x.order_data order by x.created_at desc)
         from (
@@ -181,7 +182,7 @@ begin
           limit 100
         ) x
       ),'[]'::jsonb),
-      'payouts', coalesce((
+      'payouts', case when m.membership_role in ('owner','manager') then coalesce((
         select jsonb_agg(jsonb_build_object(
           'payout_item_id',pi.id,
           'batch_id',b.id,
@@ -194,8 +195,8 @@ begin
         from public.kp_payout_items pi
         join public.kp_payout_batches b on b.id=pi.batch_id
         where pi.creator_id=c.id
-      ),'[]'::jsonb),
-      'performance', coalesce((
+      ),'[]'::jsonb) else null end,
+      'performance', case when m.membership_role in ('owner','manager') then coalesce((
         select jsonb_agg(jsonb_build_object(
           'product_id',p.id,
           'title',p.title,
@@ -211,7 +212,7 @@ begin
         from public.kp_products p
         join public.kp_product_discovery_metrics dm on dm.product_id=p.id
         where p.creator_id=c.id
-      ),'[]'::jsonb)
+      ),'[]'::jsonb) else null end
     ) order by c.display_name
   ),'[]'::jsonb)
   into v_creators
