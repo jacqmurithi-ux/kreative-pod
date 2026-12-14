@@ -118,6 +118,81 @@ Deno.serve(async (req: Request) => {
   try { body = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return reply({ error: "Invalid request" }, 400, origin); }
 
+  if (body.action === "media_upload_url" || body.action === "media_finalize") {
+    const authorization = req.headers.get("authorization") || "";
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!authorization.startsWith("Bearer ") || !anonKey) {
+      return reply({ error: "Sign in to manage product images" }, 401, origin);
+    }
+    const authClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await authClient.auth.getUser(authorization.slice(7));
+    if (authError || !authData.user) return reply({ error: "Your session could not be verified" }, 401, origin);
+    const userId = authData.user.id;
+    const productId = String(body.product_id || "");
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) return reply({ error: "Invalid product" }, 400, origin);
+
+    const { data: product, error: productError } = await admin.from("kp_products")
+      .select("id,creator_id,status").eq("id",productId).maybeSingle();
+    if (productError || !product) return reply({ error: "Product not found" }, 404, origin);
+    const { data: membership, error: membershipError } = await admin.from("kp_creator_members")
+      .select("creator_id").eq("creator_id",product.creator_id).eq("user_id",userId)
+      .eq("status","active").maybeSingle();
+    if (membershipError || !membership) return reply({ error: "You cannot manage this product" }, 403, origin);
+
+    if (body.action === "media_upload_url") {
+      const mime = String(body.mime_type || "");
+      const extensionByMime: Record<string,string> = {
+        "image/jpeg":"jpg","image/png":"png","image/webp":"webp",
+      };
+      if (!extensionByMime[mime]) return reply({ error: "Only JPEG, PNG and WebP images are accepted" }, 400, origin);
+      const mediaId = crypto.randomUUID();
+      const storagePath = product.creator_id + "/" + product.id + "/" + mediaId + "." + extensionByMime[mime];
+      const { data, error } = await admin.storage.from("kp-product-media").createSignedUploadUrl(storagePath);
+      if (error || !data?.token) return reply({ error: "Secure upload could not be created" }, 503, origin);
+      return reply({ media_id:mediaId, storage_path:storagePath, token:data.token, signed_url:data.signedUrl, bucket:"kp-product-media", max_bytes:8388608, accepted_mime_types:Object.keys(extensionByMime) },200,origin);
+    }
+
+    const mediaId = String(body.media_id || "");
+    const storagePath = String(body.storage_path || "");
+    const altText = String(body.alt_text || "").trim().slice(0,180);
+    const sortOrder = Number(body.sort_order ?? 0);
+    if (!/^[0-9a-f-]{36}$/i.test(mediaId) ||
+        !storagePath.startsWith(product.creator_id + "/" + product.id + "/" + mediaId + ".") ||
+        !altText || !Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 20) {
+      return reply({ error: "Invalid image details" },400,origin);
+    }
+    const { data: existing } = await admin.from("kp_product_media")
+      .select("id,moderation_state").eq("storage_path",storagePath).maybeSingle();
+    if (existing) return reply({ media_id:existing.id, moderation_state:existing.moderation_state, replayed:true },200,origin);
+
+    const { data: blob, error: downloadError } = await admin.storage.from("kp-product-media").download(storagePath);
+    if (downloadError || !blob) return reply({ error: "Uploaded image could not be verified" },400,origin);
+    if (blob.size < 1 || blob.size > 8388608) {
+      await admin.storage.from("kp-product-media").remove([storagePath]);
+      return reply({ error: "Image must be no larger than 8 MB" },400,origin);
+    }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let detectedMime = "";
+    if (bytes.length >= 3 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff) detectedMime = "image/jpeg";
+    else if (bytes.length >= 8 && bytes[0]===0x89 && bytes[1]===0x50 && bytes[2]===0x4e && bytes[3]===0x47 && bytes[4]===0x0d && bytes[5]===0x0a && bytes[6]===0x1a && bytes[7]===0x0a) detectedMime = "image/png";
+    else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4))==="RIFF" && String.fromCharCode(...bytes.slice(8,12))==="WEBP") detectedMime = "image/webp";
+    if (!detectedMime) {
+      await admin.storage.from("kp-product-media").remove([storagePath]);
+      return reply({ error: "Unsupported or invalid image file" },400,origin);
+    }
+    const { data: inserted, error: insertError } = await admin.from("kp_product_media").insert({
+      id:mediaId,product_id:product.id,creator_id:product.creator_id,storage_path:storagePath,
+      mime_type:detectedMime,byte_size:bytes.length,alt_text:altText,sort_order:sortOrder,
+      moderation_state:"pending",uploaded_by:userId,
+    }).select("id,moderation_state").single();
+    if (insertError || !inserted) return reply({ error: "Image could not be registered for review" },409,origin);
+    const { data: preview, error: previewError } = await admin.storage.from("kp-product-media").createSignedUrl(storagePath,900);
+    return reply({ media_id:inserted.id,moderation_state:inserted.moderation_state,preview_url:previewError ? null : preview?.signedUrl,preview_expires_in:900 },201,origin);
+  }
+
   if (body.action === "catalogue") {
     // Public, privacy-safe read model. The service-role client is used only
     // server-side; response fields are explicitly allow-listed below.
