@@ -68,6 +68,7 @@ declare
  v_drift_detected boolean:=false;
  v_mapping_rejected boolean:=false;
  v_stock_arithmetic_rejected boolean:=false;
+ v_manifest jsonb;
 begin
  insert into public.kp_creators(id,slug,display_name,status)
  values(v_creator,'timau-union-fc-test','Timau Union FC Test','active');
@@ -94,6 +95,19 @@ begin
  if (select count(*) from public.kp_order_items where id=v_item and commission_bps_snapshot=0)<>1 then raise exception 'historical order item missing or commission snapshot not neutral'; end if;
  if (select count(*) from public.kp_payments where provider_reference='TUF-LEGACY-PAY-1' and state='verified')<>1 then raise exception 'historical payment missing'; end if;
  if (select count(*) from public.kp_payment_state_events where provider_event_id='legacy_import:20000000-0000-4000-8000-000000000004' and state='verified')<>1 then raise exception 'historical payment event missing'; end if;
+ v_manifest:=private.kp_legacy_shop_reconciliation_manifest(v_batch,v_creator);
+ if v_manifest->>'status'<>'reconciled' then
+   raise exception 'complete source-to-target manifest should reconcile: %',v_manifest;
+ end if;
+ if (v_manifest->>'mapping_rows_expected')::int<>9
+   or (v_manifest->>'mapping_rows_present')::int<>9
+   or (v_manifest->>'missing_mappings')::int<>0
+   or (v_manifest->>'wrong_target_mappings')::int<>0
+   or (v_manifest->>'missing_target_rows')::int<>0
+   or (v_manifest->>'target_content_mismatches')::int<>0
+   or (v_manifest->>'missing_private_detail_rows')::int<>0 then
+   raise exception 'manifest row-by-row reconciliation counters are not clean: %',v_manifest;
+ end if;
  if (select count(*) from public.kp_creator_ledger where order_item_id=v_item)<>0 then raise exception 'legacy history must not create creator earnings'; end if;
  if (select customer_phone from private.kp_legacy_order_private_details where order_id=v_order)<>'0700000000' then raise exception 'typed private customer contact details missing'; end if;
  if (select customer_name from private.kp_legacy_order_private_details where order_id=v_order)<>'Legacy Customer' then raise exception 'typed private customer name missing'; end if;
