@@ -94,6 +94,12 @@ begin
  if (select custom_name from private.kp_legacy_order_item_private_details where order_item_id=v_item)<>'JACK' then raise exception 'typed private customisation history missing'; end if;
  if (select customization_fee_kes from private.kp_legacy_order_item_private_details where order_item_id=v_item)<>25 then raise exception 'typed private customization fee missing'; end if;
  if (select provider_payload->>'legacy' from private.kp_legacy_payment_evidence where payment_id=private.kp_legacy_deterministic_uuid('payment','20000000-0000-4000-8000-000000000004'))<>'evidence' then raise exception 'typed private payment evidence missing'; end if;
+ begin
+   update private.kp_legacy_order_private_details set customer_phone='0000000000' where order_id=v_order;
+   raise exception 'private historical customer details unexpectedly mutable';
+ exception when sqlstate '55000' then
+   null;
+ end;
 
  -- A second run must not duplicate target rows.
  perform private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
