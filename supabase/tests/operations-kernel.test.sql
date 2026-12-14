@@ -1,9 +1,19 @@
 begin;
 insert into auth.users(id,email) values
-('00000000-0000-4000-8000-000000000001','creator@example.test')
+('00000000-0000-4000-8000-000000000001','creator@example.test'),
+('00000000-0000-4000-8000-000000000002','other@example.test')
 on conflict do nothing;
 insert into public.kp_creators(id,slug,display_name,status)
 values('00000000-0000-4000-8000-000000000010','test-creator','Test Creator','active');
+insert into public.kp_creators(id,slug,display_name,status)
+values('00000000-0000-4000-8000-000000000011','other-creator','Other Creator','active');
+insert into public.kp_creator_members(creator_id,user_id,membership_role,status)
+values
+('00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000001','owner','active'),
+('00000000-0000-4000-8000-000000000011','00000000-0000-4000-8000-000000000002','owner','active');
+insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
+values('00000000-0000-4000-8000-000000000021',
+       '00000000-0000-4000-8000-000000000011','Other product','other-product',1500,'published');
 insert into public.kp_commission_rules(version,rate_bps,active_from)
 values(1,1000,now()-interval '1 day');
 insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
@@ -95,5 +105,24 @@ begin
     raise exception 'payment event mutation was allowed';
   exception when sqlstate '55000' then null;
   end;
-end $$;
+end $;
+
+-- Creator A must not see Creator B's product or raw payment records.
+set local role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+do $
+begin
+  if not exists(select 1 from public.kp_products where id='00000000-0000-4000-8000-000000000020') then
+    raise exception 'creator cannot read own product';
+  end if;
+  if exists(select 1 from public.kp_products where id='00000000-0000-4000-8000-000000000021') then
+    raise exception 'creator can read another creator product';
+  end if;
+  begin
+    perform count(*) from public.kp_payments;
+    raise exception 'authenticated role can read raw payments';
+  exception when insufficient_privilege then null;
+  end;
+end $;
+reset role;
 rollback;
