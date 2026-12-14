@@ -32,6 +32,11 @@ create index if not exists kp_legacy_shop_archive_payload_gin
 revoke all on private.kp_legacy_shop_archive from public, anon, authenticated;
 grant select, insert on private.kp_legacy_shop_archive to service_role;
 
+drop trigger if exists kp_legacy_shop_archive_immutable on private.kp_legacy_shop_archive;
+create trigger kp_legacy_shop_archive_immutable
+before update or delete on private.kp_legacy_shop_archive
+for each row execute function private.kp_stage1_reject_mutation();
+
 create or replace function private.kp_capture_legacy_shop_snapshot(
   p_batch_id uuid,
   p_dry_run boolean default true
