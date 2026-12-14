@@ -323,6 +323,7 @@ declare
   v_metrics record;
   v_order uuid;
   v_payment_ref text;
+  v_amount bigint;
 begin
   insert into public.kp_product_share_links(
     product_id,creator_id,token_sha256,created_by,label
@@ -356,7 +357,7 @@ begin
   end if;
 
   -- A later refund state must remove the order from net seller counts.
-  select co.order_id,p.provider_reference into strict v_order,v_payment_ref
+  select co.order_id,p.provider_reference,p.amount_kes into strict v_order,v_payment_ref,v_amount
   from public.kp_creator_orders co
   join public.kp_payments p on p.order_id=co.order_id
   join public.kp_order_items oi on oi.creator_order_id=co.id
@@ -365,7 +366,7 @@ begin
   order by p.created_at desc limit 1;
 
   perform private.kp_record_verified_payment(
-    'metrics-refund-event',repeat('f',64),v_payment_ref,1000,'KES','refunded',now()
+    'metrics-refund-event',repeat('f',64),v_payment_ref,v_amount,'KES','refunded',now()
   );
 
   select * into strict v_metrics
