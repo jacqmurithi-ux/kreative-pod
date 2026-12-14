@@ -78,7 +78,7 @@ begin
     select 1 from public.kp_migration_batches b
     where b.id = p_batch_id
       and b.source_system = 'timau_union_fc_shop'
-      and b.state in ('planned','running')
+      and (b.state in ('planned','running') or (b.state='validated' and p_dry_run))
   ) then
     raise exception 'valid planned/running Timau shop migration batch required'
       using errcode = '22023';
