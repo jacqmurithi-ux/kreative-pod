@@ -157,8 +157,12 @@ begin
   end if;
   reset role;
 
-  if (select eligibility_state from public.kp_creator_ledger
-      where order_item_id in (select id from public.kp_order_items where creator_order_id=v_creator_order_id)) <> 'available' then
+  if (select state from public.kp_ledger_state_events
+      where ledger_entry_id in (
+        select id from public.kp_creator_ledger
+        where order_item_id in (select id from public.kp_order_items where creator_order_id=v_creator_order_id)
+      )
+      order by event_sequence desc limit 1) <> 'available' then
     raise exception 'paid production-complete earnings are not available';
   end if;
   if (select status from public.kp_creator_orders where id=v_creator_order_id) <> 'ready' then
