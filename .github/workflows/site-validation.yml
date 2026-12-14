@@ -1,0 +1,65 @@
+name: KREATIVE POD site validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'assets/**'
+      - 'creator/**'
+      - '.github/workflows/site-validation.yml'
+  push:
+    branches: [feat/creator-workspace-supabase-foundation]
+    paths:
+      - 'index.html'
+      - 'assets/**'
+      - 'creator/**'
+      - '.github/workflows/site-validation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate-static-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: node --check assets/js/main.js
+      - name: Validate homepage structure and local anchors
+        run: |
+          python - <<'PY'
+          from html.parser import HTMLParser
+          from pathlib import Path
+          import re
+
+          class Check(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids = []
+                  self.links = []
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if attrs.get("id"):
+                      self.ids.append(attrs["id"])
+                  href = attrs.get("href", "")
+                  if href.startswith("#") and len(href) > 1:
+                      self.links.append(href[1:])
+
+          html = Path("index.html").read_text()
+          parser = Check()
+          parser.feed(html)
+          duplicates = sorted({x for x in parser.ids if parser.ids.count(x) > 1})
+          missing = sorted(set(parser.links) - set(parser.ids))
+          assert not duplicates, f"Duplicate IDs: {duplicates}"
+          assert not missing, f"Missing local anchors: {missing}"
+          assert "Union for Creators" in html
+          assert 'id="support-timau"' in html
+          assert 'id="support-details"' in html
+          assert 'id="shop"' in html
+          assert 'id="creator-entry"' in html
+          print(f"Homepage structure OK: {len(parser.ids)} unique IDs, {len(parser.links)} local anchors.")
+          PY
