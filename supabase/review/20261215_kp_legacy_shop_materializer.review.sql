@@ -189,7 +189,7 @@ begin
     insert into public.kp_orders(id,customer_user_id,customer_email,order_number,currency,total_kes,payment_state,created_at)
     values(v_order_id,
       case when nullif(v->>'customer_id','') is not null and exists(select 1 from auth.users u where u.id=(v->>'customer_id')::uuid) then (v->>'customer_id')::uuid else null end,
-      null,v->>'order_number',coalesce(v->>'currency','KES'),v_amount::bigint,v_payment_state,
+      null,v->>'order_number',coalesce(v->>'currency','KES'),v_amount::bigint,'pending',
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_creator_orders(id,order_id,creator_id,status,created_at)
