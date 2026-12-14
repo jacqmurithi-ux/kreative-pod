@@ -118,6 +118,154 @@ Deno.serve(async (req: Request) => {
   try { body = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return reply({ error: "Invalid request" }, 400, origin); }
 
+  if (body.action === "catalogue") {
+    // Public, privacy-safe read model. The service-role client is used only
+    // server-side; response fields are explicitly allow-listed below.
+    try {
+      const allowedSorts = new Set(["recommended","top_rated","newest","price_asc","price_desc","popular","best_sellers","most_reviewed"]);
+      const sort = allowedSorts.has(String(body.sort || "recommended")) ? String(body.sort || "recommended") : "recommended";
+      const limit = Math.min(48, Math.max(1, Number.isSafeInteger(Number(body.limit)) ? Number(body.limit) : 18));
+      const offset = Math.min(10000, Math.max(0, Number.isSafeInteger(Number(body.offset)) ? Number(body.offset) : 0));
+      const creatorSlug = String(body.creator_slug || "").trim().toLowerCase();
+      const productSlug = String(body.product_slug || "").trim().toLowerCase();
+      const search = String(body.search || "").trim().slice(0, 120);
+      const categorySlug = String(body.category || "").trim().toLowerCase();
+      const filterCreatorSlug = String(body.creator || "").trim().toLowerCase();
+      const minRating = body.min_rating == null ? null : Math.min(5, Math.max(1, Number(body.min_rating)));
+      const availability = String(body.availability || "");
+      if ((body.limit != null && (!Number.isInteger(Number(body.limit)) || Number(body.limit) < 1 || Number(body.limit) > 48)) ||
+          (body.offset != null && (!Number.isInteger(Number(body.offset)) || Number(body.offset) < 0)) ||
+          (minRating !== null && (!Number.isFinite(minRating) || minRating < 1 || minRating > 5)) ||
+          !["","in_stock","made_to_order"].includes(availability)) {
+        return reply({ error: "Invalid catalogue filters" }, 400, origin);
+      }
+
+      const { data: creatorRows, error: creatorError } = await admin
+        .from("kp_creators").select("id,slug,display_name,bio,status")
+        .eq("status","active").order("display_name").limit(500);
+      if (creatorError) throw creatorError;
+      const creators = creatorRows || [];
+      const creatorById = new Map(creators.map((c: any) => [c.id,c]));
+      const creatorBySlug = new Map(creators.map((c: any) => [c.slug,c]));
+      const requestedCreator = creatorSlug ? creatorBySlug.get(creatorSlug) : null;
+      if (creatorSlug && !requestedCreator) return reply({ error: "Creator or product not found" }, 404, origin);
+
+      let focused: any = null;
+      if (productSlug) {
+        if (!requestedCreator) return reply({ error: "Creator or product not found" }, 404, origin);
+        const { data, error } = await admin.from("kp_products")
+          .select("id,creator_id,category_id,title,slug,description,price_kes,currency,status,condition,created_at")
+          .eq("creator_id", requestedCreator.id).eq("slug",productSlug)
+          .eq("status","published").maybeSingle();
+        if (error) throw error;
+        if (!data) return reply({ error: "Creator or product not found" }, 404, origin);
+        focused = data;
+      }
+
+      let productQuery = admin.from("kp_products")
+        .select("id,creator_id,category_id,title,slug,description,price_kes,currency,status,condition,created_at")
+        .eq("status","published").in("creator_id",creators.map((c: any) => c.id))
+        .order("created_at",{ascending:false}).limit(500);
+      if (search) productQuery = productQuery.or("title.ilike.%"+search.replace(/[%_]/g,"")+"%,description.ilike.%"+search.replace(/[%_]/g,"")+"%");
+      const { data: productRows, error: productError } = await productQuery;
+      if (productError) throw productError;
+      let rows = productRows || [];
+
+      const { data: categoryRows, error: categoryError } = await admin
+        .from("kp_categories").select("id,name,slug,active").eq("active",true).order("sort_order");
+      if (categoryError) throw categoryError;
+      const categories = categoryRows || [];
+      const categoryById = new Map(categories.map((c: any) => [c.id,c]));
+      if (categorySlug) {
+        const category = categories.find((c: any) => c.slug === categorySlug);
+        rows = category ? rows.filter((p: any) => p.category_id === category.id) : [];
+      }
+      if (filterCreatorSlug) {
+        const selected = creatorBySlug.get(filterCreatorSlug);
+        rows = selected ? rows.filter((p: any) => p.creator_id === selected.id) : [];
+      }
+      if (availability === "made_to_order") rows = rows.filter((p: any) => p.condition === "made_to_order");
+
+      const productIds = rows.map((p: any) => p.id);
+      const [{ data: inventoryRows, error: inventoryError }, { data: ratingRows, error: ratingError }] = await Promise.all([
+        productIds.length ? admin.from("kp_inventory").select("product_id,quantity_on_hand,quantity_reserved").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
+        productIds.length ? admin.from("kp_product_rating_summary").select("product_id,rating_count,average_rating").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
+      ]);
+      if (inventoryError) throw inventoryError;
+      if (ratingError) throw ratingError;
+      const inventoryById = new Map((inventoryRows || []).map((v: any) => [v.product_id,v]));
+      const ratingById = new Map((ratingRows || []).map((v: any) => [v.product_id,v]));
+      let products = rows.map((p: any) => {
+        const creator: any = creatorById.get(p.creator_id);
+        const category: any = categoryById.get(p.category_id);
+        const stock: any = inventoryById.get(p.id);
+        const rating: any = ratingById.get(p.id);
+        const quantityAvailable = Math.max(0,Number(stock?.quantity_on_hand || 0)-Number(stock?.quantity_reserved || 0));
+        return {
+          id:p.id, slug:p.slug, title:p.title, description:p.description,
+          price_kes:Number(p.price_kes), currency:"KES", condition:p.condition,
+          creator_slug:creator?.slug, creator_name:creator?.display_name,
+          category_name:category?.name || null, category_slug:category?.slug || null,
+          rating_count:Number(rating?.rating_count || 0),
+          average_rating:rating?.average_rating == null ? null : Number(rating.average_rating),
+          available_quantity:quantityAvailable,
+          in_stock:quantityAvailable > 0,
+          image_url:null,
+          created_at:p.created_at,
+        };
+      });
+      if (availability === "in_stock") products = products.filter((p: any) => p.in_stock);
+      if (minRating !== null) products = products.filter((p: any) => p.average_rating !== null && p.average_rating >= minRating);
+      if (sort === "price_asc") products.sort((a: any,b: any) => a.price_kes-b.price_kes);
+      else if (sort === "price_desc") products.sort((a: any,b: any) => b.price_kes-a.price_kes);
+      else if (sort === "newest") products.sort((a: any,b: any) => Date.parse(b.created_at)-Date.parse(a.created_at));
+      else if (sort === "most_reviewed") products.sort((a: any,b: any) => b.rating_count-a.rating_count);
+      else if (sort === "top_rated" || sort === "recommended") {
+        // Conservative Bayesian mean; no fabricated sales/popularity counters.
+        const priorMean = 3.8, priorWeight = 5;
+        products.sort((a: any,b: any) => {
+          const score = (p: any) => ((p.average_rating || priorMean)*p.rating_count + priorMean*priorWeight)/(p.rating_count+priorWeight);
+          return score(b)-score(a);
+        });
+      }
+      // "popular" and "best_sellers" require qualified engagement and verified
+      // net-sales aggregates not yet present; do not silently fake these metrics.
+      if (sort === "popular" || sort === "best_sellers") {
+        return reply({ error: "This ranking will be enabled when verified engagement and net-sales aggregates are available." }, 409, origin);
+      }
+
+      if (focused) {
+        const focusIndex = products.findIndex((p: any) => p.id === focused.id);
+        if (focusIndex >= 0) products.splice(focusIndex,1);
+      }
+      if (requestedCreator) {
+        products.sort((a: any,b: any) => Number(b.creator_slug === requestedCreator.slug)-Number(a.creator_slug === requestedCreator.slug));
+      }
+      const total = products.length;
+      const page = products.slice(offset,offset+limit);
+      const safeCreators = creators.map((c: any) => ({
+        slug:c.slug,display_name:c.display_name,bio:c.bio,
+        product_count:rows.filter((p: any) => p.creator_id === c.id).length,
+      }));
+      const safeFocused = focused ? {
+        id:focused.id,slug:focused.slug,title:focused.title,description:focused.description,
+        price_kes:Number(focused.price_kes),currency:"KES",
+        creator_slug:requestedCreator.slug,creator_name:requestedCreator.display_name,
+        category_name:categoryById.get(focused.category_id)?.name || null,
+      } : null;
+      return reply({
+        products:page, total, has_more:offset+page.length<total,
+        entry_creator:requestedCreator ? {slug:requestedCreator.slug,display_name:requestedCreator.display_name,bio:requestedCreator.bio} : null,
+        focused_product:safeFocused,
+        creators:safeCreators,
+        categories:categories.map((c: any) => ({slug:c.slug,name:c.name})),
+        sort,
+      },200,origin);
+    } catch {
+      return reply({ error: "Catalogue is temporarily unavailable" }, 503, origin);
+    }
+  }
+
   if (body.action === "verify") {
     try {
       const reference = String(body.reference || "");
