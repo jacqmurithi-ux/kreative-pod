@@ -104,6 +104,8 @@ begin
    raise exception 'conflicting import must roll back rows inserted earlier in same call';
  end if;
 
+ -- Restore a reconciled source balance before testing a new snapshot.
+ update public.shop_products set stock_quantity=4 where id='10000000-0000-4000-8000-000000000001';
  -- A separate batch captures a fresh immutable source snapshot independently.
  insert into public.kp_migration_batches(source_system,source_snapshot_at,dry_run,state)
  values('timau_union_fc_shop',clock_timestamp(),true,'planned') returning id into v_batch_two;
