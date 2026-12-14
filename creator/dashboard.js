@@ -192,24 +192,42 @@
       shareUrl.searchParams.set("ref",result.share_token);
       shareUrl.hash = "shop";
       const url = shareUrl.toString();
-      const productTitle = button.closest(".creator-product-card")?.querySelector("h3")?.textContent || "my product";
-      if (navigator.share) {
+      const controls = document.createElement("div");
+      controls.className = "creator-share-controls";
+      const copyButton = document.createElement("button");
+      copyButton.type = "button";
+      copyButton.textContent = "Copy link";
+      copyButton.addEventListener("click", async () => {
+        try {
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+          else window.prompt("Copy your product link", url);
+          copyButton.textContent = "Copied ✓";
+        } catch {
+          window.prompt("Copy your product link", url);
+        }
+      });
+      const shareButton = document.createElement("button");
+      shareButton.type = "button";
+      shareButton.textContent = "Share ↗";
+      shareButton.addEventListener("click", async () => {
+        const productTitle = button.closest(".creator-product-card")?.querySelector("h3")?.textContent || "my product";
+        if (!navigator.share) {
+          try {
+            if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url);
+            else window.prompt("Copy your product link", url);
+            shareButton.textContent = "Copied ✓";
+          } catch { window.prompt("Copy your product link", url); }
+          return;
+        }
         try {
           await navigator.share({title:productTitle,text:"Discover " + productTitle + " on KREATIVE POD — Union for Creators.",url});
-          button.textContent = "Link created";
+          shareButton.textContent = "Shared ✓";
         } catch (shareError) {
-          if (shareError.name === "AbortError") {
-            await navigator.clipboard.writeText(url);
-            button.textContent = "Copy link";
-          } else {
-            await navigator.clipboard.writeText(url);
-            button.textContent = "Copied ✓";
-          }
+          if (shareError.name !== "AbortError") setStatus("SHARE NOT COMPLETED","Your link is still available to copy.","warning");
         }
-      } else {
-        await navigator.clipboard.writeText(url);
-        button.textContent = "Copied ✓";
-      }
+      });
+      controls.append(copyButton,shareButton);
+      button.replaceWith(controls);
       setStatus("SHARE LINK READY", "Your secure product link is ready. Share it with your audience.", "success");
     } catch (error) {
       button.textContent = "Try again";
