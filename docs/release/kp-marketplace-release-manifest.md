@@ -1,6 +1,6 @@
 # KREATIVE POD marketplace release manifest
 
-**Status: NOT READY FOR PRODUCTION — candidate only.**
+**Status: NOT READY FOR PRODUCTION — live-update package prepared for review; candidate only.**
 
 This manifest records the exact consolidated SQL artifact currently under validation. It is not an authorization to apply the migration, import legacy records, merge the pull request or deploy the public site.
 
@@ -22,7 +22,7 @@ This manifest records the exact consolidated SQL artifact currently under valida
 - Final exact-candidate workflow run `49411509043`: all four jobs passed. Both PostgreSQL 16 and 17.11 exact-candidate jobs successfully applied this exact candidate and passed legacy archive, typed materialization/reconciliation, customer order history, creator workspace isolation/projections, and checkout/payment idempotency tests.
 - The same run's component-kernel jobs passed on PostgreSQL 16 and 17.11, including the marketplace Edge Function Deno type-check.
 - Static-site validation run `49411392812`: passed, including JavaScript syntax and static page checks.
-- Final branch head at manifest update: `870b0ab19bbd3dbe57f8ebf9c7b6585009b14364`. The pull request remains open, draft and unmerged.
+- Final branch head at manifest update: `870b0ab19bbd3dbe57f8ebf9c7b6585009b14364`. The pull request remains open, draft and unmerged. The live-update preparation runbook is `docs/release/live-update-preparation-runbook.md` (commit `4bf63b2f89f6e04f504e8452195a515ec267c964`).
 
 Passing disposable PostgreSQL tests is not a Supabase platform runtime test and does not prove production grants, Auth, PostgREST, Storage, Edge Function secrets or Paystack configuration.
 
@@ -45,14 +45,18 @@ No production SQL has been applied. A read-only production schema inspection con
 ## Release blockers before production approval
 
 1. Complete and document the production PostgreSQL 17.11 security review: actual object inventory, foreign keys, indexes, triggers, effective grants, RLS, SECURITY DEFINER owners/search paths and role boundaries. Do not blanket-revoke existing club functions or change unrelated advisors to obtain a green dashboard.
-2. Finish end-to-end Supabase Auth/PostgREST/Storage/Edge Function runtime tests against an isolated Supabase staging branch or project with the exact candidate. The linked Supabase project currently exposes only its production `main` branch; no staging branch/project has been created, and no staging runtime test has been claimed. Provisioning a Supabase branch/project may incur charges and requires a separate cost review and approval. Disposable PostgreSQL does not emulate those services.
+2. Finish end-to-end Supabase Auth/PostgREST/Storage/Edge Function runtime tests against an isolated Supabase staging branch or project with the exact candidate. The linked Supabase project currently exposes only its production `main` branch; no staging branch/project has been created, and no staging runtime test has been claimed. The owner has explicitly ruled out paid Supabase branches/projects and new test accounts. Runtime validation must respect those constraints; no staging branch/project or test account will be created. Disposable PostgreSQL does not emulate those services.
 3. Complete and test the operations state machine for dispatch, customer delivery/collection confirmation and evidence, failed delivery, returns, cancellations, refunds, disputes, reconciliation holds, customer notifications and cross-creator exceptions. Production completion is the only creator fulfilment state-changing action currently wired in the marketplace Edge Function.
 4. Implement and test payout batch creation, cutoff policy, approval separation, transfer recording, failure handling and reconciliation. Payout tables and creator history projections exist, but an end-to-end payout operations workflow is not yet implemented. The ledger is not escrow and no automated split settlement is claimed.
 5. Complete media safety controls (dimension limits, EXIF stripping, derivatives, malware/moderation workflow) and product-specific social crawler metadata/previews. Current media upload checks file signatures but does not complete these controls.
 6. Rehearse legacy source snapshot extraction, exact order/line/payment/stock reconciliation and idempotent import on a production-like copy. No real import has run; historical Paystack evidence must never be replayed as new sales.
 7. Complete backup/restore, rollback and cutover rehearsal, including confirmation that the existing club shop remains functional and unchanged.
 8. Re-run all CI after the remaining operations and UI/runtime work; record the final candidate SHA-256, commit SHA, run IDs and test evidence in this manifest. Current PostgreSQL candidate and component tests pass, but they do not close the runtime or operations blockers.
-9. Obtain explicit approval of this exact artifact and release action before any production SQL or Pages cutover.
+9. Obtain explicit approval of this exact artifact and release action before any production SQL, Edge Function deployment, merge or Pages cutover. The owner's instruction to prepare a live update is not authorization to execute an unverified migration or publish an incomplete marketplace.
+
+## Live update preparation
+
+The exact Pages behavior and gated cutover sequence are documented in `docs/release/live-update-preparation-runbook.md`. The existing Pages workflow deploys the repository root from `main`; merging this pull request would therefore publish the feature-branch website, not a preview. Do not merge while the marketplace database schema and Edge Function are not deployed and verified. No paid Supabase branch or new test account is to be created.
 
 ## Rollback and cutover posture
 
