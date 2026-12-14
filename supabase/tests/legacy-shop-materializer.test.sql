@@ -1,0 +1,97 @@
+-- Typed legacy materializer tests. Disposable PostgreSQL only.
+begin;
+create table public.shop_products(
+ id uuid primary key,name text not null,description text not null default '',image_url text,
+ price_kes numeric not null,stock_quantity integer not null,active boolean not null,
+ created_by uuid,updated_by uuid,created_at timestamptz not null default now(),
+ updated_at timestamptz not null default now(),category text not null default 'Other',
+ product_images text[] not null default '{}',size_options text[] not null default '{}',
+ color_options text[] not null default '{}',customization_enabled boolean not null default false,
+ customization_fee_kes numeric
+);
+create table public.shop_orders(
+ id uuid primary key,order_number text not null,customer_name text not null,customer_email text not null,
+ customer_phone text not null,fulfillment text not null,delivery_details text not null default '',
+ currency text not null default 'KES',amount_kes numeric not null,status text not null,
+ reservation_expires_at timestamptz not null default now(),created_at timestamptz not null default now(),
+ paid_at timestamptz,fulfillment_status text not null default 'awaiting_processing',
+ fulfillment_updated_at timestamptz,completed_at timestamptz,estimated_ready_date date,
+ estimated_dispatch_date date,estimated_delivery_from date,estimated_delivery_to date,customer_id uuid
+);
+create table public.shop_order_items(
+ id uuid primary key,order_id uuid not null,product_id uuid not null,product_name text not null,
+ unit_price_kes numeric not null,quantity integer not null,line_total_kes numeric not null,
+ selected_size text,selected_color text,custom_name text,custom_number text,
+ customization_fee_kes numeric not null default 0,created_at timestamptz not null default now()
+);
+create table public.shop_payments(
+ id uuid primary key,order_id uuid not null,provider text not null default 'paystack',
+ reference text not null,amount_kes numeric not null,status text not null default 'initialized',
+ provider_payload jsonb not null default '{}',created_at timestamptz not null default now(),verified_at timestamptz
+);
+create table public.shop_stock_movements(
+ id uuid primary key,product_id uuid not null,movement_type text not null,
+ quantity_change integer not null,quantity_before integer not null,quantity_after integer not null,
+ reason text not null,order_id uuid,actor_id uuid,created_at timestamptz not null default now()
+);
+create table public.shop_fulfillment_events(
+ id uuid primary key,order_id uuid not null,previous_status text not null,new_status text not null,
+ note text not null default '',actor_id uuid,created_at timestamptz not null default now()
+);
+
+insert into public.shop_products(id,name,description,price_kes,stock_quantity,active,category,customization_enabled,customization_fee_kes)
+values('20000000-0000-4000-8000-000000000001','Legacy cap','Test description',500,4,true,'Fan Merchandise',true,25);
+insert into public.shop_orders(id,order_number,customer_name,customer_email,customer_phone,fulfillment,delivery_details,amount_kes,status,fulfillment_status)
+values('20000000-0000-4000-8000-000000000002','TUF-LEGACY-1','Legacy Customer','legacy@example.test','0700000000','pickup','Collect at shop',1000,'paid','awaiting_processing');
+insert into public.shop_order_items(id,order_id,product_id,product_name,unit_price_kes,quantity,line_total_kes,selected_size,selected_color,custom_name,custom_number,customization_fee_kes)
+values('20000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000001','Legacy cap',500,2,1000,'L','Navy','JACK','10',25);
+insert into public.shop_payments(id,order_id,reference,amount_kes,status,provider_payload,verified_at)
+values('20000000-0000-4000-8000-000000000004','20000000-0000-4000-8000-000000000002','TUF-LEGACY-PAY-1',1000,'success','{"legacy":"evidence"}',now());
+insert into public.shop_stock_movements(id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason)
+values
+('20000000-0000-4000-8000-000000000005','20000000-0000-4000-8000-000000000001','opening_stock',6,0,6,'opening'),
+('20000000-0000-4000-8000-000000000006','20000000-0000-4000-8000-000000000001','sale',-2,6,4,'legacy sale');
+insert into public.shop_fulfillment_events(id,order_id,previous_status,new_status,note)
+values('20000000-0000-4000-8000-000000000007','20000000-0000-4000-8000-000000000002','awaiting_processing','ready','ready for pickup');
+
+do $$
+declare
+ v_creator uuid:=gen_random_uuid();
+ v_batch uuid:=gen_random_uuid();
+ v_result jsonb;
+ v_product uuid:=private.kp_legacy_deterministic_uuid('product','20000000-0000-4000-8000-000000000001');
+ v_order uuid:=private.kp_legacy_deterministic_uuid('order','20000000-0000-4000-8000-000000000002');
+ v_item uuid:=private.kp_legacy_deterministic_uuid('order-item','20000000-0000-4000-8000-000000000003');
+begin
+ insert into public.kp_creators(id,slug,display_name,status)
+ values(v_creator,'timau-union-fc-test','Timau Union FC Test','active');
+ insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
+ values(v_batch,'timau_union_fc_shop',clock_timestamp(),true,'planned');
+
+ perform private.kp_capture_legacy_shop_snapshot(v_batch,true);
+ perform private.kp_capture_legacy_shop_snapshot(v_batch,false);
+ v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,true);
+ if v_result->>'status'<>'preview_only' then raise exception 'materializer dry-run failed'; end if;
+ if (select count(*) from public.kp_products where id=v_product)<>0 then raise exception 'dry-run wrote products'; end if;
+
+ v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
+ if v_result->>'status'<>'materialized' then raise exception 'materializer write failed'; end if;
+ if (select count(*) from public.kp_products where id=v_product and status='published')<>1 then raise exception 'product not materialized'; end if;
+ if (select quantity_on_hand from public.kp_inventory where product_id=v_product)<>4 then raise exception 'stock balance not materialized'; end if;
+ if (select count(*) from public.kp_orders where id=v_order and payment_state='verified')<>1 then raise exception 'historical order state incorrect'; end if;
+ if (select count(*) from public.kp_order_items where id=v_item and commission_bps_snapshot=0)<>1 then raise exception 'historical order item missing or commission snapshot not neutral'; end if;
+ if (select count(*) from public.kp_payments where provider_reference='TUF-LEGACY-PAY-1' and state='verified')<>1 then raise exception 'historical payment missing'; end if;
+ if (select count(*) from public.kp_creator_ledger where order_item_id=v_item)<>0 then raise exception 'legacy history must not create creator earnings'; end if;
+ if (select source_payload->>'customer_phone' from private.kp_legacy_shop_archive where source_entity='shop_orders' and source_record_id='20000000-0000-4000-8000-000000000002')<>'0700000000' then raise exception 'customer contact history not preserved privately'; end if;
+ if (select source_payload->>'custom_name' from private.kp_legacy_shop_archive where source_entity='shop_order_items' and source_record_id='20000000-0000-4000-8000-000000000003')<>'JACK' then raise exception 'customisation history not preserved privately'; end if;
+ if (select source_payload->>'provider_payload' from private.kp_legacy_shop_archive where source_entity='shop_payments' and source_record_id='20000000-0000-4000-8000-000000000004') is null then raise exception 'provider evidence not preserved privately'; end if;
+
+ -- A second run must not duplicate target rows.
+ perform private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
+ if (select count(*) from public.kp_products where id=v_product)<>1
+   or (select count(*) from public.kp_orders where id=v_order)<>1
+   or (select count(*) from public.kp_order_items where id=v_item)<>1 then
+   raise exception 'repeat materialization duplicated target rows';
+ end if;
+end $$;
+rollback;
