@@ -61,6 +61,12 @@ begin
  v_report := private.kp_capture_legacy_shop_snapshot(v_batch,true);
  if v_report->>'status' <> 'preview_only' then raise exception 'dry-run should preview clean source'; end if;
  if (v_report->>'stock_mismatch_products')::int <> 0 then raise exception 'stock balance should reconcile'; end if;
+ if jsonb_array_length(v_report->'per_product_stock_reconciliation')<>1 then
+   raise exception 'per-product stock report missing';
+ end if;
+ if (v_report->'per_product_stock_reconciliation'->0->>'difference')::bigint<>0 then
+   raise exception 'per-product stock difference should be zero';
+ end if;
  if (v_report->'entities'->'shop_orders'->'reconciliation'->>'order_amount_kes')::numeric <> 1000 then
    raise exception 'order KES total mismatch';
  end if;
