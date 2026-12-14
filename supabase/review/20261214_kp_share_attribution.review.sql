@@ -18,7 +18,8 @@ create table if not exists public.kp_product_share_links (
   foreign key (product_id,creator_id)
     references public.kp_products(id,creator_id) on delete restrict,
   check (expires_at is null or expires_at > created_at),
-  check ((active and revoked_at is null) or (not active))
+  check ((active and revoked_at is null) or (not active)),
+  unique (id,product_id,creator_id)
 );
 create index if not exists kp_product_share_links_product_idx
   on public.kp_product_share_links(product_id,created_at desc);
