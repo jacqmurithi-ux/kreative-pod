@@ -103,6 +103,7 @@ begin
    or (v_manifest->>'mapping_rows_present')::int<>9
    or (v_manifest->>'missing_mappings')::int<>0
    or (v_manifest->>'wrong_target_mappings')::int<>0
+   or (v_manifest->>'payload_hash_mismatches')::int<>0
    or (v_manifest->>'missing_target_rows')::int<>0
    or (v_manifest->>'target_content_mismatches')::int<>0
    or (v_manifest->>'missing_private_detail_rows')::int<>0 then
