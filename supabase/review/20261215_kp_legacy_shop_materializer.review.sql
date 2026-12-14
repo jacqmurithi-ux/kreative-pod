@@ -63,7 +63,7 @@ from public,anon,authenticated;
 grant select,insert on private.kp_legacy_product_details,private.kp_legacy_order_private_details,
   private.kp_legacy_order_item_private_details,private.kp_legacy_payment_evidence to service_role;
 
-do $
+do $$
 declare t text;
 begin
   foreach t in array array[
@@ -76,7 +76,7 @@ begin
       t||'_immutable',t
     );
   end loop;
-end $;
+end $$;
 
 create or replace function private.kp_legacy_deterministic_uuid(p_entity text,p_source_id text)
 returns uuid language plpgsql immutable set search_path = ''
