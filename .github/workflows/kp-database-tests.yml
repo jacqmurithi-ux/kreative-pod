@@ -20,9 +20,13 @@ on:
 jobs:
   postgres-kernel:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres-version }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -65,6 +69,10 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_kernel.review.sql
       - name: Apply append-only event guards
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_event_guards.review.sql
+      - name: Apply typed legacy shop materializer review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_legacy_shop_materializer.review.sql
+      - name: Run typed legacy shop materializer tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-materializer.test.sql
       - name: Apply reservation expiry worker
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_reservation_expiry.review.sql
       - name: Apply production completion eligibility
