@@ -159,6 +159,17 @@ begin
     raise exception 'per-product stock quantity does not match legacy stock movements' using errcode='23514';
   end if;
 
+  -- Every recorded stock movement must have an internally consistent before/after balance.
+  if exists(
+    select 1 from private.kp_legacy_shop_archive m
+    where m.batch_id=p_batch_id and m.source_entity='shop_stock_movements'
+      and (m.source_payload->>'quantity_before')::bigint
+        + (m.source_payload->>'quantity_change')::bigint
+        <> (m.source_payload->>'quantity_after')::bigint
+  ) then
+    raise exception 'legacy stock movement before/change/after arithmetic mismatch' using errcode='23514';
+  end if;
+
   -- Reconcile each order independently: order amount = item lines + customisation fees.
   select count(*) into v_order_mismatch_count
   from private.kp_legacy_shop_archive o
