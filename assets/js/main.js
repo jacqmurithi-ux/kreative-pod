@@ -6,12 +6,12 @@
  */
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  const query = new URLSearchParams(location.search);
   const state = { creator: query.get("creator") || "", product: query.get("product") || "", search: query.get("q") || "", sort: query.get("sort") || "recommended", category: query.get("category") || "", filterCreator: query.get("by") || "", rating: query.get("rating") || "", stock: query.get("stock") || "", condition: query.get("condition") || "", minPrice: query.get("min_price") || "", maxPrice: query.get("max_price") || "", offset: 0, limit: 18, loading: false, requestId: 0 };
   const config = window.KP_CONFIG || {};
   const apiUrl = typeof config.marketplaceApi === "string" ? config.marketplaceApi : "";
   const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
   const money = (value) => new Intl.NumberFormat("en-KE", { style:"currency", currency:"KES", maximumFractionDigits:0 }).format(Number(value || 0));
-  const query = new URLSearchParams(location.search);
   $("#product-search").value = state.search;
   $("#sort-products").value = state.sort;
   $("#filter-rating").value = state.rating;
@@ -185,12 +185,17 @@
     if ([...select.options].some((option) => option.value === current)) select.value = current;
   }
 
+  let activeController = null;
   async function loadCatalogue(append = false) {
     if (!apiUrl) {
       $("#result-count").textContent = "Catalogue connection pending";
       return;
     }
-    if (state.loading) return;
+    if (append && state.loading) return;
+    if (activeController) activeController.abort();
+    activeController = new AbortController();
+    const controller = activeController;
+    const requestId = ++state.requestId;
     state.loading = true;
     if (!append) state.offset = 0;
     $("#result-count").textContent = "Loading real creator products…";
@@ -198,6 +203,7 @@
       const response = await fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           action: "catalogue",
           creator_slug: state.creator || null,
@@ -217,6 +223,7 @@
       });
       if (!response.ok) throw new Error("Catalogue unavailable");
       const data = await response.json();
+      if (requestId !== state.requestId) return;
       if (!Array.isArray(data.products)) throw new Error("Catalogue response is invalid");
       if (!append && state.product && data.focused_product) {
         const focused = data.products.find(product => product.slug === state.product);
@@ -233,11 +240,12 @@
       state.offset += data.products.length;
       if (state.product && data.focused_product) $("#catalogue-heading").textContent = "More from " + (data.entry_creator?.display_name || "this creator");
       renderActiveFilters();
-    } catch {
+    } catch (error) {
+      if (error.name === "AbortError" || requestId !== state.requestId) return;
       $("#result-count").textContent = "Catalogue temporarily unavailable";
       if (!append) $("#product-grid").innerHTML = '<div class="catalogue-empty"><div class="empty-symbol">✳</div><h3>We’ll be back shortly.</h3><p>Product discovery is temporarily unavailable. Please try again in a moment.</p></div>';
     } finally {
-      state.loading = false;
+      if (requestId === state.requestId) state.loading = false;
     }
   }
 
