@@ -138,6 +138,18 @@ begin
  exception when sqlstate '55000' then
    null;
  end;
+
+ -- Broken source foreign keys are reported and block capture; no target guesses.
+ insert into public.shop_order_items(id,order_id,product_id,product_name,unit_price_kes,quantity,line_total_kes)
+ values('10000000-0000-4000-8000-000000000009','10000000-0000-4000-8000-000000000099',
+        '10000000-0000-4000-8000-000000000098','Orphan line',10,1,10);
+ insert into public.kp_migration_batches(source_system,source_snapshot_at,dry_run,state)
+ values('timau_union_fc_shop',clock_timestamp(),true,'planned') returning id into v_batch_two;
+ v_report := private.kp_capture_legacy_shop_snapshot(v_batch_two,true);
+ if v_report->>'status'<>'blocked' then raise exception 'orphan references must block dry-run'; end if;
+ if (v_report->'entities'->'shop_order_items'->>'orphaned_references')::int<>2 then
+   raise exception 'both orphan order and product references should be reported';
+ end if;
 end $$;
 
 rollback;
