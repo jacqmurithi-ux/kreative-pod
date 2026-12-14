@@ -63,14 +63,18 @@
         <label>Category<select id="filter-category"><option value="">All categories</option></select></label>
         <label>Creator<select id="filter-creator"><option value="">All creators</option></select></label>
         <label>Minimum rating<select id="filter-rating"><option value="">Any rating</option><option value="4">4★ and up</option><option value="3">3★ and up</option></select></label>
-        <label>Availability<select id="filter-stock"><option value="">All products</option><option value="in_stock">In stock</option><option value="made_to_order">Made to order</option></select></label>
-        <button id="clear-filters" class="text-link" type="button">Clear filters</button>
+        <label>Availability<select id="filter-stock"><option value="">All products</option><option value="in_stock">In stock</option></select></label>
+        <label>Product type<select id="filter-condition"><option value="">Any type</option><option value="new">New</option><option value="used">Pre-owned</option><option value="made_to_order">Made to order</option></select></label>
+        <label>Min price (KES)<input id="filter-min-price" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
+        <label>Max price (KES)<input id="filter-max-price" type="number" min="0" step="1" inputmode="numeric" placeholder="No limit"></label>
+        <button id="clear-filters" class="text-link" type="button">Clear all</button>
       </div>
       <div class="active-context" id="active-context" hidden></div>
 
       <div class="catalogue-layout">
         <aside class="creator-rail" id="creator-rail"><div class="rail-heading"><span>MEET THE CREATORS</span><a href="#creator-invite">Join ↗</a></div><div class="creator-rail-empty">A growing union of independent makers and emerging brands.</div></aside>
         <div class="catalogue-main" id="creator-products">
+          <section class="focused-product" id="focused-product" hidden aria-label="Shared product"></section>
           <div class="catalogue-title"><h3 id="catalogue-heading">Made by the union</h3><span id="result-count">Marketplace opening soon</span></div>
           <div class="product-grid" id="product-grid" aria-live="polite">
             <div class="catalogue-empty"><div class="empty-symbol">✳</div><h3>The marketplace is getting ready.</h3><p>Creator products will appear here as approved catalogues are connected. No placeholder products, just real work from real creators.</p></div>
@@ -95,6 +99,7 @@
   </main>
 
   <footer class="site-footer"><div class="footer-main"><a class="wordmark" href="#top">KREATIVE<span>POD</span><i>®</i></a><p>Union for Creators.<br>Born in Timau, Kenya.</p><nav aria-label="Footer navigation"><a href="#shop">Marketplace</a><a href="#creator-invite">For creators</a><a href="#support-timau">Support Timau Union FC</a></nav></div><div class="footer-bottom"><span>© <span id="year"></span> KREATIVE POD</span><span>CREATE. CONNECT. SELL. GROW.</span><a href="#top">Back to top ↑</a></div></footer>
+  <script>window.KP_CONFIG = { marketplaceApi: "https://owvvimydkjsjlrmnzvdi.supabase.co/functions/v1/kp-marketplace" };</script>
   <script src="assets/js/main.js"></script>
 </body>
 </html>
