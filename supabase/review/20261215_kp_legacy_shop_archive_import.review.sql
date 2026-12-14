@@ -78,6 +78,12 @@ begin
       using errcode = '22023';
   end if;
 
+  -- Block concurrent writes to the six legacy source tables while the snapshot
+  -- is read/captured. SHARE locks allow readers but prevent concurrent DML.
+  lock table public.shop_products, public.shop_orders, public.shop_order_items,
+    public.shop_payments, public.shop_stock_movements, public.shop_fulfillment_events
+    in share mode;
+
   foreach v_entity in array v_entities loop
     v_table := v_entity;
     v_count := 0; v_inserted := 0; v_existing := 0;
