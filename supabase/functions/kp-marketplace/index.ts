@@ -128,6 +128,39 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  if (body.action === "production_complete") {
+    const authorization = req.headers.get("authorization") || "";
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!authorization.startsWith("Bearer ") || !anonKey) {
+      return reply({ error: "Sign in to update production status" }, 401, origin);
+    }
+    const authClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: userData, error: userError } = await authClient.auth.getUser();
+    if (userError || !userData.user) {
+      return reply({ error: "Your session could not be verified" }, 401, origin);
+    }
+    const creatorOrderId = String(body.creator_order_id || "");
+    const reason = String(body.reason || "").trim();
+    const evidenceReference = body.evidence_reference == null ? null : String(body.evidence_reference);
+    if (!/^[0-9a-f-]{36}$/i.test(creatorOrderId) || !reason || reason.length > 500 ||
+        (evidenceReference !== null && evidenceReference.length > 500)) {
+      return reply({ error: "Invalid production completion details" }, 400, origin);
+    }
+    const { data, error } = await admin.rpc("kp_mark_production_complete", {
+      p_creator_order_id: creatorOrderId,
+      p_actor_user_id: userData.user.id,
+      p_reason: reason,
+      p_evidence_reference: evidenceReference,
+    });
+    if (error) {
+      return reply({ error: "Production completion could not be recorded" }, 409, origin);
+    }
+    return reply({ production_completed: true, result: data }, 200, origin);
+  }
+
   if (body.action !== "initialize") return reply({ error: "Unsupported action" }, 400, origin);
   if (!turnstileSecret || !callbackUrl) {
     return reply({ error: "Marketplace checkout protection or callback URL is not configured" }, 503, origin);
