@@ -269,6 +269,15 @@ begin
   exception when insufficient_privilege then
   end;
 
+  -- A normal buyer cannot moderate reviews.
+  begin
+    perform public.kp_moderate_product_review(
+      '00000000-0000-4000-8000-000000000003'::uuid,v_review_id,'visible','Unauthorized attempt'
+    );
+    raise exception 'non-moderator was allowed to moderate a review';
+  exception when insufficient_privilege then null;
+  end;
+
   -- Only a trusted marketplace moderator can make a review public.
   insert into public.kp_marketplace_admins(user_id,role,active)
   values('00000000-0000-4000-8000-000000000002','moderator',true);
