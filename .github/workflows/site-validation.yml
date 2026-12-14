@@ -29,6 +29,8 @@ jobs:
           node-version: 22
       - name: Check JavaScript syntax
         run: node --check assets/js/main.js
+      - name: Check creator workspace JavaScript syntax
+        run: node --check creator/dashboard.js && node --check creator/supabase-client.js
       - name: Validate homepage structure and local anchors
         run: |
           python - <<'PY'
@@ -65,6 +67,13 @@ jobs:
           for control in ("filter-condition", "filter-min-price", "filter-max-price", "active-context", "sort-products"):
               assert f'id="{control}"' in html, f"Missing marketplace control: {control}"
           assert "KP_CONFIG" in html and "kp-marketplace" in html
+          creator_html = Path("creator/dashboard.html").read_text()
+          creator_js = Path("creator/dashboard.js").read_text()
+          assert 'id="creator-auth-panel"' in creator_html
+          assert 'supabase-client.js' in creator_html
+          for feature in ("signInWithOtp", "kp_creator_members", "share_create", "navigator.share", "clipboard.writeText"):
+              assert feature in creator_js, f"Missing creator workspace integration: {feature}"
+          assert "KP_SUPABASE" in Path("creator/supabase-client.js").read_text()
           js = Path("assets/js/main.js").read_text()
           for feature in ("min_price_kes", "max_price_kes", "share_resolve", "renderActiveFilters", "renderFocusedProduct"):
               assert feature in js, f"Missing marketplace integration: {feature}"
