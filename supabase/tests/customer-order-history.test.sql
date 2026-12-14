@@ -136,7 +136,7 @@ end $$;
 
 reset role;
 
-do $
+do $$
 declare v_event private.kp_customer_identity_link_events%rowtype;
 begin
   select * into strict v_event
