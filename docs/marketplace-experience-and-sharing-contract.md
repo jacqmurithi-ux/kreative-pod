@@ -85,9 +85,11 @@ Creator profiles are identity/about pages, not independent checkout stores. They
 
 ## 7. Current implementation status
 
-The current feature branch now contains a redesigned responsive homepage, marketplace discovery controls, creator-entry context, product share interaction, creator rail, creator invitation and bottom-of-page Timau Union FC support disclosure.
+The current feature branch contains a responsive homepage, connected catalogue request, search, all eight sort choices, combined category/creator/rating/availability/condition/price filters, URL-persisted filter state, active filter chips, creator rail, product cards and creator-first product landing layout. Incoming opaque `ref` links are validated with the server-side `share_resolve` action before the catalogue is requested. The exact shared product is featured first, the creator's other published products follow, and union-wide discovery remains below.
 
-The catalogue is intentionally not populated with demo records. It requires a trusted public catalogue endpoint returning only active creators and published products, with safe rating/stock/media projections. The frontend expects a POST action named `catalogue` on a configured marketplace Edge Function, but that action is not implemented or deployed yet.
+The homepage config points to the public function URL for Supabase project `owvvimydkjsjlrmnzvdi`. This is a public endpoint address, not a secret. It will return a temporary unavailable state until the separate marketplace Edge Function and reviewed SQL are deployed and validated. The catalogue remains free of demo records; only active creators and published products are returned.
+
+The public product-card share action currently generates a canonical creator/product URL. Opaque creator referral tokens can be resolved when supplied, but the creator workspace does not yet mint/share those tokens in its UI, and public engagement events are not emitted from the homepage pending an explicit privacy/consent decision. GitHub Pages crawler-specific static social preview generation is also still outstanding.
 
 Before enabling the live catalogue:
 - Add a privacy-safe public catalogue projection/API.
