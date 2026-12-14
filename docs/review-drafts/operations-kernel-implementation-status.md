@@ -33,11 +33,19 @@ GitHub Actions run **49342953969** completed the Deno type-check, applied the re
 
 This is a PostgreSQL 16 compatibility harness with minimal Supabase-like roles and an Auth table. It is not a complete Supabase platform emulator and does not validate Paystack credentials or external webhook delivery.
 
+## Implemented in this stage — production completion eligibility
+
+- `supabase/review/20261214_kp_production_completion_eligibility.review.sql` adds an audited `production_completed` event and a service-role-only operation.
+- Creator earnings become available for payout after verified payment AND explicit production completion (`creator_order.status = 'ready'`). Delivery/collection is not required for cashout.
+- Paid but production-incomplete earnings remain pending; unpaid orders cannot become available.
+- Latest refund/dispute and reconciliation holds block release. A repeated production-completion request is idempotent.
+- Delivery/collection remains separate for customer tracking and verified-purchase reviews.
+
 ## Not implemented yet — release blockers
 
-1. Creator fulfilment transition RPCs, delivery/collection confirmation and customer-safe order tracking.
+1. Full creator fulfilment transition RPCs, delivery/collection confirmation and customer-safe order tracking.
 2. Refund, return and dispute reconciliation workflows, including compensating stock and ledger events.
-3. Delivery clearance and pending-to-available ledger eligibility transitions.
+3. Later refund/dispute holds and ledger state transitions after production completion.
 4. Payout batch creation, cutoff rules, creator minimums, approval separation, transfer execution and reconciliation.
 5. Customer order/account APIs and privacy-safe public catalogue/review projections.
 6. Review submission/moderation and confidence-adjusted discovery ranking.
