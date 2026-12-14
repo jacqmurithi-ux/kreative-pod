@@ -65,22 +65,22 @@ begin
   -- If a source row was imported before, its canonical payload must be identical.
   -- Changes require a separately reviewed correction workflow; never overwrite history.
   if exists(
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive arr
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
-    where a.batch_id=p_batch_id and m.source_payload_sha256<>a.source_payload_sha256
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
+    where ar.batch_id=p_batch_id and m.source_payload_sha256<>ar.source_payload_sha256
   ) then
     raise exception 'previously imported source row changed; correction workflow required' using errcode='23514';
   end if;
 
   -- Every one of the six source tables must have a complete archive snapshot.
   for a in select unnest(array['shop_products','shop_orders','shop_order_items','shop_payments','shop_stock_movements','shop_fulfillment_events']) entity loop
-    execute format('select count(*) from public.%I',a.entity) into v_source_count;
+    execute format('select count(*) from public.%I',ar.entity) into v_source_count;
     select count(*) into v_archived_count from private.kp_legacy_shop_archive
-      where source_system='timau_union_fc_shop' and source_entity=a.entity and batch_id=p_batch_id;
+      where source_system='timau_union_fc_shop' and source_entity=ar.entity and batch_id=p_batch_id;
     if v_source_count<>v_archived_count then
-      raise exception 'archive incomplete for %, source %, archived %',a.entity,v_source_count,v_archived_count using errcode='23514';
+      raise exception 'archive incomplete for %, source %, archived %',ar.entity,v_source_count,v_archived_count using errcode='23514';
     end if;
   end loop;
 
@@ -208,8 +208,8 @@ begin
 
   -- Products and their current inventory balances.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_products' order by source_record_id loop
-    v:=a.source_payload; v_id:=private.kp_legacy_deterministic_uuid('product',a.source_record_id);
-    v_slug:=coalesce(nullif(trim(both '-' from regexp_replace(lower(v->>'name'),'[^a-z0-9]+','-','g')),''),'legacy-product')||'-'||right(replace(a.source_record_id,'-',''),8);
+    v:=ar.source_payload; v_id:=private.kp_legacy_deterministic_uuid('product',ar.source_record_id);
+    v_slug:=coalesce(nullif(trim(both '-' from regexp_replace(lower(v->>'name'),'[^a-z0-9]+','-','g')),''),'legacy-product')||'-'||right(replace(ar.source_record_id,'-',''),8);
     select id into v_category_id from public.kp_categories where slug=coalesce(nullif(trim(both '-' from regexp_replace(lower(coalesce(v->>'category','Other')),'[^a-z0-9]+','-','g')),''),'other');
     if v_category_id is null then
       insert into public.kp_categories(name,slug,active,sort_order)
@@ -218,7 +218,7 @@ begin
       on conflict(slug) do update set name=excluded.name returning id into v_category_id;
     end if;
     v_price:=(v->>'price_kes')::numeric;
-    if v_price<0 or mod(v_price,1)<>0 then raise exception 'invalid product KES price for %',a.source_record_id using errcode='23514'; end if;
+    if v_price<0 or mod(v_price,1)<>0 then raise exception 'invalid product KES price for %',ar.source_record_id using errcode='23514'; end if;
     insert into public.kp_products(id,creator_id,category_id,title,slug,description,price_kes,status,created_at,updated_at)
     values(v_id,p_creator_id,v_category_id,v->>'name',v_slug,coalesce(v->>'description',''),v_price::bigint,
       case when coalesce((v->>'active')::boolean,false) then 'published' else 'archived' end,
@@ -228,21 +228,21 @@ begin
     values(v_id,coalesce((v->>'stock_quantity')::integer,0),0,coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
     on conflict(product_id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_products',a.source_record_id,'kp_products',v_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_products',ar.source_record_id,'kp_products',v_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_products',a.source_record_id,'kp_inventory',v_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_products',ar.source_record_id,'kp_inventory',v_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_products:=v_count_products+1; v_count_inventory:=v_count_inventory+1;
   end loop;
 
   -- Parent orders and their single Timau Union FC creator suborder.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_orders' order by source_record_id loop
-    v:=a.source_payload; v_order_id:=private.kp_legacy_deterministic_uuid('order',a.source_record_id);
-    v_creator_order_id:=private.kp_legacy_deterministic_uuid('creator-order',a.source_record_id);
+    v:=ar.source_payload; v_order_id:=private.kp_legacy_deterministic_uuid('order',ar.source_record_id);
+    v_creator_order_id:=private.kp_legacy_deterministic_uuid('creator-order',ar.source_record_id);
     v_payment_state:=case when lower(v->>'status')='paid' and exists(
       select 1 from private.kp_legacy_shop_archive p where p.batch_id=p_batch_id and p.source_entity='shop_payments'
-      and p.source_payload->>'order_id'=a.source_record_id and lower(p.source_payload->>'status')='success') then 'verified'
+      and p.source_payload->>'order_id'=ar.source_record_id and lower(p.source_payload->>'status')='success') then 'verified'
       when lower(v->>'status') in ('expired','cancelled','failed') then 'failed' else 'pending' end;
     v_suborder_status:=case when v_payment_state='failed' then 'cancelled' when v_payment_state<>'verified' then 'awaiting_payment'
       when lower(v->>'fulfillment_status') in ('ready','ready_for_collection') then 'ready'
@@ -250,7 +250,7 @@ begin
       when lower(v->>'fulfillment_status') in ('delivered','collected','cancelled','exception') then lower(v->>'fulfillment_status')
       else 'processing' end;
     v_amount:=(v->>'amount_kes')::numeric;
-    if mod(v_amount,1)<>0 or v_amount<0 then raise exception 'invalid order KES amount for %',a.source_record_id using errcode='23514'; end if;
+    if mod(v_amount,1)<>0 or v_amount<0 then raise exception 'invalid order KES amount for %',ar.source_record_id using errcode='23514'; end if;
     insert into public.kp_orders(id,customer_user_id,customer_email,order_number,currency,total_kes,payment_state,created_at)
     values(v_order_id,
       case when nullif(v->>'customer_id','') is not null and exists(select 1 from auth.users u where u.id=(v->>'customer_id')::uuid) then (v->>'customer_id')::uuid else null end,
@@ -261,10 +261,10 @@ begin
     values(v_creator_order_id,v_order_id,p_creator_id,v_suborder_status,coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_orders',a.source_record_id,'kp_orders',v_order_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_orders',ar.source_record_id,'kp_orders',v_order_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_orders',a.source_record_id,'kp_creator_orders',v_creator_order_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_orders',ar.source_record_id,'kp_creator_orders',v_creator_order_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_orders:=v_count_orders+1; v_count_suborders:=v_count_suborders+1;
   end loop;
@@ -272,31 +272,31 @@ begin
   -- Line items retain the immutable product/price snapshot. Personalisation,
   -- selected options and customisation fees remain in the private JSON archive.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_order_items' order by source_record_id loop
-    v:=a.source_payload; v_item_id:=private.kp_legacy_deterministic_uuid('order-item',a.source_record_id);
+    v:=ar.source_payload; v_item_id:=private.kp_legacy_deterministic_uuid('order-item',ar.source_record_id);
     v_creator_order_id:=private.kp_legacy_deterministic_uuid('creator-order',v->>'order_id');
     v_product_id:=private.kp_legacy_deterministic_uuid('product',v->>'product_id');
     if not exists(select 1 from public.kp_creator_orders co where co.id=v_creator_order_id and co.creator_id=p_creator_id)
       or not exists(select 1 from public.kp_products p where p.id=v_product_id and p.creator_id=p_creator_id) then
-      raise exception 'order item % has unmapped parent or product',a.source_record_id using errcode='23503';
+      raise exception 'order item % has unmapped parent or product',ar.source_record_id using errcode='23503';
     end if;
     v_price:=(v->>'unit_price_kes')::numeric;
-    if mod(v_price,1)<>0 or v_price<0 then raise exception 'invalid line unit price %',a.source_record_id using errcode='23514'; end if;
+    if mod(v_price,1)<>0 or v_price<0 then raise exception 'invalid line unit price %',ar.source_record_id using errcode='23514'; end if;
     insert into public.kp_order_items(id,creator_order_id,creator_id,product_id,product_title_snapshot,unit_price_kes,quantity,commission_bps_snapshot,created_at)
     values(v_item_id,v_creator_order_id,p_creator_id,v_product_id,v->>'product_name',v_price::bigint,(v->>'quantity')::integer,0,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_order_items',a.source_record_id,'kp_order_items',v_item_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_order_items',ar.source_record_id,'kp_order_items',v_item_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_items:=v_count_items+1;
   end loop;
 
   -- Payments are historical evidence only. No webhook replay or creator ledger.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_payments' order by source_record_id loop
-    v:=a.source_payload; v_id:=private.kp_legacy_deterministic_uuid('payment',a.source_record_id);
+    v:=ar.source_payload; v_id:=private.kp_legacy_deterministic_uuid('payment',ar.source_record_id);
     v_order_id:=private.kp_legacy_deterministic_uuid('order',v->>'order_id');
     v_amount:=(v->>'amount_kes')::numeric;
-    if mod(v_amount,1)<>0 or v_amount<0 then raise exception 'invalid payment KES amount %',a.source_record_id using errcode='23514'; end if;
+    if mod(v_amount,1)<>0 or v_amount<0 then raise exception 'invalid payment KES amount %',ar.source_record_id using errcode='23514'; end if;
     insert into public.kp_payments(id,order_id,provider,provider_reference,amount_kes,currency,verified_at,state,created_at)
     values(v_id,v_order_id,coalesce(v->>'provider','legacy'),v->>'reference',v_amount::bigint,'KES',
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
@@ -307,21 +307,21 @@ begin
       payment_id,provider_event_id,state,amount_kes,currency,provider_reference,
       provider_verified_at,payload_sha256,created_at
     ) values (
-      v_id,'legacy_import:'||a.source_record_id,
+      v_id,'legacy_import:'||ar.source_record_id,
       case when lower(v->>'status')='success' then 'verified'
         when lower(v->>'status') in ('failed','cancelled') or exists(select 1 from private.kp_legacy_shop_archive o where o.batch_id=p_batch_id and o.source_entity='shop_orders' and o.source_record_id=v->>'order_id' and lower(o.source_payload->>'status')='expired') then 'failed' else 'initialized' end,
       v_amount::bigint,'KES',v->>'reference',
       case when lower(v->>'status')='success' then nullif(v->>'verified_at','')::timestamptz else null end,
-      a.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
+      ar.source_payload_sha256,coalesce(nullif(v->>'created_at','')::timestamptz,now())
     ) on conflict(provider_event_id) do nothing;
     if not exists(select 1 from public.kp_payment_state_events e
-      where e.provider_event_id='legacy_import:'||a.source_record_id
+      where e.provider_event_id='legacy_import:'||ar.source_record_id
         and e.payment_id=v_id and e.amount_kes=v_amount::bigint
-        and e.payload_sha256=a.source_payload_sha256) then
-      raise exception 'legacy payment state event conflicts with existing event %',a.source_record_id using errcode='23505';
+        and e.payload_sha256=ar.source_payload_sha256) then
+      raise exception 'legacy payment state event conflicts with existing event %',ar.source_record_id using errcode='23505';
     end if;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_payments',a.source_record_id,'kp_payments',v_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_payments',ar.source_record_id,'kp_payments',v_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_payments:=v_count_payments+1;
   end loop;
@@ -331,24 +331,24 @@ begin
   -- verified/failed/pending result. No webhook is replayed and no ledger entry
   -- or inventory deduction is generated.
   update public.kp_orders o set payment_state=case
-    when lower(a.source_payload->>'status')='paid' and exists(
+    when lower(ar.source_payload->>'status')='paid' and exists(
       select 1 from private.kp_legacy_shop_archive p
       where p.batch_id=p_batch_id and p.source_entity='shop_payments'
-        and p.source_payload->>'order_id'=a.source_record_id
+        and p.source_payload->>'order_id'=ar.source_record_id
         and lower(p.source_payload->>'status')='success') then 'verified'
-    when lower(a.source_payload->>'status') in ('expired','cancelled','failed') then 'failed'
+    when lower(ar.source_payload->>'status') in ('expired','cancelled','failed') then 'failed'
     else 'pending' end
-  from private.kp_legacy_shop_archive a
-  where a.batch_id=p_batch_id and a.source_entity='shop_orders'
-    and o.id=private.kp_legacy_deterministic_uuid('order',a.source_record_id);
+  from private.kp_legacy_shop_archive arr
+  where ar.batch_id=p_batch_id and ar.source_entity='shop_orders'
+    and o.id=private.kp_legacy_deterministic_uuid('order',ar.source_record_id);
 
   -- All source stock movements are imported once; current inventory is sourced
   -- from shop_products.stock_quantity and independently reconciled by archive stage.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_stock_movements' order by source_record_id loop
-    v:=a.source_payload; v_event_id:=private.kp_legacy_deterministic_uuid('stock-movement',a.source_record_id);
+    v:=ar.source_payload; v_event_id:=private.kp_legacy_deterministic_uuid('stock-movement',ar.source_record_id);
     v_product_id:=private.kp_legacy_deterministic_uuid('product',v->>'product_id');
     if not exists(select 1 from public.kp_inventory i where i.product_id=v_product_id) then
-      raise exception 'stock movement % has unmapped product',a.source_record_id using errcode='23503';
+      raise exception 'stock movement % has unmapped product',ar.source_record_id using errcode='23503';
     end if;
     insert into public.kp_inventory_events(id,product_id,event_type,quantity_delta,reference_type,reference_id,reason,created_at)
     values(v_event_id,v_product_id,
@@ -357,7 +357,7 @@ begin
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_stock_movements',a.source_record_id,'kp_inventory_events',v_event_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_stock_movements',ar.source_record_id,'kp_inventory_events',v_event_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_stock_events:=v_count_stock_events+1;
   end loop;
@@ -365,10 +365,10 @@ begin
   -- Exact source statuses, actors and notes remain in private archive; normalized
   -- marketplace event types provide the operational history projection.
   for a in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_fulfillment_events' order by source_record_id loop
-    v:=a.source_payload; v_event_id:=private.kp_legacy_deterministic_uuid('fulfilment-event',a.source_record_id);
+    v:=ar.source_payload; v_event_id:=private.kp_legacy_deterministic_uuid('fulfilment-event',ar.source_record_id);
     v_creator_order_id:=private.kp_legacy_deterministic_uuid('creator-order',v->>'order_id');
     if not exists(select 1 from public.kp_creator_orders co where co.id=v_creator_order_id) then
-      raise exception 'fulfilment event % has unmapped order',a.source_record_id using errcode='23503';
+      raise exception 'fulfilment event % has unmapped order',ar.source_record_id using errcode='23503';
     end if;
     v_event_type:=case lower(v->>'new_status')
       when 'processing' then 'processing' when 'ready' then 'ready' when 'dispatched' then 'dispatched'
@@ -382,7 +382,7 @@ begin
       coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_fulfillment_events',a.source_record_id,'kp_fulfilment_events',v_event_id,p_batch_id,a.source_payload_sha256,a.source_updated_at)
+    values('timau_union_fc_shop','shop_fulfillment_events',ar.source_record_id,'kp_fulfilment_events',v_event_id,p_batch_id,ar.source_payload_sha256,ar.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     v_count_fulfilment:=v_count_fulfilment+1;
   end loop;
@@ -390,69 +390,69 @@ begin
   -- Every expected source mapping must point to the deterministic target ID.
   -- A pre-existing mapping to a different target is a hard conflict, not a no-op.
   if exists(
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_products'
-    where a.batch_id=p_batch_id and a.source_entity='shop_products'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_products'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_inventory'
-    where a.batch_id=p_batch_id and a.source_entity='shop_products'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_products'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_orders'
-    where a.batch_id=p_batch_id and a.source_entity='shop_orders'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_orders'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_creator_orders'
-    where a.batch_id=p_batch_id and a.source_entity='shop_orders'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('creator-order',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_orders'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('creator-order',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_order_items'
-    where a.batch_id=p_batch_id and a.source_entity='shop_order_items'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order-item',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_order_items'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('order-item',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_payments'
-    where a.batch_id=p_batch_id and a.source_entity='shop_payments'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('payment',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_payments'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('payment',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_inventory_events'
-    where a.batch_id=p_batch_id and a.source_entity='shop_stock_movements'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('stock-movement',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_stock_movements'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('stock-movement',ar.source_record_id)
     union all
-    select 1 from private.kp_legacy_shop_archive a
+    select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
-     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_fulfilment_events'
-    where a.batch_id=p_batch_id and a.source_entity='shop_fulfillment_events'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('fulfilment-event',a.source_record_id)
+    where ar.batch_id=p_batch_id and ar.source_entity='shop_fulfillment_events'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('fulfilment-event',ar.source_record_id)
   ) then
     raise exception 'source mapping points to a non-deterministic target' using errcode='23505';
   end if;
