@@ -67,8 +67,14 @@ begin
  if (v_report->'entities'->'shop_order_items'->'reconciliation'->>'line_total_plus_customization_kes')::numeric <> 1000 then
    raise exception 'order-line KES total mismatch';
  end if;
- if (v_report->'entities'->'shop_payments'->'reconciliation'->>'payment_amount_kes')::numeric <> 1000 then
-   raise exception 'payment KES total mismatch';
+ if (v_report->'entities'->'shop_payments'->'reconciliation'->>'payment_attempts_amount_kes')::numeric <> 1000 then
+   raise exception 'payment attempt KES total mismatch';
+ end if;
+ if (v_report->'entities'->'shop_payments'->'reconciliation'->>'successful_payment_amount_kes')::numeric <> 1000 then
+   raise exception 'successful payment KES total mismatch';
+ end if;
+ if (v_report->'entities'->'shop_payments'->'reconciliation'->>'non_success_payment_attempts_amount_kes')::numeric <> 0 then
+   raise exception 'non-success payment attempt KES total mismatch';
  end if;
  if (select count(*) from private.kp_legacy_shop_archive) <> 0 then
    raise exception 'dry-run wrote archive rows';
