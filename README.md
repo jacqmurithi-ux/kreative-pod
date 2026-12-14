@@ -88,3 +88,17 @@ Creator financial dashboard requirements:
 Creator balances are marketplace accounting records, not proof that funds are held in escrow or automatically split by Paystack. Until Paystack split-settlement capability, account eligibility and applicable compliance requirements are confirmed, funds settle through the existing approved merchant account and creator payouts are recorded and reconciled separately using an approved payout process. Do not promise automatic split payouts.
 
 The existing club-shop Edge Function, webhooks, payment references, orders, stock and customer-facing payment flow must not be modified or disrupted by the marketplace pilot. Prefer a dedicated marketplace payment endpoint and distinct references/metadata, while reusing the existing gateway credentials only through secure server-side configuration after review.
+
+## Creator payout schedule and earnings projections
+
+Creator payouts are scheduled twice each month:
+- **15th payout:** the first monthly payout run.
+- **30th payout:** the second monthly payout run (use the actual last calendar day in months with fewer than 30 days).
+
+The creator dashboard must show a forward-looking payout projection for the next 15th and month-end payout, with an itemised explanation of which orders and ledger entries contribute to the estimate. Clearly distinguish estimated/projection amounts from confirmed payable balances; projections are not guarantees or proof of funds received.
+
+Payout calculation must be based on the creator's reconciled ledger, not simply total sales or the current cart/order total. Include only successful, verified payments and apply the configured fulfilment/eligibility, refund, dispute and reconciliation rules. Hold disputed, refunded, reversed or otherwise ineligible amounts from payout and show the reason. Do not silently remove or overwrite ledger entries.
+
+For each payout cycle, record a cutoff timestamp in Africa/Nairobi, the eligible ledger entries included, excluded/held entries and reasons, the calculated amount, approval, payout reference, transfer status and reconciliation result. Freeze an auditable payout batch before execution; corrections after the batch are recorded as subsequent adjustments. Prevent the same ledger entries from being paid in more than one batch.
+
+The exact cutoff time, treatment of orders not yet fulfilled, minimum payout threshold, creator payout method and handling when the 15th/month-end falls on a weekend or public holiday must be configurable and communicated before launch. Do not invent or silently assume these commercial terms. Any delayed or failed payout must remain visible with its status and reason.
