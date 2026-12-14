@@ -132,8 +132,6 @@
     $("#overview-net").textContent = financialAccess ? money(net) : "Restricted";
     $("#overview-available").textContent = financialAccess ? money(available) : "Restricted";
     $("#overview-orders").textContent = String(outstanding);
-    $("#overview-payout-15").textContent = financialAccess ? money(available) : "Restricted";
-    $("#overview-payout-eom").textContent = financialAccess ? money(available) : "Restricted";
     $("#sales-gross").textContent = financialAccess ? money(paidSales) : "Restricted";
     $("#sales-net").textContent = financialAccess ? money(net) : "Restricted";
     $("#sales-units").textContent = financialAccess ? String(units) : "Restricted";
