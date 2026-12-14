@@ -697,4 +697,168 @@ $$;
 revoke all on function private.kp_materialize_legacy_shop_batch(uuid,uuid,boolean) from public,anon,authenticated;
 grant execute on function private.kp_materialize_legacy_shop_batch(uuid,uuid,boolean) to service_role;
 
+
+-- Per-record reconciliation manifest. It is generated from the frozen archive,
+-- not copied from a manually prepared report. Each source row has one or more
+-- expected target representations and is checked against its actual mapping,
+-- target row and protected typed historical detail.
+create or replace function private.kp_legacy_shop_reconciliation_manifest(
+  p_batch_id uuid,p_creator_id uuid
+) returns jsonb
+language plpgsql security definer set search_path = ''
+as $$
+declare v_manifest jsonb;
+begin
+  if not exists(select 1 from public.kp_migration_batches b
+    where b.id=p_batch_id and b.source_system='timau_union_fc_shop') then
+    raise exception 'valid Timau legacy migration batch required' using errcode='22023';
+  end if;
+
+  with expected as (
+    select a.source_entity,a.source_record_id,'kp_products'::text target_entity,
+      private.kp_legacy_deterministic_uuid('product',a.source_record_id) target_record_id,
+      a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_products'
+    union all
+    select a.source_entity,a.source_record_id,'kp_inventory',
+      private.kp_legacy_deterministic_uuid('product',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_products'
+    union all
+    select a.source_entity,a.source_record_id,'kp_orders',
+      private.kp_legacy_deterministic_uuid('order',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+    union all
+    select a.source_entity,a.source_record_id,'kp_creator_orders',
+      private.kp_legacy_deterministic_uuid('creator-order',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_orders'
+    union all
+    select a.source_entity,a.source_record_id,'kp_order_items',
+      private.kp_legacy_deterministic_uuid('order-item',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_order_items'
+    union all
+    select a.source_entity,a.source_record_id,'kp_payments',
+      private.kp_legacy_deterministic_uuid('payment',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_payments'
+    union all
+    select a.source_entity,a.source_record_id,'kp_inventory_events',
+      private.kp_legacy_deterministic_uuid('stock-movement',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_stock_movements'
+    union all
+    select a.source_entity,a.source_record_id,'kp_fulfilment_events',
+      private.kp_legacy_deterministic_uuid('fulfilment-event',a.source_record_id),a.source_payload_sha256,a.source_payload
+    from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_fulfillment_events'
+  ), inspected as (
+    select e.*,
+      m.target_record_id mapped_target_record_id,
+      m.source_payload_sha256 mapped_payload_sha256,
+      m.batch_id mapped_batch_id,
+      (m.id is not null) mapping_exists,
+      (m.id is not null and m.target_record_id=e.target_record_id) mapping_matches,
+      case e.target_entity
+        when 'kp_products' then exists(select 1 from public.kp_products p where p.id=e.target_record_id)
+        when 'kp_inventory' then exists(select 1 from public.kp_inventory i where i.product_id=e.target_record_id)
+        when 'kp_orders' then exists(select 1 from public.kp_orders o where o.id=e.target_record_id)
+        when 'kp_creator_orders' then exists(select 1 from public.kp_creator_orders co where co.id=e.target_record_id)
+        when 'kp_order_items' then exists(select 1 from public.kp_order_items oi where oi.id=e.target_record_id)
+        when 'kp_payments' then exists(select 1 from public.kp_payments p where p.id=e.target_record_id)
+        when 'kp_inventory_events' then exists(select 1 from public.kp_inventory_events ie where ie.id=e.target_record_id)
+        when 'kp_fulfilment_events' then exists(select 1 from public.kp_fulfilment_events fe where fe.id=e.target_record_id)
+        else false end target_exists,
+      case e.target_entity
+        when 'kp_products' then exists(select 1 from public.kp_products p where p.id=e.target_record_id
+          and p.creator_id=p_creator_id and p.title=e.source_payload->>'name'
+          and p.price_kes=(e.source_payload->>'price_kes')::bigint)
+        when 'kp_inventory' then exists(select 1 from public.kp_inventory i where i.product_id=e.target_record_id
+          and i.quantity_on_hand=(e.source_payload->>'stock_quantity')::integer)
+        when 'kp_orders' then exists(select 1 from public.kp_orders o where o.id=e.target_record_id
+          and o.order_number=e.source_payload->>'order_number'
+          and o.total_kes=(e.source_payload->>'amount_kes')::bigint)
+        when 'kp_creator_orders' then exists(select 1 from public.kp_creator_orders co where co.id=e.target_record_id
+          and co.order_id=private.kp_legacy_deterministic_uuid('order',e.source_record_id)
+          and co.creator_id=p_creator_id)
+        when 'kp_order_items' then exists(select 1 from public.kp_order_items oi where oi.id=e.target_record_id
+          and oi.product_title_snapshot=e.source_payload->>'product_name'
+          and oi.unit_price_kes=(e.source_payload->>'unit_price_kes')::bigint
+          and oi.quantity=(e.source_payload->>'quantity')::integer)
+        when 'kp_payments' then exists(select 1 from public.kp_payments p where p.id=e.target_record_id
+          and p.provider_reference=e.source_payload->>'reference'
+          and p.amount_kes=(e.source_payload->>'amount_kes')::bigint)
+        when 'kp_inventory_events' then exists(select 1 from public.kp_inventory_events ie where ie.id=e.target_record_id
+          and ie.product_id=private.kp_legacy_deterministic_uuid('product',e.source_payload->>'product_id')
+          and ie.quantity_delta=(e.source_payload->>'quantity_change')::integer)
+        when 'kp_fulfilment_events' then exists(select 1 from public.kp_fulfilment_events fe where fe.id=e.target_record_id
+          and fe.creator_order_id=private.kp_legacy_deterministic_uuid('creator-order',e.source_payload->>'order_id'))
+        else false end target_content_matches,
+      case e.source_entity
+        when 'shop_products' then exists(select 1 from private.kp_legacy_product_details d
+          where d.product_id=private.kp_legacy_deterministic_uuid('product',e.source_record_id)
+            and d.source_product_id=e.source_record_id::uuid and d.source_payload_sha256=e.source_payload_sha256)
+        when 'shop_orders' then exists(select 1 from private.kp_legacy_order_private_details d
+          where d.order_id=private.kp_legacy_deterministic_uuid('order',e.source_record_id)
+            and d.source_order_id=e.source_record_id::uuid and d.source_payload_sha256=e.source_payload_sha256)
+        when 'shop_order_items' then exists(select 1 from private.kp_legacy_order_item_private_details d
+          where d.order_item_id=private.kp_legacy_deterministic_uuid('order-item',e.source_record_id)
+            and d.source_order_item_id=e.source_record_id::uuid and d.source_payload_sha256=e.source_payload_sha256)
+        when 'shop_payments' then exists(select 1 from private.kp_legacy_payment_evidence d
+          where d.payment_id=private.kp_legacy_deterministic_uuid('payment',e.source_record_id)
+            and d.source_payment_id=e.source_record_id::uuid and d.source_payload_sha256=e.source_payload_sha256)
+        else true end private_details_exist
+    from expected e
+    left join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop' and m.source_entity=e.source_entity
+     and m.source_record_id=e.source_record_id and m.target_entity=e.target_entity
+  ), duplicate_source as (
+    select count(*) n from (
+      select source_system,source_entity,source_record_id,target_entity
+      from public.kp_source_record_map group by 1,2,3,4 having count(*)>1
+    ) d
+  ), duplicate_target as (
+    select count(*) n from (
+      select target_entity,target_record_id
+      from public.kp_source_record_map group by 1,2 having count(*)>1
+    ) d
+  )
+  select jsonb_build_object(
+    'batch_id',p_batch_id,
+    'creator_id',p_creator_id,
+    'mapping_rows_expected',count(*),
+    'mapping_rows_present',count(*) filter(where mapping_exists),
+    'missing_mappings',count(*) filter(where not mapping_exists),
+    'wrong_target_mappings',count(*) filter(where mapping_exists and not mapping_matches),
+    'missing_target_rows',count(*) filter(where not target_exists),
+    'target_content_mismatches',count(*) filter(where target_exists and not target_content_matches),
+    'missing_private_detail_rows',count(*) filter(where not private_details_exist),
+    'duplicate_source_mappings',(select n from duplicate_source),
+    'duplicate_target_mappings',(select n from duplicate_target),
+    'status',case when count(*) filter(where not mapping_exists or (mapping_exists and not mapping_matches)
+      or not target_exists or (target_exists and not target_content_matches) or not private_details_exist)=0
+      and (select n from duplicate_source)=0 and (select n from duplicate_target)=0
+      then 'reconciled' else 'incomplete' end,
+    'per_source_entity',(
+      select coalesce(jsonb_agg(jsonb_build_object('source_entity',x.source_entity,'source_rows',x.source_rows,
+        'expected_target_rows',x.expected_target_rows,'mapped_target_rows',x.mapped_target_rows)
+        order by x.source_entity),'[]'::jsonb)
+      from (select source_entity,count(distinct source_record_id) source_rows,count(*) expected_target_rows,
+        count(*) filter(where mapping_exists and mapping_matches and target_exists) mapped_target_rows
+        from inspected group by source_entity) x
+    ),
+    'rows',coalesce(jsonb_agg(jsonb_build_object(
+      'source_entity',source_entity,'source_record_id',source_record_id,
+      'target_entity',target_entity,'expected_target_record_id',target_record_id,
+      'mapped_target_record_id',mapped_target_record_id,'mapped_batch_id',mapped_batch_id,
+      'mapping_exists',mapping_exists,'mapping_matches',mapping_matches,
+      'target_exists',target_exists,'target_content_matches',target_content_matches,
+      'private_details_exist',private_details_exist,
+      'source_payload_sha256',source_payload_sha256,
+      'mapped_payload_sha256',mapped_payload_sha256
+    ) order by source_entity,source_record_id,target_entity),'[]'::jsonb)
+  ) into v_manifest from inspected;
+
+  return v_manifest;
+end;
+$$;
+revoke all on function private.kp_legacy_shop_reconciliation_manifest(uuid,uuid) from public,anon,authenticated;
+grant execute on function private.kp_legacy_shop_reconciliation_manifest(uuid,uuid) to service_role;
+
+
 commit;
