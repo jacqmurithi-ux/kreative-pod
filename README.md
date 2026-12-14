@@ -69,3 +69,22 @@ Open `index.html` in a browser. No build step is required.
 
 ### Product design rule
 Creator profiles may exist as identity/about pages, but **they are not separate storefronts**. Product discovery, cart and checkout remain centralized under KREATIVE POD.
+
+## Payments and creator earnings
+
+KREATIVE POD uses the existing Timau Union FC Paystack integration as the initial payment gateway for the pilot, subject to a technical and account-configuration review. Reuse only the payment methods already enabled and approved on that Paystack account. Never expose or commit Paystack secret keys.
+
+The customer experience is one shared marketplace checkout. A customer may buy products from multiple creators in one cart and make one payment. Each order item retains its creator attribution, and the platform records one parent customer order with creator-specific fulfilment sub-orders.
+
+Creator financial dashboard requirements:
+- Show each creator their own paid sales, units sold, order history and item-level sales.
+- Show gross sales, platform commission, any allocated gateway fees, refunds/adjustments, net earnings, pending balance, available balance and amounts already paid out as distinct figures.
+- Provide transaction-level detail so each balance can be traced to successful payments, order items, commission entries, refunds and payout records.
+- Do not count an order as paid from a browser redirect or client-side status. Confirm payment through a verified Paystack webhook/server-side verification.
+- Process webhook events idempotently; duplicate notifications must not duplicate sales, stock deductions, commissions or ledger entries.
+- Preserve immutable financial snapshots and an auditable append-only creator ledger. Corrections use adjustment entries, not destructive edits to financial history.
+- Restrict each creator to their own products, fulfilment orders and financial records. Platform administrators may have marketplace-wide access according to role and audit policy.
+
+Creator balances are marketplace accounting records, not proof that funds are held in escrow or automatically split by Paystack. Until Paystack split-settlement capability, account eligibility and applicable compliance requirements are confirmed, funds settle through the existing approved merchant account and creator payouts are recorded and reconciled separately using an approved payout process. Do not promise automatic split payouts.
+
+The existing club-shop Edge Function, webhooks, payment references, orders, stock and customer-facing payment flow must not be modified or disrupted by the marketplace pilot. Prefer a dedicated marketplace payment endpoint and distinct references/metadata, while reusing the existing gateway credentials only through secure server-side configuration after review.
