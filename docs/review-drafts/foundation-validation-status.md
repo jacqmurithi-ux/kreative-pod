@@ -79,3 +79,12 @@ The consolidated SQL has only been statically inspected for transaction boundari
 - The existing critical advisory for `private.shop_checkout_rate_limits` (RLS disabled) remains a separate club-shop issue. It was not changed and is outside this marketplace migration. Do not auto-enable RLS without reviewing its privileged function access and required policy.
 
 No production SQL, DDL, fixtures, or data writes were executed.
+
+
+## Follow-up static review (2026-12-14)
+
+- Removed a redundant second `BEGIN` from the consolidated review SQL. The file now has one explicit transaction boundary.
+- Rechecked the main project read-only: project is `ACTIVE_HEALTHY`, PostgreSQL 17.11. No `kp_*` objects were found in the inspected public/private catalogue.
+- Confirmed the existing `private.shop_checkout_rate_limits` table still has RLS disabled; it remains outside the KREATIVE POD scope and was not modified.
+- The consolidated candidate is still **not deployable**. It has no customer-safe order projection, no public-safe product/review projection, no guarded server-side transaction functions, no trusted creator/admin provisioning workflow, and no complete effective privilege/function-owner review.
+- Static review is not PostgreSQL parsing. No SQL was executed and no data or schema was changed.
