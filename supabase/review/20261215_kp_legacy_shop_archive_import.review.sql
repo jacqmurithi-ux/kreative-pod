@@ -56,6 +56,8 @@ declare
   v_order_kes numeric;
   v_line_kes numeric;
   v_payment_kes numeric;
+  v_payment_success_kes numeric;
+  v_payment_other_kes numeric;
   v_stock_mismatch_count bigint;
   v_duplicate_source_maps bigint;
   v_duplicate_target_maps bigint;
@@ -81,6 +83,7 @@ begin
     v_count := 0; v_inserted := 0; v_existing := 0;
     v_conflicts := 0; v_orphans := 0;
     v_order_kes := 0; v_line_kes := 0; v_payment_kes := 0;
+    v_payment_success_kes := 0; v_payment_other_kes := 0;
 
     for v_row in execute format(
       'select to_jsonb(s) as payload from public.%I s order by s.id',
@@ -104,6 +107,11 @@ begin
           + coalesce(nullif(v_payload ->> 'customization_fee_kes','')::numeric,0);
       elsif v_entity = 'shop_payments' then
         v_payment_kes := v_payment_kes + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+        if lower(coalesce(v_payload ->> 'status',''))='success' then
+          v_payment_success_kes := v_payment_success_kes + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+        else
+          v_payment_other_kes := v_payment_other_kes + coalesce(nullif(v_payload ->> 'amount_kes','')::numeric,0);
+        end if;
       end if;
 
       select a.source_payload_sha256 into v_existing_hash
@@ -163,7 +171,9 @@ begin
       'reconciliation', jsonb_build_object(
         'order_amount_kes', v_order_kes,
         'line_total_plus_customization_kes', v_line_kes,
-        'payment_amount_kes', v_payment_kes
+        'payment_attempts_amount_kes', v_payment_kes,
+        'successful_payment_amount_kes', v_payment_success_kes,
+        'non_success_payment_attempts_amount_kes', v_payment_other_kes
       )
     ));
   end loop;
