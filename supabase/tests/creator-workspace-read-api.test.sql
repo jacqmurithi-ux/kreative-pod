@@ -12,6 +12,8 @@ declare
   p2 uuid := '30000000-0000-4000-8000-000000000002';
   o1 uuid := '40000000-0000-4000-8000-000000000001';
   o2 uuid := '40000000-0000-4000-8000-000000000002';
+  pay1 uuid := '41000000-0000-4000-8000-000000000001';
+  pay2 uuid := '41000000-0000-4000-8000-000000000002';
   co1 uuid := '50000000-0000-4000-8000-000000000001';
   co2 uuid := '50000000-0000-4000-8000-000000000002';
   oi1 uuid := '60000000-0000-4000-8000-000000000001';
@@ -41,6 +43,20 @@ begin
   insert into public.kp_creator_orders(id,order_id,creator_id,status) values
     (co1,o1,c1,'processing'),(co2,o2,c2,'processing')
   on conflict (id) do nothing;
+
+  insert into public.kp_payments(id,order_id,provider,provider_reference,amount_kes,currency,state)
+  values
+    (pay1,o1,'paystack','KP_WORKSPACE_ONE',1000,'KES','verified'),
+    (pay2,o2,'paystack','KP_WORKSPACE_TWO',2000,'KES','verified')
+  on conflict (id) do nothing;
+
+  insert into public.kp_payment_state_events(
+    payment_id,provider_event_id,state,amount_kes,currency,provider_reference,
+    provider_verified_at,payload_sha256
+  ) values
+    (pay1,'workspace-event-one','verified',1000,'KES','KP_WORKSPACE_ONE',now(),repeat('a',64)),
+    (pay2,'workspace-event-two','verified',2000,'KES','KP_WORKSPACE_TWO',now(),repeat('b',64))
+  on conflict (provider_event_id) do nothing;
   insert into public.kp_order_items(
     id,creator_order_id,creator_id,product_id,product_title_snapshot,
     unit_price_kes,quantity,commission_bps_snapshot
