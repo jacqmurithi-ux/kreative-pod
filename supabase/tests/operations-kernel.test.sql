@@ -389,7 +389,12 @@ begin
   where product_id='00000000-0000-4000-8000-000000000020';
   if v_metrics.net_units_30d<>v_initial_units-v_target_units
      or v_metrics.net_orders_30d<>v_initial_orders-1 then
-    raise exception 'refunded order was not removed from net best-seller metrics';
+    raise exception 'refund metrics mismatch: before units %, target units %, after units %, before orders %, after orders %, latest order state %, latest payment event %',
+      v_initial_units,v_target_units,v_metrics.net_units_30d,v_initial_orders,v_metrics.net_orders_30d,
+      (select payment_state from public.kp_orders where id=v_order),
+      (select state||' @ '||created_at::text from public.kp_payment_state_events
+       where payment_id=(select id from public.kp_payments where order_id=v_order)
+       order by created_at desc,id desc limit 1);
   end if;
 end
 $kp_metrics_test$;
