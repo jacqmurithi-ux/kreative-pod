@@ -102,3 +102,31 @@ Payout calculation must be based on the creator's reconciled ledger, not simply 
 For each payout cycle, record a cutoff timestamp in Africa/Nairobi, the eligible ledger entries included, excluded/held entries and reasons, the calculated amount, approval, payout reference, transfer status and reconciliation result. Freeze an auditable payout batch before execution; corrections after the batch are recorded as subsequent adjustments. Prevent the same ledger entries from being paid in more than one batch.
 
 The exact cutoff time, treatment of orders not yet fulfilled, minimum payout threshold, creator payout method and handling when the 15th/month-end falls on a weekend or public holiday must be configurable and communicated before launch. Do not invent or silently assume these commercial terms. Any delayed or failed payout must remain visible with its status and reason.
+
+## Customer order journey and creator fulfilment tracking
+
+Every creator has a private fulfilment workspace for only their own creator sub-orders and order items. Customers receive one unified parent-order tracking view, even when the cart contains products from several creators and shipments progress independently.
+
+Customer-facing journey states:
+1. Order placed.
+2. Payment confirmed (only after verified Paystack webhook/server-side verification).
+3. Processing / creator preparing items.
+4. Ready for dispatch or collection.
+5. Dispatched / in transit.
+6. Delivered or collected.
+7. Completed.
+
+Creator fulfilment controls must support:
+- Accept/acknowledge an assigned order and show preparation status.
+- Update item availability and preparation progress.
+- Mark items ready for dispatch/collection.
+- Record dispatch date/time, fulfilment method, courier or collection details and tracking reference where applicable.
+- Add customer-safe fulfilment notes and delivery evidence where appropriate.
+- Record delivery/collection confirmation, with the confirmation source and timestamp.
+- Report delays, failed delivery, customer contact required, cancellation requests, returns and other exceptions for operations review.
+
+A creator may update only their own sub-order and items. A creator's status update must not falsely mark the entire parent order delivered or completed when other creators' items remain outstanding. Parent-order progress is derived from all creator sub-orders and their item-level states. Partial fulfilment must be visible to the customer, including which items are ready, dispatched, delivered or delayed.
+
+Keep an append-only status-event history with actor, timestamp in Africa/Nairobi, previous state, new state, reason and relevant evidence/reference. Do not allow silent history edits. Notify customers when payment is confirmed and when meaningful fulfilment milestones or exceptions occur; avoid duplicate notifications when webhook or status events are retried.
+
+Only authorized operations/admin roles may resolve cross-creator exceptions, approve cancellations/refunds or override fulfilment states, with an audit trail. Delivery confirmation should record its source (customer confirmation, verified courier evidence or authorized operations confirmation); do not treat a creator clicking "dispatched" as proof of delivery. Creator dashboards should show order age, promised/estimated fulfilment dates, overdue orders and outstanding actions.
