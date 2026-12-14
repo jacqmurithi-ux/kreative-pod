@@ -110,7 +110,7 @@ end $$;
 -- Creator A must not see Creator B's product or raw payment records.
 set local role authenticated;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
-do $
+do $$
 begin
   if not exists(select 1 from public.kp_products where id='00000000-0000-4000-8000-000000000020') then
     raise exception 'creator cannot read own product';
