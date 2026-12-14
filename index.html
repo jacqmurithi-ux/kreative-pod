@@ -3,59 +3,98 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111820">
-  <meta name="description" content="KREATIVE POD is a home for independent creators, original products and emerging brands. Create. Connect. Sell. Grow.">
-  <title>KREATIVE POD — Create. Connect. Sell. Grow.</title>
+  <meta name="theme-color" content="#f7f6f2">
+  <meta name="description" content="KREATIVE POD is the union for creators. Discover original products, shop independent makers and grow together.">
+  <title>KREATIVE POD — Union for Creators</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/css/styles.css">
 </head>
 <body>
+  <div class="announcement"><span>BUILT IN TIMAU. OPEN TO EVERY CREATOR.</span><a href="#creator-invite">Join the union <span aria-hidden="true">↗</span></a></div>
   <header class="site-header">
-    <a class="wordmark" href="#top" aria-label="KREATIVE POD home">KREATIVE<span>POD</span><i>.</i></a>
+    <a class="wordmark" href="#top" aria-label="KREATIVE POD home">KREATIVE<span>POD</span><i>®</i></a>
     <nav class="desktop-nav" aria-label="Main navigation">
-      <a href="#discover">Discover</a><a href="#creators">For creators</a><a href="#story">Our story</a>
+      <a href="#shop">Shop</a><a href="#how-it-works">How it works</a><a href="#creator-invite">For creators</a>
     </nav>
-    <a class="header-link" href="#pilot">Pilot updates <span aria-hidden="true">↗</span></a>
+    <div class="header-actions"><a class="header-signin" href="creator/dashboard.html">Creator login</a><a class="button button-dark button-small" href="#shop">Explore marketplace <span>↗</span></a></div>
+    <button class="mobile-menu" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
   </header>
+
   <main id="top">
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow"><span></span> CREATOR COMMERCE &amp; LIFESTYLE</p>
-        <h1>Good ideas<br>deserve a <em>place</em><br>to grow.</h1>
-        <p class="hero-intro">A home for independent creators, original products and emerging brands. Discover fresh ideas, connect with the people behind them, and support what’s next.</p>
-        <div class="hero-actions"><a class="button button-primary" href="#discover">Explore the vision <span aria-hidden="true">↗</span></a><a class="text-link" href="#creators">For creators <span aria-hidden="true">→</span></a></div>
-        <p class="origin-note">Born in Timau, Kenya <span>·</span> Built for everywhere</p>
+        <p class="eyebrow"><span class="eyebrow-dot"></span> THE UNION FOR CREATORS</p>
+        <h1>Good things<br>grow <em>together.</em></h1>
+        <p class="hero-intro">A shared marketplace for independent creators, original products and ideas worth backing. Discover the people behind the work. Shop what they make. Help creativity move forward.</p>
+        <div class="hero-actions"><a class="button button-orange" href="#shop">Discover the marketplace <span>↗</span></a><a class="text-link" href="#creator-invite">I’m a creator <span>→</span></a></div>
+        <div class="hero-proof"><span class="proof-mark">✳</span><span>One community. Many creators. One place to grow.</span></div>
       </div>
-      <div class="hero-art" aria-label="Abstract creative composition">
-        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
-        <div class="art-disc"><span>MAKE<br>IT<br><b>MATTER.</b></span></div>
-        <div class="art-tag tag-top">IDEAS INTO IMPACT</div><div class="art-tag tag-bottom">INDEPENDENT BY NATURE</div>
-        <div class="art-star">✳</div>
-      </div>
-    </section>
-    <section class="manifesto" id="discover">
-      <p class="eyebrow">THE KREATIVE POD IDEA</p>
-      <h2>More than a marketplace.<br><em>A launchpad for creativity.</em></h2>
-      <p>We’re building a space where creators can showcase their work, grow their own brands and reach people who value originality.</p>
-      <div class="value-grid">
-        <article><span class="number">01</span><h3>Discover</h3><p>Find original products, fresh talent and ideas worth sharing.</p></article>
-        <article><span class="number">02</span><h3>Connect</h3><p>Meet the people and stories behind independent creations.</p></article>
-        <article><span class="number">03</span><h3>Grow</h3><p>Give emerging creators a platform to build lasting businesses.</p></article>
+      <div class="hero-visual" aria-label="KREATIVE POD creative community artwork">
+        <div class="visual-label label-top">MADE BY MANY</div>
+        <div class="visual-frame"><div class="visual-sun"></div><div class="visual-type">CREATE<br><i>TOGETHER.</i></div><div class="visual-stamp">KP<br><b>UNION</b></div><div class="visual-orbit orbit-a"></div><div class="visual-orbit orbit-b"></div></div>
+        <div class="visual-label label-bottom">FROM TIMAU TO EVERYWHERE · EST. 2026</div>
       </div>
     </section>
-    <section class="creator-section" id="creators">
-      <div><p class="eyebrow">FOR THE MAKERS</p><h2>Your creativity.<br><em>Your next chapter.</em></h2></div>
-      <p>Whether you design, make, print, style or build, KREATIVE POD is being shaped to help independent talent move from showcasing ideas to growing a brand.</p>
+
+    <section class="ticker" aria-label="Marketplace values"><div>DISCOVER ORIGINALITY <b>✳</b> BACK INDEPENDENT CREATORS <b>✳</b> SHOP WITH PURPOSE <b>✳</b> GROW TOGETHER <b>✳</b> DISCOVER ORIGINALITY <b>✳</b> BACK INDEPENDENT CREATORS <b>✳</b></div></section>
+
+    <section class="marketplace section-wrap" id="shop">
+      <div class="section-heading">
+        <div><p class="eyebrow">THE MARKETPLACE</p><h2>Find your next<br><em>favourite thing.</em></h2></div>
+        <p>From independent makers to emerging brands, discover products with a person and a story behind them.</p>
+      </div>
+
+      <div class="creator-entry" id="creator-entry" hidden>
+        <div class="creator-entry-icon">✳</div><div><span class="eyebrow">YOU CAME THROUGH A CREATOR</span><h3 id="creator-entry-title">Discover this creator</h3><p id="creator-entry-copy">Explore their products first, then keep discovering across the union.</p></div>
+        <a class="text-link" id="creator-entry-link" href="#creator-products">View creator <span>→</span></a>
+      </div>
+
+      <div class="market-tools">
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="product-search" type="search" placeholder="Search products, creators or ideas" autocomplete="off"><kbd>/</kbd></label>
+        <div class="tool-filters">
+          <label class="filter-label" for="sort-products">Sort by</label>
+          <select id="sort-products"><option value="recommended">Recommended</option><option value="popular">Popular</option><option value="top_rated">Top rated</option><option value="best_sellers">Best sellers</option><option value="most_reviewed">Most reviewed</option><option value="newest">New arrivals</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option></select>
+          <button class="filter-button" id="filter-toggle" type="button" aria-expanded="false">Filters <span>＋</span></button>
+        </div>
+      </div>
+      <div class="filter-panel" id="filter-panel" hidden>
+        <label>Category<select id="filter-category"><option value="">All categories</option></select></label>
+        <label>Creator<select id="filter-creator"><option value="">All creators</option></select></label>
+        <label>Minimum rating<select id="filter-rating"><option value="">Any rating</option><option value="4">4★ and up</option><option value="3">3★ and up</option></select></label>
+        <label>Availability<select id="filter-stock"><option value="">All products</option><option value="in_stock">In stock</option><option value="made_to_order">Made to order</option></select></label>
+        <button id="clear-filters" class="text-link" type="button">Clear filters</button>
+      </div>
+      <div class="active-context" id="active-context" hidden></div>
+
+      <div class="catalogue-layout">
+        <aside class="creator-rail" id="creator-rail"><div class="rail-heading"><span>MEET THE CREATORS</span><a href="#creator-invite">Join ↗</a></div><div class="creator-rail-empty">A growing union of independent makers and emerging brands.</div></aside>
+        <div class="catalogue-main">
+          <div class="catalogue-title"><h3 id="catalogue-heading">Made by the union</h3><span id="result-count">Marketplace opening soon</span></div>
+          <div class="product-grid" id="product-grid" aria-live="polite">
+            <div class="catalogue-empty"><div class="empty-symbol">✳</div><h3>The marketplace is getting ready.</h3><p>Creator products will appear here as approved catalogues are connected. No placeholder products, just real work from real creators.</p></div>
+          </div>
+          <div class="pagination" id="pagination" hidden><button id="load-more" class="button button-outline" type="button">Load more products</button></div>
+        </div>
+      </div>
     </section>
-    <section class="pilot" id="pilot">
-      <p class="eyebrow">THE FIRST CHAPTER</p><h2>Starting in Timau.<br><em>Thinking beyond borders.</em></h2>
-      <p>KREATIVE POD is being piloted through Timau Union FC in Kenya. The pilot gives us a place to learn, test the model and build the right foundations before expanding independently.</p>
-      <span class="pilot-status"><i></i> Pilot foundation in progress</span>
+
+    <section class="union-story" id="how-it-works">
+      <div class="story-intro"><p class="eyebrow">ONE UNION. MANY POSSIBILITIES.</p><h2>Independent creators.<br><em>Stronger together.</em></h2><p>KREATIVE POD brings creators and customers into one shared space. Every creator builds their own identity and audience, while the union makes discovery, trust and commerce easier.</p></div>
+      <div class="story-steps"><article><span>01</span><div><h3>Discover</h3><p>Find products through creator links, recommendations and marketplace filters.</p></div></article><article><span>02</span><div><h3>Connect</h3><p>Meet the maker behind each product and follow the work that inspires you.</p></div></article><article><span>03</span><div><h3>Shop together</h3><p>One shared cart and checkout, even when your order includes different creators.</p></div></article></div>
+    </section>
+
+    <section class="creator-cta" id="creator-invite"><div class="cta-shape">KP<span>✳</span></div><div><p class="eyebrow">YOUR WORK DESERVES A BIGGER STAGE</p><h2>Bring your creativity<br><em>into the union.</em></h2><p>Build your creator profile, share your products and reach customers beyond your own network.</p><a class="button button-orange" href="creator/dashboard.html">Creator workspace <span>↗</span></a></div></section>
+
+    <section class="support-section" id="support-timau">
+      <div class="support-topline"><span>ROOTED IN TIMAU</span><span>FOUNDING COMMUNITY PARTNER</span></div>
+      <div class="support-content"><div><p class="eyebrow">BACK THE FOUNDING TEAM</p><h2>Support <em>Timau Union FC.</em></h2><p>KREATIVE POD was born through Timau Union FC. If you believe in the team and the community behind this journey, you can support the club directly.</p></div><div class="support-action"><span class="support-seal">TU<br><b>FC</b></span><button class="button button-light" id="support-details-button" type="button" aria-expanded="false" aria-controls="support-details">Support the team <span>↗</span></button><p>Separate from marketplace purchases and creator earnings.</p></div></div>
+      <div class="support-details" id="support-details" hidden><div><p class="eyebrow">CLUB SUPPORT</p><h3>Back the badge. Build the future.</h3><p>Your contribution supports Timau Union FC’s football and community development work. Donations are handled separately from product orders, creator sales and marketplace payouts.</p></div><a class="button button-orange" href="https://timauunionfc.co.ke/shop.html#support-club" target="_blank" rel="noopener">View club support details <span>↗</span></a></div>
     </section>
   </main>
-  <footer id="story"><a class="wordmark" href="#top">KREATIVE<span>POD</span><i>.</i></a><p>Create. Connect. Sell. Grow.</p><small>© <span id="year"></span> KREATIVE POD. Born in Timau, Kenya.</small></footer>
+
+  <footer class="site-footer"><div class="footer-main"><a class="wordmark" href="#top">KREATIVE<span>POD</span><i>®</i></a><p>Union for Creators.<br>Born in Timau, Kenya.</p><nav aria-label="Footer navigation"><a href="#shop">Marketplace</a><a href="#creator-invite">For creators</a><a href="#support-timau">Support Timau Union FC</a></nav></div><div class="footer-bottom"><span>© <span id="year"></span> KREATIVE POD</span><span>CREATE. CONNECT. SELL. GROW.</span><a href="#top">Back to top ↑</a></div></footer>
   <script src="assets/js/main.js"></script>
 </body>
 </html>
