@@ -24,8 +24,6 @@ begin
     order by x.product_id
   loop
     if v_item.share_token is null then continue; end if;
-    if v_item.share_token !~ '^[0-9a-f]{64}
-
     select * into v_link
     from public.kp_product_share_links
     where token_sha256=encode(sha256(convert_to(v_item.share_token,'UTF8')),'hex')
