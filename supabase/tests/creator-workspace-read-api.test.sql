@@ -37,8 +37,8 @@ begin
     (p2,c2,'Creator Two Product','workspace-two-product',2000,'KES','published')
   on conflict (id) do nothing;
   insert into public.kp_orders(id,customer_email,order_number,total_kes,payment_state) values
-    (o1,'private-one@example.test','KP-WORKSPACE-ONE',1000,'verified'),
-    (o2,'private-two@example.test','KP-WORKSPACE-TWO',2000,'verified')
+    (o1,'private-one@example.test','KP-WORKSPACE-ONE',1000,'pending'),
+    (o2,'private-two@example.test','KP-WORKSPACE-TWO',2000,'pending')
   on conflict (id) do nothing;
   insert into public.kp_creator_orders(id,order_id,creator_id,status) values
     (co1,o1,c1,'processing'),(co2,o2,c2,'processing')
@@ -57,6 +57,7 @@ begin
     (pay1,'workspace-event-one','verified',1000,'KES','KP_WORKSPACE_ONE',now(),repeat('a',64)),
     (pay2,'workspace-event-two','verified',2000,'KES','KP_WORKSPACE_TWO',now(),repeat('b',64))
   on conflict (provider_event_id) do nothing;
+  update public.kp_orders set payment_state='verified' where id in (o1,o2);
   insert into public.kp_order_items(
     id,creator_order_id,creator_id,product_id,product_title_snapshot,
     unit_price_kes,quantity,commission_bps_snapshot
