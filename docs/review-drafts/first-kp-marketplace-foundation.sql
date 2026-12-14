@@ -1,4 +1,6 @@
 -- REVIEW DRAFT ONLY — NOT A DEPLOYABLE MIGRATION.
+-- Superseded by the review sequence documented in production-schema-reconnaissance-and-foundation-alignment.md.
+-- Do not execute this file alone. It is incomplete and must be reconciled with the hardening addendum.
 -- Intended location after local Supabase CLI generates a timestamped migration.
 -- Marketplace namespace only. Never run against production without review/approval.
 -- Assumptions requiring verification: pgcrypto extension availability; public schema
@@ -313,19 +315,10 @@ create policy kp_payout_items_read on public.kp_payout_items for select to authe
 using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
 create policy kp_product_reviews_read on public.kp_product_reviews for select to authenticated
 using (moderation_state = 'visible' or customer_user_id = (select auth.uid()) or private.kp_is_marketplace_admin());
-create policy kp_product_reviews_insert on public.kp_product_reviews for insert to authenticated
-with check (
-  customer_user_id = (select auth.uid())
-  and verified_purchase
-  and exists (
-    select 1 from public.kp_order_items oi
-    join public.kp_creator_orders co on co.id = oi.creator_order_id
-    join public.kp_delivery_confirmations dc on dc.creator_order_id = co.id
-    where oi.id = order_item_id and oi.product_id = product_id
-      and dc.confirmation_type in ('delivery','collection')
-      and dc.refund_dispute_clear and dc.reconciliation_clear
-  )
-);
+-- No direct client review INSERT policy is created here. Review submission must
+-- be implemented through a guarded server-side operation that verifies customer
+-- ownership, verified payment, delivery/collection, clearance flags and no
+-- creator self-rating. See the hardening addendum and discovery test plan.
 create policy kp_delivery_confirmation_creator_read on public.kp_delivery_confirmations for select to authenticated
 using (exists(select 1 from public.kp_creator_orders co where co.id = creator_order_id and private.kp_is_creator_member(co.creator_id)) or private.kp_is_marketplace_admin());
 
