@@ -118,6 +118,43 @@ Deno.serve(async (req: Request) => {
   try { body = JSON.parse(new TextDecoder().decode(raw)); }
   catch { return reply({ error: "Invalid request" }, 400, origin); }
 
+  if (body.action === "creator_production_complete") {
+    const authorization = req.headers.get("authorization") || "";
+    const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!authorization.startsWith("Bearer ") || !anonKey) {
+      return reply({ error: "Sign in to update your creator order" }, 401, origin);
+    }
+    const authClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data: authData, error: authError } = await authClient.auth.getUser(authorization.slice(7));
+    if (authError || !authData.user) {
+      return reply({ error: "Your session could not be verified" }, 401, origin);
+    }
+    const creatorOrderId = String(body.creator_order_id || "");
+    const reason = String(body.reason || "").trim();
+    const evidenceReference = body.evidence_reference == null ? null : String(body.evidence_reference).trim();
+    if (!/^[0-9a-f-]{36}$/i.test(creatorOrderId) ||
+        !reason || reason.length > 500 ||
+        (evidenceReference && evidenceReference.length > 500)) {
+      return reply({ error: "Invalid production completion details" }, 400, origin);
+    }
+    const { data: result, error } = await admin.rpc("kp_mark_production_complete", {
+      p_creator_order_id: creatorOrderId,
+      p_actor_user_id: authData.user.id,
+      p_reason: reason,
+      p_evidence_reference: evidenceReference,
+    });
+    if (error) {
+      const denied = error.code === "42501";
+      return reply({ error: denied ? "You are not authorized to update this creator order" :
+        "Production could not be marked complete. Check the order payment and any active holds." },
+        denied ? 403 : 409, origin);
+    }
+    return reply(result, 200, origin);
+  }
+
   if (body.action === "customer_order_history") {
     const authorization = req.headers.get("authorization") || "";
     const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
