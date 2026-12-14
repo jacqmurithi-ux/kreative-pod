@@ -10,12 +10,12 @@ This manifest records the exact consolidated SQL artifact currently under valida
 - Branch: `feat/creator-workspace-supabase-foundation`
 - Pull request: https://github.com/jacqmurithi-ux/kreative-pod/pull/1
 - Artifact: `supabase/review/20261215_kp_marketplace_single_release.candidate.sql`
-- Artifact commit: `c895a92ce57de10168a7b5f70b1fe6cde0699058`
-- Git blob SHA: `be9b0f404981a2f39c6ea747ba07ab4c7e53a0ed`
-- SHA-256 (UTF-8 file bytes): `f245365aa0ac7a82a0efbc4992ae0a1af8a5822304f58b0ad0f8d396bff5b33f`
-- Size: 185,891 bytes; 3,695 lines
+- Artifact commit: `cd98df752cee96287d009e88bb4ea3a88e99c36b`
+- Git blob SHA: `13f7cd3e6d095efb86a88bd251083dd877760fb3`
+- SHA-256 (UTF-8 file bytes): `549aa5bb35779c6e2a3fd572af62f82f30eb24bd9e6c633ba61ec5865621e3aa`
+- Size: 186,734 bytes; 3,713 lines
 - Composition: 16 ordered SQL components, one outer `BEGIN` and one `COMMIT`; component-level transaction wrappers removed.
-- The SHA-256 was recomputed from the fetched committed file contents after the candidate commit.
+- The SHA-256 was recomputed from the fetched committed file contents after the latest candidate commit. The candidate was refreshed after a payment-event source-of-truth review; do not use the prior digest.
 
 ## Validation evidence
 
