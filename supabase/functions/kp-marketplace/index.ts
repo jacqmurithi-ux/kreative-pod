@@ -17,7 +17,7 @@ const hex = (bytes: ArrayBuffer) =>
   [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (value: string | Uint8Array) => {
   const bytes = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  return hex(await crypto.subtle.digest("SHA-256", bytes));
+  return hex(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes).buffer as ArrayBuffer));
 };
 const equalConstantTime = (a: string, b: string) => {
   if (a.length !== b.length) return false;
@@ -29,7 +29,7 @@ const paystackSignature = async (raw: Uint8Array, secret: string) => {
   const key = await crypto.subtle.importKey(
     "raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"],
   );
-  return hex(await crypto.subtle.sign("HMAC", key, raw));
+  return hex(await crypto.subtle.sign("HMAC", key, new Uint8Array(raw).buffer as ArrayBuffer));
 };
 
 Deno.serve(async (req: Request) => {
