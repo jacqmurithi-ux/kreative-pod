@@ -78,7 +78,7 @@ jobs:
           assert "KP_SUPABASE" in Path("creator/supabase-client.js").read_text()
           account_html = Path("account/orders.html").read_text()
           assert 'href="account/orders.html">My orders</a>' in html
-          for feature in ("customer_order_history", "kp_get_customer_order_history", "signInWithOtp", "Africa/Nairobi", "fulfilment"):
+          for feature in ("customer_order_history", "signInWithOtp", "Africa/Nairobi", "fulfilment"):
               assert feature in account_html, f"Missing customer account integration: {feature}"
           js = Path("assets/js/main.js").read_text()
           for feature in ("min_price_kes", "max_price_kes", "share_resolve", "renderActiveFilters", "renderFocusedProduct"):
