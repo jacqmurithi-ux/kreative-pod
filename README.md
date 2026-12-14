@@ -130,3 +130,15 @@ A creator may update only their own sub-order and items. A creator's status upda
 Keep an append-only status-event history with actor, timestamp in Africa/Nairobi, previous state, new state, reason and relevant evidence/reference. Do not allow silent history edits. Notify customers when payment is confirmed and when meaningful fulfilment milestones or exceptions occur; avoid duplicate notifications when webhook or status events are retried.
 
 Only authorized operations/admin roles may resolve cross-creator exceptions, approve cancellations/refunds or override fulfilment states, with an audit trail. Delivery confirmation should record its source (customer confirmation, verified courier evidence or authorized operations confirmation); do not treat a creator clicking "dispatched" as proof of delivery. Creator dashboards should show order age, promised/estimated fulfilment dates, overdue orders and outstanding actions.
+
+## Creator workspace design preview
+
+A responsive creator dashboard layout prototype is available at `creator/dashboard.html`. It brings together:
+- Overview
+- Sales & Earnings
+- Payouts (15th and month-end)
+- Orders & Fulfilment
+- Products & Inventory
+- Performance
+
+This is a **front-end design preview only**. It uses placeholder/empty states and does not authenticate users, read or write Supabase data, process Paystack payments, change inventory or execute payouts. Do not expose it as a live private creator dashboard until Supabase Auth integration, server-side authorization, RLS policies and real data flows have been implemented and tested.
