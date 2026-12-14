@@ -62,6 +62,12 @@ declare
  v_product uuid:=private.kp_legacy_deterministic_uuid('product','20000000-0000-4000-8000-000000000001');
  v_order uuid:=private.kp_legacy_deterministic_uuid('order','20000000-0000-4000-8000-000000000002');
  v_item uuid:=private.kp_legacy_deterministic_uuid('order-item','20000000-0000-4000-8000-000000000003');
+ v_bad_batch uuid;
+ v_bad_product uuid:=private.kp_legacy_deterministic_uuid('product','20000000-0000-4000-8000-000000000021');
+ v_bad_hash text;
+ v_drift_detected boolean:=false;
+ v_mapping_rejected boolean:=false;
+ v_stock_arithmetic_rejected boolean:=false;
 begin
  insert into public.kp_creators(id,slug,display_name,status)
  values(v_creator,'timau-union-fc-test','Timau Union FC Test','active');
@@ -108,6 +114,87 @@ begin
    or (select count(*) from public.kp_order_items where id=v_item)<>1 then
    raise exception 'repeat materialization duplicated target rows';
  end if;
+
+ -- Target-content drift must be rejected on a retry without overwriting history.
+ update public.kp_products set price_kes=501 where id=v_product;
+ begin
+   perform private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
+ exception when unique_violation then
+   v_drift_detected:=true;
+ end;
+ if not v_drift_detected then raise exception 'target-content drift was not rejected'; end if;
+ if (select price_kes from public.kp_products where id=v_product)<>501 then
+   raise exception 'drift rejection unexpectedly overwrote target content';
+ end if;
+ update public.kp_products set price_kes=500 where id=v_product;
+
+ -- The target mapping's unique constraint must prevent two source rows mapping
+ -- to the same target entity/record pair.
+ begin
+   insert into public.kp_source_record_map(
+     source_system,source_entity,source_record_id,target_entity,target_record_id,
+     batch_id,source_payload_sha256
+   ) values(
+     'timau_union_fc_shop','shop_products','adversarial-duplicate-target',
+     'kp_products',v_product,v_batch,repeat('a',64)
+   );
+   raise exception 'duplicate target mapping unexpectedly inserted';
+ exception when unique_violation then
+   null;
+ end;
+
+ -- A pre-existing mapping to the wrong target must abort the whole import.
+ insert into public.shop_products(id,name,description,price_kes,stock_quantity,active,category)
+ values('20000000-0000-4000-8000-000000000021','Wrong map test product','',75,0,true,'Test');
+ v_bad_batch:=gen_random_uuid();
+ insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
+ values(v_bad_batch,'timau_union_fc_shop',clock_timestamp(),true,'planned');
+ perform private.kp_capture_legacy_shop_snapshot(v_bad_batch,false);
+ select source_payload_sha256 into v_bad_hash
+ from private.kp_legacy_shop_archive
+ where batch_id=v_bad_batch and source_entity='shop_products'
+   and source_record_id='20000000-0000-4000-8000-000000000021';
+ insert into public.kp_source_record_map(
+   source_system,source_entity,source_record_id,target_entity,target_record_id,
+   batch_id,source_payload_sha256
+ ) values(
+   'timau_union_fc_shop','shop_products','20000000-0000-4000-8000-000000000021',
+   'kp_products',gen_random_uuid(),v_bad_batch,v_bad_hash
+ );
+ v_mapping_rejected:=false;
+ begin
+   perform private.kp_materialize_legacy_shop_batch(v_bad_batch,v_creator,false);
+ exception when unique_violation then
+   v_mapping_rejected:=true;
+ end;
+ if not v_mapping_rejected then raise exception 'wrong pre-existing source-to-target mapping was not rejected'; end if;
+ if exists(select 1 from public.kp_products where id=v_bad_product) then
+   raise exception 'wrong mapping rejection left a partially materialized product';
+ end if;
+
+ -- Stock arithmetic failure is isolated from stock-balance reconciliation:
+ -- the product balance equals the movement sum, but before + delta != after.
+ insert into public.shop_stock_movements(
+   id,product_id,movement_type,quantity_change,quantity_before,quantity_after,reason
+ ) values(
+   '20000000-0000-4000-8000-000000000022',
+   '20000000-0000-4000-8000-000000000001','adjustment',1,4,99,'adversarial arithmetic'
+ );
+ update public.shop_products set stock_quantity=5
+ where id='20000000-0000-4000-8000-000000000001';
+ v_bad_batch:=gen_random_uuid();
+ insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
+ values(v_bad_batch,'timau_union_fc_shop',clock_timestamp(),true,'planned');
+ perform private.kp_capture_legacy_shop_snapshot(v_bad_batch,false);
+ begin
+   perform private.kp_materialize_legacy_shop_batch(v_bad_batch,v_creator,true);
+ exception when check_violation then
+   v_stock_arithmetic_rejected:=true;
+ end;
+ if not v_stock_arithmetic_rejected then raise exception 'inconsistent stock movement arithmetic was not rejected'; end if;
+ delete from public.shop_stock_movements where id='20000000-0000-4000-8000-000000000022';
+ update public.shop_products set stock_quantity=4
+ where id='20000000-0000-4000-8000-000000000001';
 
  -- Simulate an interrupted materialization: product and order inserts happen
  -- before the invalid line violates the target quantity constraint. The entire
