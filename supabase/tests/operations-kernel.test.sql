@@ -326,6 +326,9 @@ declare
   v_order uuid;
   v_payment_ref text;
   v_amount bigint;
+  v_initial_units bigint;
+  v_target_units bigint;
+  v_initial_orders bigint;
 begin
   insert into public.kp_product_share_links(
     product_id,creator_id,token_sha256,created_by,label
@@ -358,7 +361,8 @@ begin
     raise exception 'verified payment was not included in net sales metrics';
   end if;
 
-  -- A later refund state must remove the order from net seller counts.
+  -- A later refund state must remove only that order's units from net sales;
+  -- other independent verified orders for this product remain counted.
   select co.order_id,p.provider_reference,p.amount_kes into strict v_order,v_payment_ref,v_amount
   from public.kp_creator_orders co
   join public.kp_payments p on p.order_id=co.order_id
@@ -366,6 +370,13 @@ begin
   where oi.product_id='00000000-0000-4000-8000-000000000020'
     and co.status='ready'
   order by p.created_at desc limit 1;
+  select coalesce(sum(oi.quantity),0) into v_target_units
+  from public.kp_order_items oi
+  join public.kp_creator_orders co on co.id=oi.creator_order_id
+  where co.order_id=v_order and oi.product_id='00000000-0000-4000-8000-000000000020';
+  select net_units_30d,net_orders_30d into v_initial_units,v_initial_orders
+  from public.kp_product_discovery_metrics
+  where product_id='00000000-0000-4000-8000-000000000020';
 
   perform set_config('request.jwt.claim.role','service_role',true);
   perform private.kp_record_verified_payment(
@@ -376,8 +387,9 @@ begin
   select * into strict v_metrics
   from public.kp_product_discovery_metrics
   where product_id='00000000-0000-4000-8000-000000000020';
-  if v_metrics.net_units_30d<>0 or v_metrics.net_orders_30d<>0 then
-    raise exception 'refunded order remained in best-seller metrics';
+  if v_metrics.net_units_30d<>v_initial_units-v_target_units
+     or v_metrics.net_orders_30d<>v_initial_orders-1 then
+    raise exception 'refunded order was not removed from net best-seller metrics';
   end if;
 end
 $kp_metrics_test$;
