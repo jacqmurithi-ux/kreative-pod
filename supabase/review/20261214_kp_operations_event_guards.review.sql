@@ -22,17 +22,28 @@ end $$;
 create or replace function private.kp_guard_payment_state_transition()
 returns trigger language plpgsql security definer set search_path = ''
 as $$
-declare v_order_state text;
+declare v_order_state text; v_request_role text;
 begin
   select o.payment_state into v_order_state
   from public.kp_payments p
   join public.kp_orders o on o.id=p.order_id
   where p.id=new.payment_id
   for update of o;
-  if v_order_state is distinct from 'pending' then
-    raise exception 'payment state transition requires reconciliation' using errcode='55000';
+
+  -- Normal checkout can only move a pending order to a first terminal result.
+  -- A verified order may later be refunded/disputed only through the trusted
+  -- service-role payment reconciliation path. Authenticated clients cannot
+  -- set this verified JWT claim themselves.
+  v_request_role := current_setting('request.jwt.claim.role',true);
+  if v_order_state='pending' then
+    return new;
   end if;
-  return new;
+  if v_order_state='verified'
+     and new.state in ('refunded','disputed')
+     and v_request_role='service_role' then
+    return new;
+  end if;
+  raise exception 'payment state transition requires authorized reconciliation' using errcode='55000';
 end;
 $$;
 revoke all on function private.kp_guard_payment_state_transition() from public,anon,authenticated;
