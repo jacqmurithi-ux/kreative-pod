@@ -7,7 +7,7 @@
 **Frontend:** GitHub Pages / static HTML, CSS and JavaScript  
 **Currency / timezone:** Integer KES / Africa/Nairobi
 
-This document accompanies `kp-marketplace-foundation-consolidated.review.sql`. It describes the target design and implementation contracts. It is not an executable migration, does not authorize production writes and does not authorize a cutover.
+This document accompanies two ordered SQL review artifacts: `kp-marketplace-foundation-consolidated.review.sql` (base) and `kp-marketplace-stage1-onboarding-migration-addendum.review.sql` (Stage 1 additions). They are review drafts, not executable release migrations. They do not authorize production writes or a cutover.
 
 ## 1. Product and system boundary
 
@@ -20,9 +20,9 @@ KREATIVE POD is the only merchandise marketplace. Timau Union FC is its founding
 - Club donations remain a separate contribution product and are never imported as merchandise orders, sales, creator revenue or ledger earnings.
 - Existing `shop_*` tables, `club-shop` Edge Function, Paystack/Turnstile configuration, customer records, storage objects, Auth users and historical records remain untouched until a separately approved cutover.
 
-## 2. Consolidated SQL revision
+## 2. SQL review artifacts and current coverage
 
-The consolidated review candidate now includes:
+The base foundation and Stage 1 addendum are reviewed together in this order. The base contains the initial marketplace tables and RLS baseline; the addendum contains:
 - Existing creator, product, inventory, parent-order, creator-suborder, item, payment, webhook, commission, ledger, payout, review and delivery-confirmation foundations.
 - Trusted superadmin-only creator owner provisioning and a separate activation step.
 - Creator verification and append-only provisioning history.
@@ -31,7 +31,7 @@ The consolidated review candidate now includes:
 - RLS enablement for these additional tables, with no direct browser grants for migration, payment, reservation, outbox or verification records.
 - Append-only guards for source mappings, migration row results, creator verification, provisioning events and existing financial/event records.
 
-The SQL remains a **review candidate**, not a complete migration. No SQL parser, local PostgreSQL, pgTAP or isolated integration execution has been performed. The server-side procedures and Edge Functions described below remain implementation requirements, not completed code. Do not apply this file to production.
+The two SQL files remain **review candidates**, not a complete migration. No SQL parser, local PostgreSQL, pgTAP or isolated integration execution has been performed. The server-side procedures and Edge Functions described below remain implementation requirements, not completed code. Do not apply either file to production.
 
 ## 3. Timau Union FC creator onboarding and ownership
 
