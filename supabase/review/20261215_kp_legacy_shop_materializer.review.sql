@@ -506,12 +506,16 @@ begin
       when 'delivered' then 'delivery_confirmed' when 'collected' then 'collection_confirmed'
       when 'failed_delivery' then 'failed_delivery' when 'returned' then 'returned' when 'cancelled' then 'cancelled'
       else 'processing' end;
-    insert into public.kp_fulfilment_events(id,creator_order_id,event_type,actor_user_id,reason,occurred_at,created_at)
-    values(v_event_id,v_creator_order_id,v_event_type,
+    insert into public.kp_fulfilment_events(
+      id,creator_order_id,event_type,actor_user_id,confirmation_source,evidence_reference,reason,occurred_at,created_at
+    ) values(
+      v_event_id,v_creator_order_id,v_event_type,
       case when nullif(v->>'actor_id','') is not null and exists(select 1 from auth.users u where u.id=(v->>'actor_id')::uuid) then (v->>'actor_id')::uuid else null end,
+      case when v_event_type in ('delivery_confirmed','collection_confirmed') then 'operations' else null end,
+      null,
       concat_ws(' | ',nullif(v->>'previous_status',''),nullif(v->>'new_status',''),nullif(v->>'note','')),
-      coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'created_at','')::timestamptz,now()))
-    on conflict(id) do nothing;
+      coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'created_at','')::timestamptz,now())
+    ) on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_fulfillment_events',r_row.source_record_id,'kp_fulfilment_events',v_event_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
