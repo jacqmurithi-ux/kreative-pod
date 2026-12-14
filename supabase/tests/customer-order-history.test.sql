@@ -2,6 +2,8 @@
 \set ON_ERROR_STOP on
 begin;
 
+alter table auth.users add column if not exists email_confirmed_at timestamptz;
+
 insert into auth.users(id,email,email_confirmed_at)
 values
  ('00000000-0000-4000-8000-000000000101','buyer.history@example.test',now()),
@@ -11,6 +13,15 @@ on conflict(id) do update set email=excluded.email,email_confirmed_at=excluded.e
 
 insert into public.kp_creators(id,slug,display_name,status)
 values('00000000-0000-4000-8000-000000000110','history-creator','History Creator','active')
+on conflict(id) do nothing;
+
+insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
+values('00000000-0000-4000-8000-000000000160',
+       '00000000-0000-4000-8000-000000000110','Historical product','historical-product',1250,'published')
+on conflict(id) do nothing;
+
+insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
+values('00000000-0000-4000-8000-000000000230','timau_union_fc_shop',now(),true,'planned')
 on conflict(id) do nothing;
 
 insert into public.kp_orders(
@@ -33,7 +44,7 @@ insert into public.kp_order_items(
  '00000000-0000-4000-8000-000000000140',
  '00000000-0000-4000-8000-000000000130',
  '00000000-0000-4000-8000-000000000110',
- '00000000-0000-4000-8000-000000000020',
+ '00000000-0000-4000-8000-000000000160',
  'Historical product',1250,2,1000
 )
 on conflict(id) do nothing;
