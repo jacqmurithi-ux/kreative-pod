@@ -63,6 +63,8 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_event_guards.review.sql
       - name: Apply reservation expiry worker
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_reservation_expiry.review.sql
+      - name: Apply production completion eligibility
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_production_completion_eligibility.review.sql
       - name: Apply service-role RPC wrappers
         run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_service_rpc_wrappers.review.sql
       - name: Run checkout and payment idempotency tests
