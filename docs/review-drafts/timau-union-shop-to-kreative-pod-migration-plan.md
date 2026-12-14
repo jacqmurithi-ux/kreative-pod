@@ -155,9 +155,10 @@ This document records the architecture direction and a safe migration sequence. 
 The detailed Stage 1 target design, trusted creator provisioning contract, source-to-target mapping model, idempotent import/reconciliation algorithm, transactional marketplace operation contracts, security requirements and release gates are maintained in:
 
 - `docs/review-drafts/stage-1-marketplace-foundation-and-migration-spec.md`
-- `docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql`
+- `docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql` (base review candidate)
+- `docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql` (ordered Stage 1 addendum; review only)
 
-The consolidated SQL now contains review-draft structures for:
+The base SQL plus its Stage 1 addendum now contain review-draft structures for:
 - superadmin-attested creator ownership verification and pending creator-owner provisioning;
 - separate creator activation after catalogue review;
 - append-only provisioning events;
