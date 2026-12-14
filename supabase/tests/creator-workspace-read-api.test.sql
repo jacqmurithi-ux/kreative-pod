@@ -5,6 +5,7 @@ do $fixture$
 declare
   u1 uuid := '10000000-0000-4000-8000-000000000001';
   u2 uuid := '10000000-0000-4000-8000-000000000002';
+  u3 uuid := '10000000-0000-4000-8000-000000000003';
   c1 uuid := '20000000-0000-4000-8000-000000000001';
   c2 uuid := '20000000-0000-4000-8000-000000000002';
   p1 uuid := '30000000-0000-4000-8000-000000000001';
@@ -20,14 +21,14 @@ declare
   b1 uuid := '80000000-0000-4000-8000-000000000001';
 begin
   insert into auth.users(id,email) values
-    (u1,'creator-one@example.test'),(u2,'creator-two@example.test')
+    (u1,'creator-one@example.test'),(u2,'creator-two@example.test'),(u3,'creator-fulfilment@example.test')
   on conflict (id) do nothing;
   insert into public.kp_creators(id,slug,display_name,status) values
     (c1,'workspace-one-test','Workspace One','active'),
     (c2,'workspace-two-test','Workspace Two','active')
   on conflict (id) do nothing;
   insert into public.kp_creator_members(creator_id,user_id,membership_role,status) values
-    (c1,u1,'owner','active'),(c2,u2,'owner','active')
+    (c1,u1,'owner','active'),(c2,u2,'owner','active'),(c1,u3,'fulfilment','active')
   on conflict (creator_id,user_id) do nothing;
   insert into public.kp_products(id,creator_id,title,slug,price_kes,currency,status) values
     (p1,c1,'Creator One Product','workspace-one-product',1000,'KES','published'),
@@ -88,6 +89,15 @@ begin
   if jsonb_array_length(result_json#>'{creators,0,sales}') <> 1
      or jsonb_array_length(result_json#>'{creators,0,orders}') <> 1 then
     raise exception 'creator sales or fulfilment order projection is incomplete';
+  end if;
+  perform set_config('request.jwt.claim.sub','10000000-0000-4000-8000-000000000003',true);
+  result_json := public.kp_get_creator_workspace();
+  if result_json#>>'{creators,0,financial_access}' <> 'false'
+     or result_json#>'{creators,0,earnings}' <> 'null'::jsonb
+     or result_json#>'{creators,0,sales}' <> 'null'::jsonb
+     or result_json#>'{creators,0,payouts}' <> 'null'::jsonb
+     or jsonb_array_length(result_json#>'{creators,0,orders}') <> 1 then
+    raise exception 'fulfilment-only membership received financial data or lost its own order access';
   end if;
   perform set_config('request.jwt.claim.sub','',true);
   begin
