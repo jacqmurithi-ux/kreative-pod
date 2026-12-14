@@ -1,8 +1,8 @@
 /* KREATIVE POD public marketplace shell.
  * Live catalogue contract: POST {action:"catalogue", creator_slug, product_slug,
  * search, sort, category, creator, min_rating, availability, limit, offset}.
- * Configure window.KP_CONFIG.marketplaceApi only after the public catalogue
- * Edge Function and its privacy-safe projections have been deployed and tested.
+ * The public function URL is configured in index.html; the endpoint must be deployed
+ * and its public projections validated before production Pages cutover.
  */
 (() => {
   const $ = (selector) => document.querySelector(selector);
@@ -235,6 +235,8 @@
       $("#result-count").textContent = (data.total ?? data.products.length) + " products";
       fillOptions($("#filter-category"), data.categories || [], "slug", "name", "All categories");
       fillOptions($("#filter-creator"), data.creators || [], "slug", "display_name", "All creators");
+      if (state.category) $("#filter-category").value = state.category;
+      if (state.filterCreator) $("#filter-creator").value = state.filterCreator;
       const more = data.has_more === true;
       $("#pagination").hidden = !more;
       state.offset += data.products.length;
