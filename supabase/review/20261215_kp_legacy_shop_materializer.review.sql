@@ -270,6 +270,22 @@ begin
      and m.target_entity='kp_payments'
     where a.batch_id=p_batch_id and a.source_entity='shop_payments'
       and m.target_record_id<>private.kp_legacy_deterministic_uuid('payment',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_inventory_events'
+    where a.batch_id=p_batch_id and a.source_entity='shop_stock_movements'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('stock-movement',a.source_record_id)
+    union all
+    select 1 from private.kp_legacy_shop_archive a
+    join public.kp_source_record_map m
+      on m.source_system='timau_union_fc_shop'
+     and m.source_entity=a.source_entity and m.source_record_id=a.source_record_id
+     and m.target_entity='kp_fulfilment_events'
+    where a.batch_id=p_batch_id and a.source_entity='shop_fulfillment_events'
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('fulfilment-event',a.source_record_id)
   ) then
     raise exception 'source mapping points to a non-deterministic target' using errcode='23505';
   end if;
