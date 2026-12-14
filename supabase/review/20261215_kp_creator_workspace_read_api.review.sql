@@ -72,8 +72,13 @@ begin
           select count(*)
           from public.kp_creator_orders co
           join public.kp_orders o on o.id = co.order_id
+          join public.kp_payments pay on pay.order_id = o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id = pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state = 'verified'
           where co.creator_id = c.id
-            and o.payment_state = 'verified'
             and co.status in ('processing','awaiting_payment','exception')
         )
       ),
@@ -131,7 +136,7 @@ begin
               'order_id', o.id,
               'order_number', o.order_number,
               'created_at', o.created_at,
-              'payment_state', o.payment_state,
+              'payment_state', 'verified',
               'item_id', oi.id,
               'product_id', oi.product_id,
               'title', oi.product_title_snapshot,
@@ -159,8 +164,14 @@ begin
             ) as row_data
           from public.kp_creator_orders co
           join public.kp_orders o on o.id=co.order_id
+          join public.kp_payments pay on pay.order_id=o.id
+          join lateral (
+            select pse.state from public.kp_payment_state_events pse
+            where pse.payment_id=pay.id
+            order by pse.event_sequence desc limit 1
+          ) latest_payment on latest_payment.state='verified'
           join public.kp_order_items oi on oi.creator_order_id=co.id
-          where co.creator_id=c.id and o.payment_state='verified'
+          where co.creator_id=c.id
           order by o.created_at desc,oi.created_at desc
           limit 250
         ) s
