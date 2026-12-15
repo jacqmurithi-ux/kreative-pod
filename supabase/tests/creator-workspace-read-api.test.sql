@@ -10,6 +10,8 @@ declare
   c2 uuid := '20000000-0000-4000-8000-000000000002';
   p1 uuid := '30000000-0000-4000-8000-000000000001';
   p2 uuid := '30000000-0000-4000-8000-000000000002';
+  v1 uuid := '31000000-0000-4000-8000-000000000001';
+  v2 uuid := '31000000-0000-4000-8000-000000000002';
   o1 uuid := '40000000-0000-4000-8000-000000000001';
   o2 uuid := '40000000-0000-4000-8000-000000000002';
   pay1 uuid := '41000000-0000-4000-8000-000000000001';
@@ -36,6 +38,13 @@ begin
     (p1,c1,'Creator One Product','workspace-one-product',1000,'KES','published'),
     (p2,c2,'Creator Two Product','workspace-two-product',2000,'KES','published')
   on conflict (id) do nothing;
+  insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes) values
+    (v1,p1,c1,'WORKSPACE-ONE','{}'::jsonb,null),
+    (v2,p2,c2,'WORKSPACE-TWO','{}'::jsonb,null)
+  on conflict (id) do nothing;
+  insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved) values
+    (v1,4,0),(v2,3,0)
+  on conflict (variant_id) do nothing;
   insert into public.kp_orders(id,customer_email,order_number,total_kes,payment_state) values
     (o1,'private-one@example.test','KP-WORKSPACE-ONE',1000,'pending'),
     (o2,'private-two@example.test','KP-WORKSPACE-TWO',2000,'pending')
@@ -59,11 +68,11 @@ begin
   on conflict (provider_event_id) do nothing;
   update public.kp_orders set payment_state='verified' where id in (o1,o2);
   insert into public.kp_order_items(
-    id,creator_order_id,creator_id,product_id,product_title_snapshot,
-    unit_price_kes,quantity,commission_bps_snapshot
+    id,creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,
+    sku_snapshot,variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot
   ) values
-    (oi1,co1,c1,p1,'Creator One Product',1000,1,1000),
-    (oi2,co2,c2,p2,'Creator Two Product',2000,1,1000)
+    (oi1,co1,c1,p1,v1,'Creator One Product','WORKSPACE-ONE','{}'::jsonb,1000,1,1000),
+    (oi2,co2,c2,p2,v2,'Creator Two Product','WORKSPACE-TWO','{}'::jsonb,2000,1,1000)
   on conflict (id) do nothing;
   insert into public.kp_creator_ledger(
     id,creator_id,order_item_id,entry_type,amount_kes,eligibility_state,idempotency_key
