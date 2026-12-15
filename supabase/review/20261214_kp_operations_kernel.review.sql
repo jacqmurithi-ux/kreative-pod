@@ -135,7 +135,7 @@ begin
     select p.* into v_product
     from public.kp_product_variants v
     join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
-    where v.id=v_item.variant_id and v.product_id=v_item.product_id and p.status='published' for share of p;
+    where v.id=v_item.variant_id and v.product_id=v_item.product_id and p.status='published' for share of p,v;
     if not found then raise exception 'variant or product unavailable' using errcode = 'P0002'; end if;
     select * into strict v_variant from public.kp_product_variants where id=v_item.variant_id;
     if coalesce((v_variant.attributes->>'legacy_stock_unallocated')::boolean,false) then
@@ -269,6 +269,8 @@ begin
     end if;
   elsif p_state='failed' and v_order_state<>'pending' then
     raise exception 'payment failure conflicts with the recorded order state' using errcode='55000';
+  elsif p_state in ('refunded','disputed') and v_order_state<>'verified' then
+    raise exception 'refund or dispute event requires a previously verified payment' using errcode='55000';
   end if;
 
   insert into public.kp_payment_state_events(
