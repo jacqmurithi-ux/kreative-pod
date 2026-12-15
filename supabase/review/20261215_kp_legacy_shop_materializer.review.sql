@@ -12,6 +12,8 @@ create table if not exists private.kp_legacy_product_details (
   product_images text[] not null default '{}',
   size_options text[] not null default '{}',
   color_options text[] not null default '{}',
+  default_variant_id uuid not null,
+  legacy_stock_quantity integer not null default 0 check (legacy_stock_quantity >= 0),
   customization_enabled boolean not null default false,
   customization_fee_kes numeric,
   source_payload_sha256 text not null check (source_payload_sha256 ~ '^[0-9a-f]{64}$'),
@@ -97,7 +99,7 @@ as $$
 declare
   r_row record; v jsonb; v_id uuid; v_target uuid; v_creator uuid;
   v_category_id uuid; v_slug text; v_order_id uuid; v_creator_order_id uuid;
-  v_product_id uuid; v_item_id uuid; v_event_id uuid;
+  v_product_id uuid; v_variant_id uuid; v_item_id uuid; v_event_id uuid;
   v_count_products bigint:=0; v_count_inventory bigint:=0;
   v_count_orders bigint:=0; v_count_suborders bigint:=0;
   v_count_items bigint:=0; v_count_payments bigint:=0;
@@ -333,23 +335,33 @@ begin
       case when coalesce((v->>'active')::boolean,false) then 'pending_review' else 'archived' end,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
     on conflict(id) do nothing;
-    insert into public.kp_inventory(product_id,quantity_on_hand,quantity_reserved,updated_at)
-    values(v_id,coalesce((v->>'stock_quantity')::integer,0),0,coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
-    on conflict(product_id) do nothing;
+    v_variant_id:=private.kp_legacy_deterministic_uuid('variant-default',r_row.source_record_id);
+    insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes,created_at,updated_at)
+    values(v_variant_id,v_id,p_creator_id,null,
+      jsonb_build_object('legacy_default_variant',true,
+        'legacy_stock_unallocated',(jsonb_array_length(coalesce(v->'size_options','[]'::jsonb))>0 or jsonb_array_length(coalesce(v->'color_options','[]'::jsonb))>0),
+        'legacy_size_options',coalesce(v->'size_options','[]'::jsonb),
+        'legacy_color_options',coalesce(v->'color_options','[]'::jsonb)),null,
+      coalesce(nullif(v->>'created_at','')::timestamptz,now()),coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
+    on conflict(id) do nothing;
+    insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved,updated_at)
+    values(v_variant_id,coalesce((v->>'stock_quantity')::integer,0),0,coalesce(nullif(v->>'updated_at','')::timestamptz,now()))
+    on conflict(variant_id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
     values('timau_union_fc_shop','shop_products',r_row.source_record_id,'kp_products',v_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
-    values('timau_union_fc_shop','shop_products',r_row.source_record_id,'kp_inventory',v_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
+    values('timau_union_fc_shop','shop_products',r_row.source_record_id,'kp_variant_inventory',v_variant_id,p_batch_id,r_row.source_payload_sha256,r_row.source_updated_at)
     on conflict(source_system,source_entity,source_record_id,target_entity) do nothing;
     insert into private.kp_legacy_product_details(
       product_id,source_product_id,image_url,product_images,size_options,color_options,
-      customization_enabled,customization_fee_kes,source_payload_sha256
+      default_variant_id,legacy_stock_quantity,customization_enabled,customization_fee_kes,source_payload_sha256
     ) values (
       v_id,(r_row.source_record_id)::uuid,v->>'image_url',
       coalesce(array(select jsonb_array_elements_text(coalesce(v->'product_images','[]'::jsonb))),'{}'::text[]),
       coalesce(array(select jsonb_array_elements_text(coalesce(v->'size_options','[]'::jsonb))),'{}'::text[]),
       coalesce(array(select jsonb_array_elements_text(coalesce(v->'color_options','[]'::jsonb))),'{}'::text[]),
+      v_variant_id,coalesce((v->>'stock_quantity')::integer,0),
       coalesce((v->>'customization_enabled')::boolean,false),
       nullif(v->>'customization_fee_kes','')::numeric,r_row.source_payload_sha256
     ) on conflict(product_id) do nothing;
@@ -413,8 +425,11 @@ begin
     end if;
     v_price:=(v->>'unit_price_kes')::numeric;
     if mod(v_price,1)<>0 or v_price<0 then raise exception 'invalid line unit price %',r_row.source_record_id using errcode='23514'; end if;
-    insert into public.kp_order_items(id,creator_order_id,creator_id,product_id,product_title_snapshot,unit_price_kes,quantity,commission_bps_snapshot,created_at)
-    values(v_item_id,v_creator_order_id,p_creator_id,v_product_id,v->>'product_name',v_price::bigint,(v->>'quantity')::integer,0,
+    v_variant_id:=private.kp_legacy_deterministic_uuid('variant-default',v->>'product_id');
+    insert into public.kp_order_items(id,creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,sku_snapshot,variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot,created_at)
+    values(v_item_id,v_creator_order_id,p_creator_id,v_product_id,v_variant_id,v->>'product_name',null,
+      jsonb_strip_nulls(jsonb_build_object('selected_size',v->>'selected_size','selected_color',v->>'selected_color')),
+      v_price::bigint,(v->>'quantity')::integer,0,
       coalesce(nullif(v->>'created_at','')::timestamptz,now()))
     on conflict(id) do nothing;
     insert into public.kp_source_record_map(source_system,source_entity,source_record_id,target_entity,target_record_id,batch_id,source_payload_sha256,source_updated_at)
@@ -501,13 +516,14 @@ begin
   for r_row in select * from private.kp_legacy_shop_archive where batch_id=p_batch_id and source_entity='shop_stock_movements' order by source_record_id loop
     v:=r_row.source_payload; v_event_id:=private.kp_legacy_deterministic_uuid('stock-movement',r_row.source_record_id);
     v_product_id:=private.kp_legacy_deterministic_uuid('product',v->>'product_id');
-    if not exists(select 1 from public.kp_inventory i where i.product_id=v_product_id) then
-      raise exception 'stock movement % has unmapped product',r_row.source_record_id using errcode='23503';
+    v_variant_id:=private.kp_legacy_deterministic_uuid('variant-default',v->>'product_id');
+    if not exists(select 1 from public.kp_variant_inventory i where i.variant_id=v_variant_id) then
+      raise exception 'stock movement % has unmapped product variant',r_row.source_record_id using errcode='23503';
     end if;
     insert into public.kp_inventory_events(
-      id,product_id,event_type,quantity_delta,reference_type,reference_id,actor_user_id,reason,created_at
+      id,variant_id,event_type,quantity_delta,reference_type,reference_id,actor_user_id,reason,created_at
     ) values(
-      v_event_id,v_product_id,
+      v_event_id,v_variant_id,
       case lower(v->>'movement_type') when 'opening_stock' then 'opening' when 'sale' then 'sale' else 'adjustment' end,
       (v->>'quantity_change')::integer,
       case when nullif(v->>'order_id','') is not null then 'legacy_order' else 'legacy_stock_movement' end,
@@ -568,8 +584,8 @@ begin
 
   if exists(
     select 1 from private.kp_legacy_shop_archive a
-    join public.kp_inventory i
-      on i.product_id=private.kp_legacy_deterministic_uuid('product',a.source_record_id)
+    join public.kp_variant_inventory i
+      on i.variant_id=private.kp_legacy_deterministic_uuid('variant-default',a.source_record_id)
     where a.batch_id=p_batch_id and a.source_entity='shop_products'
       and i.quantity_on_hand is distinct from (a.source_payload->>'stock_quantity')::integer
   ) then raise exception 'existing inventory target differs from archived stock balance' using errcode='23505'; end if;
@@ -611,15 +627,15 @@ begin
      and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_products'
     where ar.batch_id=p_batch_id and ar.source_entity='shop_products'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',ar.source_record_id)
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('variant-default',ar.source_record_id)
     union all
     select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
       on m.source_system='timau_union_fc_shop'
      and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
-     and m.target_entity='kp_inventory'
+     and m.target_entity='kp_variant_inventory'
     where ar.batch_id=p_batch_id and ar.source_entity='shop_products'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',ar.source_record_id)
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('variant-default',ar.source_record_id)
     union all
     select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
@@ -720,8 +736,8 @@ begin
       a.source_payload_sha256,a.source_payload
     from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_products'
     union all
-    select a.source_entity,a.source_record_id,'kp_inventory',
-      private.kp_legacy_deterministic_uuid('product',a.source_record_id),a.source_payload_sha256,a.source_payload
+    select a.source_entity,a.source_record_id,'kp_variant_inventory',
+      private.kp_legacy_deterministic_uuid('variant-default',a.source_record_id),a.source_payload_sha256,a.source_payload
     from private.kp_legacy_shop_archive a where a.batch_id=p_batch_id and a.source_entity='shop_products'
     union all
     select a.source_entity,a.source_record_id,'kp_orders',
@@ -757,7 +773,7 @@ begin
       (m.id is not null and m.source_payload_sha256=e.source_payload_sha256) mapping_payload_matches,
       case e.target_entity
         when 'kp_products' then exists(select 1 from public.kp_products p where p.id=e.target_record_id)
-        when 'kp_inventory' then exists(select 1 from public.kp_inventory i where i.product_id=e.target_record_id)
+        when 'kp_variant_inventory' then exists(select 1 from public.kp_variant_inventory i where i.variant_id=e.target_record_id)
         when 'kp_orders' then exists(select 1 from public.kp_orders o where o.id=e.target_record_id)
         when 'kp_creator_orders' then exists(select 1 from public.kp_creator_orders co where co.id=e.target_record_id)
         when 'kp_order_items' then exists(select 1 from public.kp_order_items oi where oi.id=e.target_record_id)
@@ -769,7 +785,7 @@ begin
         when 'kp_products' then exists(select 1 from public.kp_products p where p.id=e.target_record_id
           and p.creator_id=p_creator_id and p.title=e.source_payload->>'name'
           and p.price_kes=(e.source_payload->>'price_kes')::bigint)
-        when 'kp_inventory' then exists(select 1 from public.kp_inventory i where i.product_id=e.target_record_id
+        when 'kp_variant_inventory' then exists(select 1 from public.kp_variant_inventory i where i.variant_id=e.target_record_id
           and i.quantity_on_hand=(e.source_payload->>'stock_quantity')::integer)
         when 'kp_orders' then exists(select 1 from public.kp_orders o where o.id=e.target_record_id
           and o.order_number=e.source_payload->>'order_number'
@@ -785,7 +801,7 @@ begin
           and p.provider_reference=e.source_payload->>'reference'
           and p.amount_kes=(e.source_payload->>'amount_kes')::bigint)
         when 'kp_inventory_events' then exists(select 1 from public.kp_inventory_events ie where ie.id=e.target_record_id
-          and ie.product_id=private.kp_legacy_deterministic_uuid('product',e.source_payload->>'product_id')
+          and ie.variant_id=private.kp_legacy_deterministic_uuid('variant-default',e.source_payload->>'product_id')
           and ie.quantity_delta=(e.source_payload->>'quantity_change')::integer)
         when 'kp_fulfilment_events' then exists(select 1 from public.kp_fulfilment_events fe where fe.id=e.target_record_id
           and fe.creator_order_id=private.kp_legacy_deterministic_uuid('creator-order',e.source_payload->>'order_id'))
