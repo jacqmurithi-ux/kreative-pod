@@ -608,11 +608,13 @@ Deno.serve(async (req: Request) => {
       const pageOffset = Math.max(0, offset - (focused ? 1 : 0));
       const page = products.slice(pageOffset,pageOffset+limit);
       const focusRating: any = focused ? ratingById.get(focused.id) : null;
-      const focusInventory: any = focused ? inventoryById.get(focused.id) : null;
+      const focusVariants: any[] = focused ? (variantsByProduct.get(focused.id) || []) : [];
       const focusMetrics: any = focused ? metricsById.get(focused.id) : null;
+      const focusQuantity = focusVariants.reduce((sum: number,v: any)=>sum+Number(v.available_quantity||0),0);
       const focusedDto = focused ? {
         id:focused.id,slug:focused.slug,title:focused.title,description:focused.description,
         price_kes:Number(focused.price_kes),currency:"KES",condition:focused.condition,
+        variants:focusVariants,
         creator_slug:requestedCreator.slug,creator_name:requestedCreator.display_name,
         category_name:categoryById.get(focused.category_id)?.name || null,
         rating_count:Number(focusRating?.rating_count || 0),
@@ -625,8 +627,8 @@ Deno.serve(async (req: Request) => {
         net_orders_30d:Number(focusMetrics?.net_orders_30d || 0),
         net_units_all_time:Number(focusMetrics?.net_units_all_time || 0),
         popularity_score_30d:Number(focusMetrics?.popularity_score_30d || 0),
-        available_quantity:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)),
-        in_stock:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)) > 0,
+        available_quantity:focusQuantity,
+        in_stock:focusQuantity>0,
         image_url:imageByProduct.get(focused.id)?.url || null,
         image_alt:imageByProduct.get(focused.id)?.alt || focused.title,
         created_at:focused.created_at,
