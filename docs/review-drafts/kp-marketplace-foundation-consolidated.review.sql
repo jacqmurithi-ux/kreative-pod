@@ -77,6 +77,29 @@ create table if not exists public.kp_products (
 create index if not exists kp_products_discovery_idx on public.kp_products(status, category_id, price_kes, created_at desc);
 create index if not exists kp_products_creator_idx on public.kp_products(creator_id, status);
 
+-- Match the already-deployed variant model. On production these relations
+-- already exist; IF NOT EXISTS leaves their IDs, rows, constraints and grants intact.
+create table if not exists public.kp_product_variants (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null,
+  creator_id uuid not null,
+  sku text,
+  size_label text,
+  color_label text,
+  attributes jsonb not null default '{}'::jsonb check (jsonb_typeof(attributes)='object'),
+  price_override_kes bigint check (price_override_kes is null or price_override_kes >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, product_id, creator_id),
+  foreign key (product_id, creator_id) references public.kp_products(id, creator_id) on delete restrict
+);
+create table if not exists public.kp_variant_inventory (
+  variant_id uuid primary key references public.kp_product_variants(id) on delete restrict,
+  quantity_on_hand integer not null default 0 check (quantity_on_hand >= 0),
+  quantity_reserved integer not null default 0 check (quantity_reserved >= 0 and quantity_reserved <= quantity_on_hand),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.kp_inventory_events (
   id uuid primary key default gen_random_uuid(),
   variant_id uuid not null references public.kp_product_variants(id) on delete restrict,
