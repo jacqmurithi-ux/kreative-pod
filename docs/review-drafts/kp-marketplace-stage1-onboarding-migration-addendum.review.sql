@@ -27,14 +27,14 @@ create index if not exists kp_checkout_idempotency_order_idx
 create table if not exists public.kp_inventory_reservations (
   id uuid primary key default gen_random_uuid(),
   order_id uuid not null references public.kp_orders(id) on delete restrict,
-  product_id uuid not null references public.kp_products(id) on delete restrict,
+  variant_id uuid not null references public.kp_product_variants(id) on delete restrict,
   quantity integer not null check (quantity > 0),
   state text not null default 'held' check (state in ('held','committed','released','expired')),
   expires_at timestamptz not null,
   committed_at timestamptz,
   released_at timestamptz,
   created_at timestamptz not null default now(),
-  unique (order_id, product_id),
+  unique (order_id, variant_id),
   check ((state = 'committed' and committed_at is not null) or state <> 'committed')
 );
 create index if not exists kp_inventory_reservations_expiry_idx
@@ -115,7 +115,7 @@ create table if not exists public.kp_source_record_map (
   )),
   source_record_id text not null,
   target_entity text not null check (target_entity in (
-    'kp_products','kp_inventory','kp_orders','kp_creator_orders','kp_order_items',
+    'kp_products','kp_variant_inventory','kp_orders','kp_creator_orders','kp_order_items',
     'kp_payments','kp_inventory_events','kp_fulfilment_events'
   )),
   target_record_id uuid not null,
