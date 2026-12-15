@@ -92,3 +92,41 @@ Publish the exact migration file SHA-256 and post-deployment verification plan o
 No production migration, data import, product publication, administrator provisioning, Paystack change or old-shop cutover is authorized by this report. Keep the existing Timau Union FC checkout live until the replacement marketplace passes end-to-end tests and the cutover is separately approved.
 
 The known `private.shop_checkout_rate_limits` RLS-disabled advisory remains a separate legacy-shop remediation. Do not auto-enable RLS or change the old checkout as part of this PR.
+
+
+## 7. Variant-aware implementation and CI evidence — 15 December 2026
+
+The following review-branch corrections are now committed:
+
+- Removed the competing product-level `kp_inventory` table from the foundation candidate. The candidate models `kp_product_variants` and `kp_variant_inventory` and applies explicit variant catalogue/inventory RLS policies.
+- `kp_inventory_events`, order lines and checkout reservations now reference `variant_id`. Order lines snapshot SKU and variant attributes and enforce the composite variant/product/creator FK.
+- Checkout accepts explicit `product_id` + `variant_id` + quantity, verifies that the pair matches the deployed variant, locks the product and variant rows, and uses the variant price override when present.
+- Payment settlement, failed-payment release and reservation expiry mutate only the matching variant inventory row. A late verified payment without a complete active reservation set is rejected for manual reconciliation; refund/dispute events require a verified order.
+- The legacy materializer creates a deterministic default variant and variant-inventory row. Where legacy size/color options exist without trustworthy per-option stock allocation, the imported aggregate stock is marked unallocated and cannot be sold until reviewed. Historical order-line size/color details remain snapshots; payment evidence is not replayed.
+- The Edge Function catalogue returns variants and variant-level availability; checkout input now requires variant IDs.
+- SQL fixtures for operations, legacy materialization, customer order history and creator workspace isolation were updated to use variant IDs.
+
+### CI run
+
+GitHub Actions run `49514039914` completed successfully at commit `9670616109368d188368e450d35b76003474a51d`:
+
+- PostgreSQL 17.11 component suite: passed.
+- PostgreSQL 17.11 single-release candidate include manifest: passed.
+- PostgreSQL 16 component suite: passed.
+- PostgreSQL 16 single-release candidate include manifest: passed.
+- Deno type-check of the marketplace Edge Function: passed.
+
+Run: https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/49514039914
+
+The candidate file is currently a psql include manifest that applies the individually reviewed SQL components. It is not yet the final consolidated, single-transaction production migration. CI uses disposable PostgreSQL/Supabase-compatible test fixtures; it does not constitute a live Paystack/Turnstile/Auth/PostgREST end-to-end test or a clone of all production grants and data.
+
+## 8. Remaining release gates
+
+1. Produce the final forward-only production delta migration against the live PostgreSQL 17.11 catalogue. Do not replay or recreate the seven deployed marketplace foundation tables or their existing policies.
+2. Run that exact delta against a sanitized production-schema clone, including grants, RLS, constraints, indexes, triggers, function owners/ACLs and the live variant schema.
+3. Complete concurrent stock-reservation, Paystack verification/retry, late-payment, fulfilment, customer-history/Auth/PostgREST and rollback/cutover tests.
+4. Finish production image-storage migration and customer-history integration, with exact verified-email matching only.
+5. Independently verify the authorised marketplace administrator before any admin provisioning.
+6. Obtain explicit approval before any production migration, historical import, payment configuration change or old-shop cutover.
+
+**Production remains unchanged.** No marketplace administrator has been provisioned, no legacy shop rows have been imported, and the Timau Union FC checkout and donations remain untouched. PR #1 remains a draft pending the production delta and remaining release gates.
