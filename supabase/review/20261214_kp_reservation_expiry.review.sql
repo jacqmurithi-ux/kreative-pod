@@ -10,21 +10,21 @@ begin
   for v_res in
     select * from public.kp_inventory_reservations
     where state='held' and expires_at <= p_now
-    order by product_id,id
+    order by variant_id,id
     for update skip locked
   loop
-    update public.kp_inventory
+    update public.kp_variant_inventory
     set quantity_reserved=quantity_reserved-v_res.quantity,updated_at=p_now
-    where product_id=v_res.product_id and quantity_reserved>=v_res.quantity;
+    where variant_id=v_res.variant_id and quantity_reserved>=v_res.quantity;
     if not found then
       raise exception 'reservation expiry inventory invariant failed' using errcode='23514';
     end if;
     update public.kp_inventory_reservations
     set state='expired',released_at=p_now where id=v_res.id;
     insert into public.kp_inventory_events(
-      product_id,event_type,quantity_delta,reference_type,reference_id,reason
+      variant_id,event_type,quantity_delta,reference_type,reference_id,reason
     ) values (
-      v_res.product_id,'release',-v_res.quantity,'order',v_res.order_id,'Checkout reservation expired'
+      v_res.variant_id,'release',-v_res.quantity,'order',v_res.order_id,'Checkout reservation expired'
     );
     v_count := v_count+1;
   end loop;
