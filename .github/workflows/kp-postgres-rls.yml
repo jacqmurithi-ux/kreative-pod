@@ -1,0 +1,144 @@
+name: KREATIVE POD PostgreSQL and RLS integration
+
+on:
+  push:
+    branches:
+      - feat/live-catalogue-and-creator-applications
+      - fix/creator-variant-ownership-rls
+  pull_request:
+    branches: [main]
+    paths:
+      - 'creator/**'
+      - 'catalogue.html'
+      - 'assets/js/catalogue.js'
+      - 'supabase/**'
+      - '.github/workflows/kp-postgres-rls.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kp-postgres-rls-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-rls:
+    name: PostgreSQL ${{ matrix.postgres-version }} / RLS
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreative_pod_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreative_pod_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kreative_pod_ci
+    steps:
+      - name: Checkout PR under test
+        uses: actions/checkout@v4
+      - name: Checkout reviewed foundation and application SQL
+        uses: actions/checkout@v4
+        with:
+          ref: 6a3bf84650d867fc90bba18e7a4c160322e0d7bc
+          path: _baseline
+      - name: Checkout variant-policy test candidate
+        uses: actions/checkout@v4
+        with:
+          ref: 9026867e361d70a19b189154b983e826d55ee72d
+          path: _variant_candidate
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          mkdir -p artifacts
+      - name: Select variant migration under test
+        id: variant
+        shell: bash
+        run: |
+          if [[ -f "supabase/migrations/20261215030000_fix_creator_variant_ownership_rls.sql" ]]; then
+            echo "dir=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT"
+          else
+            echo "dir=$GITHUB_WORKSPACE/_variant_candidate" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Bootstrap isolated Supabase-compatible PostgreSQL roles
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f _baseline/supabase/tests/bootstrap.sql 2>&1 | tee artifacts/postgres-rls.log
+      - name: Apply reviewed marketplace foundation
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f _baseline/docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql 2>&1 | tee -a artifacts/postgres-rls.log
+          psql -v ON_ERROR_STOP=1 -f _baseline/docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql 2>&1 | tee -a artifacts/postgres-rls.log
+      - name: Apply creator application schema and test real applicant RLS
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f _baseline/supabase/review/20261215_kp_creator_applications.review.sql 2>&1 | tee -a artifacts/postgres-rls.log
+          psql -v ON_ERROR_STOP=1 -f _baseline/supabase/tests/creator-applications.test.sql 2>&1 | tee -a artifacts/postgres-rls.log
+      - name: Create isolated variant table contract fixture
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f "${{ steps.variant.outputs.dir }}/supabase/tests/variant_policy_fixture.sql" 2>&1 | tee -a artifacts/postgres-rls.log
+      - name: Apply variant ownership migration under test
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f "${{ steps.variant.outputs.dir }}/supabase/migrations/20261215030000_fix_creator_variant_ownership_rls.sql" 2>&1 | tee -a artifacts/postgres-rls.log
+      - name: Run structural and adversarial variant RLS tests
+        shell: bash
+        run: |
+          set -o pipefail
+          psql -v ON_ERROR_STOP=1 -f "${{ steps.variant.outputs.dir }}/supabase/tests/variant_ownership_policy_regression.sql" 2>&1 | tee -a artifacts/postgres-rls.log
+          psql -v ON_ERROR_STOP=1 -f "${{ steps.variant.outputs.dir }}/supabase/tests/variant_policy_adversarial.test.sql" 2>&1 | tee -a artifacts/postgres-rls.log
+      - name: Check PR frontend JavaScript syntax when present
+        shell: bash
+        run: |
+          set -e
+          for file in creator/apply.js assets/js/catalogue.js; do
+            if [[ -f "$file" ]]; then
+              node --check "$file"
+              echo "PASS node --check $file" | tee -a artifacts/postgres-rls.log
+            fi
+          done
+      - name: Publish run summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## PostgreSQL / RLS integration"
+            echo
+            echo "- PostgreSQL: ${{ matrix.postgres-version }}"
+            echo "- PR under test: ${{ github.event.pull_request.html_url || github.ref }}"
+            echo "- Foundation/application SQL: pinned reviewed PR #2 baseline"
+            echo "- Variant policy: current PR #4 migration when present; otherwise pinned PR #4 candidate"
+            echo "- Scope: disposable CI database only; no production Supabase connection or credentials"
+            echo
+            echo "The detailed psql transcript is attached as a workflow artifact."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload PostgreSQL test transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: postgres-rls-${{ matrix.postgres-version }}
+          path: artifacts/postgres-rls.log
+          if-no-files-found: warn
