@@ -1,94 +1,21 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#111820">
-  <meta name="description" content="KREATIVE POD creator workspace design preview.">
-  <title>Creator Workspace — KREATIVE POD</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="dashboard.css">
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <a class="brand" href="../index.html">KREATIVE<span>POD</span><i>.</i></a>
-      <div class="workspace-label">CREATOR WORKSPACE</div>
-      <nav class="side-nav" aria-label="Creator workspace">
-        <button class="nav-item active" data-view="overview"><span>◫</span> Overview</button>
-        <button class="nav-item" data-view="sales"><span>↗</span> Sales &amp; Earnings</button>
-        <button class="nav-item" data-view="payouts"><span>⇄</span> Payouts</button>
-        <button class="nav-item" data-view="orders"><span>▤</span> Orders &amp; Fulfilment</button>
-        <button class="nav-item" data-view="products"><span>◇</span> Products &amp; Inventory</button>
-        <button class="nav-item" data-view="performance"><span>⌁</span> Performance</button>
-      </nav>
-      <div class="sidebar-bottom">
-        <div class="help-card"><span class="help-icon">?</span><strong>Need a hand?</strong><p>Creator support and marketplace guidelines.</p><a href="mailto:support@kreativepod.co.ke">Get support ↗</a></div>
-        <a class="back-link" href="../index.html">← Back to marketplace</a>
-      </div>
-    </aside>
-
-    <main class="main-area">
-      <header class="topbar">
-        <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
-        <div class="crumb">Workspace <span>/</span> <strong id="currentCrumb">Overview</strong></div>
-        <div class="top-actions"><button class="icon-button" aria-label="Notifications">♧<i></i></button><div class="profile"><div class="avatar">CP</div><div><strong>Creator account</strong><small>Pilot preview</small></div><span>⌄</span></div></div>
-      </header>
-
-      <div class="content-wrap">
-        <div class="preview-notice"><span>DESIGN PREVIEW</span> This workspace is a layout prototype. Live account data, authentication and actions are not connected yet.</div>
-        <section class="page-heading">
-          <div><p class="eyebrow">YOUR CREATOR BUSINESS</p><h1 id="pageTitle">Good to have you here.</h1><p id="pageSubtitle">Your business at a glance. Track orders, understand your earnings and keep growing.</p></div>
-          <div class="date-chip">Africa / Nairobi <span>·</span> KES</div>
-        </section>
-
-        <section class="view-panel active" id="view-overview">
-          <div class="metric-grid">
-            <article class="metric-card"><div class="metric-top"><span>Total sales</span><b class="metric-icon orange">↗</b></div><strong>—</strong><small>Paid orders only</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Net earnings</span><b class="metric-icon lime">◈</b></div><strong>—</strong><small>After commission and adjustments</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Available balance</span><b class="metric-icon green">KSh</b></div><strong>—</strong><small>Eligible for payout</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Orders to fulfil</span><b class="metric-icon blue">▤</b></div><strong>—</strong><small>Across your products</small></article>
-          </div>
-          <div class="section-grid">
-            <article class="panel payout-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR NEXT PAYOUT</p><h2>Payout forecast</h2></div><span class="status-pill">Twice monthly</span></div><div class="payout-dates"><div><small>15th · Mid-month</small><strong>—</strong></div><div><small>30th · Month-end</small><strong>—</strong></div></div><p class="muted-note">Projections update from verified, eligible earnings. Final amounts are confirmed after reconciliation.</p><button class="inline-link" data-go="payouts">View payout details →</button></article>
-            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">ORDERS NEEDING ATTENTION</p><h2>Fulfilment queue</h2></div><button class="inline-link" data-go="orders">View all →</button></div><div class="empty-state"><span class="empty-icon">▤</span><strong>Your order queue will appear here</strong><p>New paid orders assigned to your creator account will show their next required action.</p></div></article>
-          </div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2></div><button class="inline-link" data-go="products">Manage products →</button></div><div class="empty-state compact"><span class="empty-icon">◇</span><strong>Your products will appear here</strong><p>Approved products are listed in the one shared KREATIVE POD marketplace.</p></div></article>
-        </section>
-
-        <section class="view-panel" id="view-sales">
-          <div class="metric-grid three"><article class="metric-card"><span>Total paid sales</span><strong>—</strong><small>Verified Paystack payments</small></article><article class="metric-card"><span>Net creator earnings</span><strong>—</strong><small>After configured deductions</small></article><article class="metric-card"><span>Units sold</span><strong>—</strong><small>Across all your products</small></article></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">TRANSACTION HISTORY</p><h2>Sales breakdown</h2></div><span class="filter-chip">All time⌄</span></div><div class="table-scroll"><table><thead><tr><th>Order / Date</th><th>Product</th><th>Gross sale</th><th>Commission</th><th>Net earning</th><th>Status</th></tr></thead><tbody><tr><td colspan="6" class="table-empty">Verified sales will appear here once your account is connected.</td></tr></tbody></table></div></article>
-        </section>
-
-        <section class="view-panel" id="view-payouts">
-          <div class="metric-grid three"><article class="metric-card"><span>Available balance</span><strong>—</strong><small>Approved for payout</small></article><article class="metric-card"><span>Next payout projection</span><strong>—</strong><small>15th or month-end</small></article><article class="metric-card"><span>Already paid</span><strong>—</strong><small>Successfully reconciled</small></article></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PAYOUT CALENDAR</p><h2>15th &amp; 30th of each month</h2></div><span class="status-pill">Africa / Nairobi</span></div><div class="calendar-row"><div class="calendar-date"><b>15</b><small>MID-MONTH</small></div><div><strong>First payout cycle</strong><p>Eligible, reconciled earnings included in the approved payout batch.</p></div></div><div class="calendar-row"><div class="calendar-date"><b>30</b><small>MONTH-END</small></div><div><strong>Second payout cycle</strong><p>For shorter months, the payout run uses the final calendar day.</p></div></div><p class="muted-note">Cutoff times, holds, minimum payout and holiday handling will be published in the creator payout policy before launch.</p></article>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PAYOUT HISTORY</p><h2>Your payout records</h2></div></div><div class="empty-state compact"><span class="empty-icon">⇄</span><strong>No payout records to show</strong><p>Confirmed payout batches and transfer references will appear here.</p></div></article>
-        </section>
-
-        <section class="view-panel" id="view-orders">
-          <div class="order-tabs"><span class="selected">All orders</span><span>New</span><span>Preparing</span><span>Ready</span><span>In transit</span><span>Delivered</span></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR FULFILMENT</p><h2>Orders assigned to you</h2></div><span class="filter-chip">Newest first⌄</span></div><div class="empty-state"><span class="empty-icon">▤</span><strong>No creator orders yet</strong><p>When a customer buys from the shared marketplace, your items appear here with preparation, dispatch and delivery steps.</p></div></article>
-          <div class="info-strip"><strong>One customer order. Multiple creator journeys.</strong><p>You can update only the products assigned to you. Customers see the combined progress of all creators in their single order tracker.</p></div>
-        </section>
-
-        <section class="view-panel" id="view-products">
-          <div class="panel-heading standalone"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2><p class="muted-note">Manage your listings in the shared KREATIVE POD storefront.</p></div><button class="primary-button" disabled title="Available when creator tools are connected">＋ Add a product</button></div>
-          <div class="metric-grid three"><article class="metric-card"><span>Published products</span><strong>—</strong><small>Visible in the marketplace</small></article><article class="metric-card"><span>Awaiting approval</span><strong>—</strong><small>Under marketplace review</small></article><article class="metric-card"><span>Low stock</span><strong>—</strong><small>Needs your attention</small></article></div>
-          <article class="panel"><div class="empty-state"><span class="empty-icon">◇</span><strong>Your product catalogue will appear here</strong><p>Draft, submit, update stock and track approval status for your own products.</p></div></article>
-        </section>
-
-        <section class="view-panel" id="view-performance">
-          <div class="metric-grid three"><article class="metric-card"><span>Product views</span><strong>—</strong><small>Marketplace discovery</small></article><article class="metric-card"><span>Conversion rate</span><strong>—</strong><small>Views to paid orders</small></article><article class="metric-card"><span>Repeat customers</span><strong>—</strong><small>Customers who buy again</small></article></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">GROW YOUR BRAND</p><h2>Performance insights</h2></div><span class="filter-chip">Last 30 days⌄</span></div><div class="empty-state"><span class="empty-icon">⌁</span><strong>Your performance story starts here</strong><p>Once live, see product views, sales trends, best sellers and customer repeat activity based on your own verified data.</p></div></article>
-        </section>
-        <footer class="workspace-footer"><span>KREATIVE POD</span><span>Create. Connect. Sell. Grow.</span><span>Creator workspace · Pilot preview</span></footer>
-      </div>
-    </main>
-  </div>
-  <script src="dashboard.js"></script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111820"><title>Creator Studio — KREATIVE POD</title><style>
+:root{--ink:#17212b;--orange:#f28a24;--muted:#65717c;--line:#e4e9ed}*{box-sizing:border-box}body{margin:0;background:#f6f8f9;color:var(--ink);font:16px/1.5 system-ui,sans-serif}.top{background:var(--ink);color:white;padding:18px max(20px,calc((100% - 1080px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}.brand{font-size:21px;font-weight:900;color:white;text-decoration:none}.brand span{color:var(--orange)}button{cursor:pointer;border:0;border-radius:8px;padding:10px 14px;font-weight:700}.top button{background:#34424b;color:white}main{max-width:1080px;margin:38px auto;padding:0 20px}.eyebrow{color:#a45b16;font-weight:800;font-size:12px;letter-spacing:1.5px}h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:8px 0}.muted{color:var(--muted)}.notice{background:#fff4e6;border:1px solid #f1d3ad;padding:16px;border-radius:10px;margin:24px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:22px}.tile{background:white;border:1px solid var(--line);border-radius:12px;padding:20px}.tile h2{font-size:18px;margin:0 0 8px}.tile p{color:var(--muted);font-size:14px}.tile button{background:#e8ecef;color:#68747b;cursor:not-allowed}.identity{font-weight:700}.status{color:#276c46}.footer{margin:40px 0;color:var(--muted);font-size:13px}
+</style></head><body><header class="top"><a class="brand" href="../index.html">KREATIVE<span>POD</span>.</a><div><span id="identity">Verifying creator access…</span> <button id="signout" hidden>Sign out</button></div></header><main id="content" hidden><p class="eyebrow">AUTHENTICATED CREATOR WORKSPACE</p><h1>Welcome, <span id="creator-name">Creator</span>.</h1><p class="muted">Your creator membership has been verified. This pilot workspace currently provides secure account access and marketplace application status.</p><div class="notice"><strong>Limited pilot access</strong><br>Product management, sales, orders, inventory changes, earnings and payouts are not yet enabled. No checkout or payment processing is available in this workspace.</div><section class="grid"><article class="tile"><h2>Marketplace catalogue</h2><p>View products currently published to the shared marketplace.</p><button onclick="location.href='../catalogue.html'">Browse catalogue</button></article><article class="tile"><h2>Creator profile</h2><p id="creator-meta">Your active creator membership is confirmed.</p><button disabled>Profile editing not enabled</button></article><article class="tile"><h2>Products &amp; inventory</h2><p>Product creation and inventory allocation are not yet released.</p><button disabled>Coming after approval workflow</button></article><article class="tile"><h2>Sales &amp; payouts</h2><p>No sales, balances, commissions or payouts are being calculated.</p><button disabled>Not available</button></article></section><p class="footer">KREATIVE POD · Creator access is controlled by verified Supabase membership and database policies.</p></main><p id="failure" class="muted" style="max-width:700px;margin:50px auto;padding:20px">Checking your secure session…</p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-client.js"></script><script>
+(async()=>{
+ const client=window.KP_SUPABASE, fail=document.getElementById("failure"), content=document.getElementById("content"), signout=document.getElementById("signout");
+ if(!client){fail.textContent=window.KP_SUPABASE_ERROR||"Creator services are unavailable.";return;}
+ const {data:{user},error}=await client.auth.getUser();
+ if(error||!user){location.replace("login.html");return;}
+ const {data:members,error:membershipError}=await client.from("kp_creator_members").select("creator_id,membership_role,status,kp_creators(id,display_name,slug,status)").eq("user_id",user.id).eq("status","active");
+ if(membershipError){fail.textContent="We could not verify your creator membership. Refresh or sign in again.";return;}
+ const membership=(members||[]).find(m=>m.kp_creators&&m.kp_creators.status==="active");
+ if(!membership){await client.auth.signOut();location.replace("login.html");return;}
+ document.getElementById("identity").textContent=user.email||"Verified creator";
+ document.getElementById("creator-name").textContent=membership.kp_creators.display_name;
+ document.getElementById("creator-meta").textContent="Role: "+membership.membership_role+" · Membership active";
+ fail.hidden=true;content.hidden=false;signout.hidden=false;
+ signout.addEventListener("click",async()=>{await client.auth.signOut();location.replace("login.html");});
+})();
+</script></body></html>
