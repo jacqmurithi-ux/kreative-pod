@@ -20,6 +20,15 @@ values('00000000-0000-4000-8000-000000000160',
        '00000000-0000-4000-8000-000000000110','Historical product','historical-product',1250,'published')
 on conflict(id) do nothing;
 
+insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes)
+values('00000000-0000-4000-8000-000000000170',
+       '00000000-0000-4000-8000-000000000160',
+       '00000000-0000-4000-8000-000000000110','HIST-001','{"size":"M"}'::jsonb,null)
+on conflict(id) do nothing;
+insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+values('00000000-0000-4000-8000-000000000170',5,0)
+on conflict(variant_id) do nothing;
+
 insert into public.kp_migration_batches(id,source_system,source_snapshot_at,dry_run,state)
 values('00000000-0000-4000-8000-000000000230','timau_union_fc_shop',now(),true,'planned')
 on conflict(id) do nothing;
@@ -38,14 +47,15 @@ values('00000000-0000-4000-8000-000000000130',
 on conflict(id) do nothing;
 
 insert into public.kp_order_items(
- id,creator_order_id,creator_id,product_id,product_title_snapshot,
- unit_price_kes,quantity,commission_bps_snapshot
+ id,creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,
+ sku_snapshot,variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot
 ) values(
  '00000000-0000-4000-8000-000000000140',
  '00000000-0000-4000-8000-000000000130',
  '00000000-0000-4000-8000-000000000110',
  '00000000-0000-4000-8000-000000000160',
- 'Historical product',1250,2,1000
+ '00000000-0000-4000-8000-000000000170',
+ 'Historical product','HIST-001','{"size":"M"}'::jsonb,1250,2,1000
 )
 on conflict(id) do nothing;
 
