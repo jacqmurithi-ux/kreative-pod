@@ -60,6 +60,7 @@ declare
  v_batch uuid:=gen_random_uuid();
  v_result jsonb;
  v_product uuid:=private.kp_legacy_deterministic_uuid('product','20000000-0000-4000-8000-000000000001');
+ v_variant uuid:=private.kp_legacy_deterministic_uuid('variant-default','20000000-0000-4000-8000-000000000001');
  v_order uuid:=private.kp_legacy_deterministic_uuid('order','20000000-0000-4000-8000-000000000002');
  v_item uuid:=private.kp_legacy_deterministic_uuid('order-item','20000000-0000-4000-8000-000000000003');
  v_bad_batch uuid;
@@ -90,7 +91,8 @@ begin
  v_result:=private.kp_materialize_legacy_shop_batch(v_batch,v_creator,false);
  if v_result->>'status'<>'materialized' then raise exception 'materializer write failed'; end if;
  if (select count(*) from public.kp_products where id=v_product and status='pending_review')<>1 then raise exception 'product not materialized'; end if;
- if (select quantity_on_hand from public.kp_inventory where product_id=v_product)<>4 then raise exception 'stock balance not materialized'; end if;
+ if (select quantity_on_hand from public.kp_variant_inventory where variant_id=v_variant)<>4 then raise exception 'variant stock balance not materialized'; end if;
+ if (select legacy_stock_quantity from private.kp_legacy_product_details where product_id=v_product)<>4 then raise exception 'legacy aggregate stock snapshot missing'; end if;
  if (select count(*) from public.kp_orders where id=v_order and total_kes=1025 and payment_state='verified')<>1 then raise exception 'historical order state incorrect'; end if;
  if (select count(*) from public.kp_order_items where id=v_item and commission_bps_snapshot=0)<>1 then raise exception 'historical order item missing or commission snapshot not neutral'; end if;
  if (select count(*) from public.kp_payments where provider_reference='TUF-LEGACY-PAY-1' and state='verified')<>1 then raise exception 'historical payment missing'; end if;
