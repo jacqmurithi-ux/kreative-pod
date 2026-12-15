@@ -66,6 +66,18 @@ begin
       where co.order_id=(v_failed_checkout->>'order_id')::uuid)<>1200 then
     raise exception 'variant price snapshot missing';
   end if;
+  if (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000031')<>1
+     or (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030')<>2 then
+    raise exception 'variant reservations were not isolated by variant';
+  end if;
+  begin
+    perform private.kp_create_checkout(
+      '[{"product_id":"00000000-0000-4000-8000-000000000021","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+      null,'buyer@example.test',repeat('7',64),'test-product-variant-mismatch',repeat('6',64)
+    );
+    raise exception 'mismatched product/variant pair was accepted';
+  exception when sqlstate 'P0002' then null;
+  end;
   if (select attributes->>'size' from public.kp_product_variants where id='00000000-0000-4000-8000-000000000031')<>'XL' then
     raise exception 'variant attributes fixture invalid';
   end if;
