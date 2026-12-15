@@ -88,7 +88,8 @@ declare
   v_creator record;
   v_item record;
   v_product public.kp_products%rowtype;
-  v_inventory public.kp_inventory%rowtype;
+  v_variant public.kp_product_variants%rowtype;
+  v_inventory public.kp_variant_inventory%rowtype;
   v_creator_order_id uuid;
   v_existing public.kp_checkout_idempotency%rowtype;
 begin
@@ -124,25 +125,31 @@ begin
 
   -- Lock inventory rows in stable product-id order to reduce deadlocks.
   for v_item in
-    select x.product_id, sum(x.quantity)::integer as quantity
-    from jsonb_to_recordset(p_items) as x(product_id uuid, quantity integer)
-    group by x.product_id order by x.product_id
+    select x.variant_id, sum(x.quantity)::integer as quantity
+    from jsonb_to_recordset(p_items) as x(variant_id uuid, quantity integer)
+    group by x.variant_id order by x.variant_id
   loop
-    if v_item.product_id is null or v_item.quantity is null or v_item.quantity < 1 then
+    if v_item.variant_id is null or v_item.quantity is null or v_item.quantity < 1 then
       raise exception 'invalid product quantity' using errcode = '22023';
     end if;
-    select * into v_product from public.kp_products
-    where id=v_item.product_id and status='published' for share;
-    if not found then raise exception 'product unavailable' using errcode = 'P0002'; end if;
+    select p.* into v_product
+    from public.kp_product_variants v
+    join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
+    where v.id=v_item.variant_id and p.status='published' for share of p;
+    if not found then raise exception 'variant or product unavailable' using errcode = 'P0002'; end if;
+    select * into strict v_variant from public.kp_product_variants where id=v_item.variant_id;
+    if coalesce((v_variant.attributes->>'legacy_stock_unallocated')::boolean,false) then
+      raise exception 'legacy aggregate stock requires variant allocation before sale' using errcode='55000';
+    end if;
     if not exists(select 1 from public.kp_creators c where c.id=v_product.creator_id and c.status='active') then
       raise exception 'creator unavailable' using errcode = 'P0002';
     end if;
-    select * into v_inventory from public.kp_inventory
-    where product_id=v_item.product_id for update;
+    select * into v_inventory from public.kp_variant_inventory
+    where variant_id=v_item.variant_id for update;
     if not found or v_inventory.quantity_on_hand - v_inventory.quantity_reserved < v_item.quantity then
       raise exception 'insufficient stock' using errcode = '23514';
     end if;
-    v_total := v_total + v_product.price_kes * v_item.quantity;
+    v_total := v_total + coalesce(v_variant.price_override_kes,v_product.price_kes) * v_item.quantity;
   end loop;
   if v_total <= 0 then raise exception 'order total must be positive' using errcode = '22023'; end if;
 
@@ -153,8 +160,9 @@ begin
   returning id into v_order_id;
 
   for v_creator in
-    select p.creator_id from jsonb_to_recordset(p_items) as x(product_id uuid, quantity integer)
-    join public.kp_products p on p.id=x.product_id
+    select p.creator_id from jsonb_to_recordset(p_items) as x(variant_id uuid, quantity integer)
+    join public.kp_product_variants v on v.id=x.variant_id
+    join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
     group by p.creator_id order by p.creator_id
   loop
     insert into public.kp_creator_orders(order_id,creator_id,status)
@@ -162,27 +170,29 @@ begin
     returning id into v_creator_order_id;
 
     for v_item in
-      select x.product_id,sum(x.quantity)::integer as quantity
-      from jsonb_to_recordset(p_items) as x(product_id uuid,quantity integer)
-      join public.kp_products p on p.id=x.product_id
+      select x.variant_id,sum(x.quantity)::integer as quantity
+      from jsonb_to_recordset(p_items) as x(variant_id uuid,quantity integer)
+      join public.kp_product_variants v on v.id=x.variant_id
+      join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
       where p.creator_id=v_creator.creator_id
-      group by x.product_id order by x.product_id
+      group by x.variant_id order by x.variant_id
     loop
-      select * into v_product from public.kp_products where id=v_item.product_id;
+      select p.* into strict v_product from public.kp_products p join public.kp_product_variants v on v.product_id=p.id and v.creator_id=p.creator_id where v.id=v_item.variant_id;
+      select * into strict v_variant from public.kp_product_variants where id=v_item.variant_id;
       insert into public.kp_order_items(
-        creator_order_id,creator_id,product_id,product_title_snapshot,
-        unit_price_kes,quantity,commission_bps_snapshot
+        creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,
+        sku_snapshot,variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot
       ) values (
-        v_creator_order_id,v_creator.creator_id,v_product.id,v_product.title,
-        v_product.price_kes,v_item.quantity,v_rate
+        v_creator_order_id,v_creator.creator_id,v_product.id,v_variant.id,v_product.title,
+        v_variant.sku,v_variant.attributes,coalesce(v_variant.price_override_kes,v_product.price_kes),v_item.quantity,v_rate
       );
-      update public.kp_inventory
+      update public.kp_variant_inventory
       set quantity_reserved=quantity_reserved+v_item.quantity,updated_at=now()
-      where product_id=v_item.product_id;
-      insert into public.kp_inventory_reservations(order_id,product_id,quantity,expires_at)
-      values(v_order_id,v_item.product_id,v_item.quantity,now()+interval '20 minutes');
-      insert into public.kp_inventory_events(product_id,event_type,quantity_delta,reference_type,reference_id,reason)
-      values(v_item.product_id,'reserve',v_item.quantity,'order',v_order_id,'Checkout stock reservation');
+      where variant_id=v_item.variant_id;
+      insert into public.kp_inventory_reservations(order_id,variant_id,quantity,expires_at)
+      values(v_order_id,v_item.variant_id,v_item.quantity,now()+interval '20 minutes');
+      insert into public.kp_inventory_events(variant_id,event_type,quantity_delta,reference_type,reference_id,reason)
+      values(v_item.variant_id,'reserve',v_item.quantity,'order',v_order_id,'Checkout stock reservation');
     end loop;
   end loop;
 
@@ -255,16 +265,16 @@ begin
     for v_res in select * from public.kp_inventory_reservations
       where order_id=v_payment.order_id and state='held' for update
     loop
-      update public.kp_inventory
+      update public.kp_variant_inventory
       set quantity_on_hand=quantity_on_hand-v_res.quantity,
           quantity_reserved=quantity_reserved-v_res.quantity,updated_at=now()
-      where product_id=v_res.product_id
+      where variant_id=v_res.variant_id
         and quantity_on_hand >= v_res.quantity and quantity_reserved >= v_res.quantity;
       if not found then raise exception 'inventory reservation invariant failed' using errcode='23514'; end if;
       update public.kp_inventory_reservations
       set state='committed',committed_at=now() where id=v_res.id;
-      insert into public.kp_inventory_events(product_id,event_type,quantity_delta,reference_type,reference_id,reason)
-      values(v_res.product_id,'sale',-v_res.quantity,'order',v_payment.order_id,'Verified Paystack payment');
+      insert into public.kp_inventory_events(variant_id,event_type,quantity_delta,reference_type,reference_id,reason)
+      values(v_res.variant_id,'sale',-v_res.quantity,'order',v_payment.order_id,'Verified Paystack payment');
     end loop;
     for v_item in
       select oi.id,oi.creator_id,oi.unit_price_kes,oi.quantity,oi.commission_bps_snapshot
@@ -291,11 +301,11 @@ begin
       for v_res in select * from public.kp_inventory_reservations
         where order_id=v_payment.order_id and state='held' for update
       loop
-        update public.kp_inventory set quantity_reserved=quantity_reserved-v_res.quantity,updated_at=now()
-        where product_id=v_res.product_id and quantity_reserved>=v_res.quantity;
+        update public.kp_variant_inventory set quantity_reserved=quantity_reserved-v_res.quantity,updated_at=now()
+        where variant_id=v_res.variant_id and quantity_reserved>=v_res.quantity;
         update public.kp_inventory_reservations set state='released',released_at=now() where id=v_res.id;
-        insert into public.kp_inventory_events(product_id,event_type,quantity_delta,reference_type,reference_id,reason)
-        values(v_res.product_id,'release',-v_res.quantity,'order',v_payment.order_id,'Payment failed');
+        insert into public.kp_inventory_events(variant_id,event_type,quantity_delta,reference_type,reference_id,reason)
+        values(v_res.variant_id,'release',-v_res.quantity,'order',v_payment.order_id,'Payment failed');
       end loop;
     else
       update public.kp_orders set payment_state=p_state where id=v_payment.order_id;
