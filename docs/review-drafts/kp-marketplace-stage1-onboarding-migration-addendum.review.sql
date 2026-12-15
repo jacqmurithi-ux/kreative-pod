@@ -115,7 +115,7 @@ create table if not exists public.kp_source_record_map (
   )),
   source_record_id text not null,
   target_entity text not null check (target_entity in (
-    'kp_products','kp_inventory','kp_orders','kp_creator_orders','kp_order_items',
+    'kp_products','kp_variant_inventory','kp_orders','kp_creator_orders','kp_order_items',
     'kp_payments','kp_inventory_events','kp_fulfilment_events'
   )),
   target_record_id uuid not null,
