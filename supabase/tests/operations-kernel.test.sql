@@ -51,14 +51,14 @@ declare
   v_count integer;
 begin
   v_checkout := private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
     null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
   );
   v_order_id := (v_checkout->>'order_id')::uuid;
   if v_checkout->>'amount_kes' <> '2000' then raise exception 'checkout total incorrect'; end if;
   -- A second variant of the same product has its own stock and price snapshot.
   v_failed_checkout := private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000031","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000031","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('9',64),'test-variant-price-001',repeat('8',64)
   );
   if v_failed_checkout->>'amount_kes'<>'1200' then raise exception 'variant price override was ignored'; end if;
@@ -82,7 +82,7 @@ begin
   if v_checkout->>'replayed' <> 'false' then raise exception 'first checkout incorrectly replayed'; end if;
 
   v_replay := private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
     null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
   );
   if v_replay->>'replayed' <> 'true' or (v_replay->>'order_id')::uuid <> v_order_id then
@@ -91,7 +91,7 @@ begin
 
   begin
     perform private.kp_create_checkout(
-      '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+      '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
       null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('c',64)
     );
     raise exception 'idempotency payload mismatch was accepted';
@@ -125,7 +125,7 @@ begin
   end if;
 
   v_failed_checkout := private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('e',64),'test-idem-002',repeat('f',64)
   );
   select provider_reference into strict v_failed_ref
@@ -202,7 +202,7 @@ begin
   end if;
 
   v_expiry_checkout := private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('2',64),'test-idem-003',repeat('3',64)
   );
   update public.kp_inventory_reservations
@@ -241,7 +241,7 @@ declare
   v_blocked boolean := false;
 begin
   v_checkout:=private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     '00000000-0000-4000-8000-000000000003','buyer@example.test',
     repeat('6',64),'review-buyer-001',repeat('7',64)
   );
@@ -299,7 +299,7 @@ begin
 
   -- The creator owner cannot review their own catalogue, even after a valid paid delivery.
   v_self_checkout:=private.kp_create_checkout(
-    '[{"variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     '00000000-0000-4000-8000-000000000001','creator@example.test',
     repeat('9',64),'review-self-001',repeat('a',64)
   );
