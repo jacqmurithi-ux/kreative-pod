@@ -77,15 +77,9 @@ create table if not exists public.kp_products (
 create index if not exists kp_products_discovery_idx on public.kp_products(status, category_id, price_kes, created_at desc);
 create index if not exists kp_products_creator_idx on public.kp_products(creator_id, status);
 
-create table if not exists public.kp_inventory (
-  product_id uuid primary key references public.kp_products(id) on delete restrict,
-  quantity_on_hand integer not null default 0 check (quantity_on_hand >= 0),
-  quantity_reserved integer not null default 0 check (quantity_reserved >= 0 and quantity_reserved <= quantity_on_hand),
-  updated_at timestamptz not null default now()
-);
 create table if not exists public.kp_inventory_events (
   id uuid primary key default gen_random_uuid(),
-  product_id uuid not null references public.kp_products(id) on delete restrict,
+  variant_id uuid not null references public.kp_product_variants(id) on delete restrict,
   event_type text not null check (event_type in ('opening','restock','reserve','release','sale','adjustment','return')),
   quantity_delta integer not null,
   reference_type text,
@@ -119,14 +113,17 @@ create table if not exists public.kp_order_items (
   creator_order_id uuid not null,
   creator_id uuid not null,
   product_id uuid not null,
+  variant_id uuid not null,
   product_title_snapshot text not null,
   sku_snapshot text,
+  variant_attributes_snapshot jsonb not null default '{}'::jsonb check (jsonb_typeof(variant_attributes_snapshot)='object'),
   unit_price_kes bigint not null check (unit_price_kes >= 0),
   quantity integer not null check (quantity > 0),
   commission_bps_snapshot integer not null check (commission_bps_snapshot between 0 and 10000),
   created_at timestamptz not null default now(),
   foreign key (creator_order_id, creator_id) references public.kp_creator_orders(id, creator_id) on delete restrict,
   foreign key (product_id, creator_id) references public.kp_products(id, creator_id) on delete restrict,
+  foreign key (variant_id, product_id, creator_id) references public.kp_product_variants(id, product_id, creator_id) on delete restrict,
   unique (id, creator_id)
 );
 
@@ -278,7 +275,7 @@ declare t text;
 begin
   foreach t in array array[
     'kp_creators','kp_creator_members','kp_marketplace_admins','kp_categories',
-    'kp_products','kp_inventory','kp_inventory_events','kp_orders','kp_creator_orders',
+    'kp_products','kp_inventory_events','kp_orders','kp_creator_orders',
     'kp_order_items','kp_fulfilment_events','kp_payments','kp_webhook_events',
     'kp_commission_rules','kp_creator_ledger','kp_payout_batches','kp_payout_items',
     'kp_payout_transfers','kp_product_reviews','kp_delivery_confirmations'
@@ -290,7 +287,7 @@ end $$;
 -- No anonymous table access is granted here. Public catalogue/review access should
 -- be exposed only through a reviewed security_invoker view or server endpoint.
 grant select, insert, update, delete on public.kp_creators, public.kp_creator_members,
-  public.kp_products, public.kp_inventory, public.kp_product_reviews to authenticated;
+  public.kp_products, public.kp_product_reviews to authenticated;
 grant select on public.kp_categories to authenticated;
 grant select on public.kp_orders, public.kp_creator_orders, public.kp_order_items,
   public.kp_fulfilment_events, public.kp_creator_ledger, public.kp_payout_batches,
@@ -318,10 +315,8 @@ create policy kp_products_creator_update on public.kp_products for update to aut
 using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin())
 with check (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
 create policy kp_categories_read on public.kp_categories for select to authenticated using (active or private.kp_is_marketplace_admin());
-create policy kp_inventory_creator_read on public.kp_inventory for select to authenticated
-using (exists(select 1 from public.kp_products p where p.id = product_id and private.kp_is_creator_member(p.creator_id)) or private.kp_is_marketplace_admin());
 create policy kp_inventory_events_creator_read on public.kp_inventory_events for select to authenticated
-using (exists(select 1 from public.kp_products p where p.id = product_id and private.kp_is_creator_member(p.creator_id)) or private.kp_is_marketplace_admin());
+using (exists(select 1 from public.kp_product_variants v where v.id = variant_id and private.kp_is_creator_member(v.creator_id)) or private.kp_is_marketplace_admin());
 create policy kp_creator_orders_read on public.kp_creator_orders for select to authenticated
 using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
 create policy kp_order_items_read on public.kp_order_items for select to authenticated
@@ -390,7 +385,7 @@ group by p.id;
 -- objects and helpers that this marketplace draft must not affect.
 revoke all privileges on
   public.kp_creators, public.kp_creator_members, public.kp_marketplace_admins,
-  public.kp_categories, public.kp_products, public.kp_inventory,
+  public.kp_categories, public.kp_products,
   public.kp_inventory_events, public.kp_orders, public.kp_creator_orders,
   public.kp_order_items, public.kp_fulfilment_events, public.kp_payments,
   public.kp_webhook_events, public.kp_commission_rules, public.kp_creator_ledger,
@@ -409,7 +404,7 @@ grant execute on function private.kp_is_marketplace_admin() to authenticated;
 -- remain the row-level boundary. Do not grant raw customer parent orders,
 -- payment/webhook rows, admin memberships, commission rules or payout transfers.
 grant select on public.kp_creators, public.kp_creator_members,
-  public.kp_products, public.kp_categories, public.kp_inventory,
+  public.kp_products, public.kp_categories,
   public.kp_inventory_events, public.kp_creator_orders, public.kp_order_items,
   public.kp_fulfilment_events, public.kp_creator_ledger,
   public.kp_payout_items, public.kp_product_reviews,
@@ -518,7 +513,7 @@ for each row execute function private.kp_reject_mutation();
 
 -- Reviews are readable only when visible, or by their customer, or moderator/admin.
 -- No direct client mutation privileges are granted by this addendum.
-revoke insert, update, delete on public.kp_products, public.kp_inventory,
+revoke insert, update, delete on public.kp_products,
   public.kp_inventory_events, public.kp_orders, public.kp_creator_orders,
   public.kp_order_items, public.kp_fulfilment_events, public.kp_payments,
   public.kp_webhook_events, public.kp_commission_rules, public.kp_creator_ledger,
