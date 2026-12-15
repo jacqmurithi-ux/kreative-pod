@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111820"><title>Creator sign in — KREATIVE POD</title><style>
+:root{color-scheme:light;--ink:#17212b;--orange:#f28a24;--muted:#65717c;--line:#e4e9ed}*{box-sizing:border-box}body{margin:0;background:#f6f8f9;color:var(--ink);font:16px/1.5 system-ui,sans-serif}.wrap{width:min(520px,calc(100% - 32px));margin:8vh auto}.brand{font-weight:900;font-size:24px;text-decoration:none;color:var(--ink)}.brand span{color:var(--orange)}.card{background:white;border:1px solid var(--line);border-radius:16px;padding:28px;margin-top:32px}h1{font-size:34px;line-height:1.1;margin:8px 0}.muted{color:var(--muted)}label{display:block;font-weight:700;margin:18px 0 6px}input{width:100%;padding:13px;border:1px solid #cbd4da;border-radius:8px;font:inherit}button{width:100%;margin-top:18px;padding:14px;border:0;border-radius:8px;background:var(--ink);color:white;font-weight:800;font-size:15px}button:disabled{opacity:.5}.status{min-height:28px;color:#276c46;font-size:14px}.links{display:flex;justify-content:space-between;gap:12px;font-size:14px}.links a{color:#a64e12}
+</style></head><body><main class="wrap"><a class="brand" href="../index.html">KREATIVE<span>POD</span>.</a><section class="card"><p class="muted">CREATOR STUDIO ACCESS</p><h1>Sign in securely.</h1><p class="muted">Use the email address already attached to your approved creator membership. New creators can apply and wait for manual approval.</p><form id="form"><label for="email">Email address</label><input id="email" type="email" autocomplete="email" required maxlength="254"><button id="submit">Email me a secure sign-in link</button></form><p class="status" id="status" role="status" aria-live="polite"></p><div class="links"><a href="apply.html">Apply as a creator</a><a href="../account/">Customer account</a></div></section></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-client.js"></script><script>
+(() => {
+ const client=window.KP_SUPABASE, status=document.getElementById("status"), button=document.getElementById("submit");
+ if(!client){status.textContent=window.KP_SUPABASE_ERROR||"Sign-in is temporarily unavailable.";button.disabled=true;return;}
+ async function routeIfApproved(){
+   const {data:{user},error}=await client.auth.getUser();
+   if(error||!user)return;
+   const {data:members,error:membershipError}=await client.from("kp_creator_members").select("creator_id,membership_role,status,kp_creators(id,display_name,slug,status)").eq("user_id",user.id).eq("status","active");
+   if(membershipError){status.textContent="We could not verify your creator access. Please try again later.";return;}
+   const active=(members||[]).find(m=>m.kp_creators&&m.kp_creators.status==="active");
+   if(active){location.replace("dashboard.html");return;}
+   status.textContent="Your email is signed in, but this account has no active creator membership. Applications are reviewed manually.";
+   await client.auth.signOut();
+ }
+ client.auth.onAuthStateChange(()=>{queueMicrotask(routeIfApproved);});
+ routeIfApproved();
+ document.getElementById("form").addEventListener("submit",async e=>{
+   e.preventDefault();button.disabled=true;status.textContent="Sending your secure link…";
+   const email=document.getElementById("email").value.trim();
+   const redirectTo=location.origin+location.pathname;
+   const {error}=await client.auth.signInWithOtp({email,options:{shouldCreateUser:false,emailRedirectTo:redirectTo}});
+   status.textContent=error?"We could not send the link. Check the email and try again.":"Check your inbox and open the link on this device. Access is granted only to active creator members.";
+   button.disabled=false;
+ });
+})();
+</script></body></html>
