@@ -627,7 +627,7 @@ begin
      and m.source_entity=ar.source_entity and m.source_record_id=ar.source_record_id
      and m.target_entity='kp_products'
     where ar.batch_id=p_batch_id and ar.source_entity='shop_products'
-      and m.target_record_id<>private.kp_legacy_deterministic_uuid('variant-default',ar.source_record_id)
+      and m.target_record_id<>private.kp_legacy_deterministic_uuid('product',ar.source_record_id)
     union all
     select 1 from private.kp_legacy_shop_archive ar
     join public.kp_source_record_map m
