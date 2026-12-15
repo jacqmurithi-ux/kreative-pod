@@ -1,0 +1,150 @@
+name: KREATIVE POD database kernel tests
+# CI validates both component suites and the single candidate artifact.
+
+on:
+  push:
+    branches: [feat/creator-workspace-supabase-foundation]
+    paths:
+      - 'supabase/review/**'
+      - 'supabase/tests/**'
+      - 'supabase/functions/**'
+      - '.github/workflows/kp-database-tests.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'docs/review-drafts/**'
+      - 'supabase/review/**'
+      - 'supabase/tests/**'
+      - 'supabase/functions/**'
+      - '.github/workflows/kp-database-tests.yml'
+
+jobs:
+  postgres-kernel:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreative_pod_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreative_pod_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kreative_pod_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check marketplace Edge Function
+        run: deno check supabase/functions/kp-marketplace/index.ts
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap Supabase-compatible test roles
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+      - name: Apply foundation review SQL
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql
+      - name: Apply onboarding and migration addendum
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql
+      - name: Apply private legacy shop archive/import review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_legacy_shop_archive_import.review.sql
+      - name: Run legacy shop archive repeat/conflict tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-archive.test.sql
+      - name: Apply operations kernel
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_kernel.review.sql
+      - name: Apply append-only event guards
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_operations_event_guards.review.sql
+      - name: Apply typed legacy shop materializer review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_legacy_shop_materializer.review.sql
+      - name: Run typed legacy shop materializer tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-materializer.test.sql
+      - name: Apply customer-safe order history review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_customer_order_history.review.sql
+      - name: Run customer-safe order history tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/customer-order-history.test.sql
+      - name: Apply reservation expiry worker
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_reservation_expiry.review.sql
+      - name: Apply production completion eligibility
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_production_completion_eligibility.review.sql
+      - name: Apply service-role RPC wrappers
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_service_rpc_wrappers.review.sql
+      - name: Apply private product media storage review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_product_media_storage.review.sql
+      - name: Apply product share attribution review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_share_attribution.review.sql
+      - name: Apply checkout share attribution review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_share_checkout_attribution.review.sql
+      - name: Apply verified reviews review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_verified_reviews.review.sql
+      - name: Apply product discovery metrics review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261214_kp_product_discovery_metrics.review.sql
+      - name: Apply authenticated creator workspace read API
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_creator_workspace_read_api.review.sql
+      - name: Run creator workspace isolation and projection tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-workspace-read-api.test.sql
+      - name: Run checkout and payment idempotency tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql
+
+  single-release-candidate:
+    name: single release candidate (PostgreSQL ${{ matrix.postgres-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreative_pod_release_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreative_pod_release_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kreative_pod_release_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap Supabase-compatible test roles
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+      - name: Apply the exact single release candidate
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_marketplace_single_release.candidate.sql
+      - name: Test legacy archive safety
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-archive.test.sql
+      - name: Test typed legacy materialization and reconciliation
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/legacy-shop-materializer.test.sql
+      - name: Test customer-safe order history
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/customer-order-history.test.sql
+      - name: Test creator workspace isolation and projections
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-workspace-read-api.test.sql
+      - name: Test checkout and payment idempotency
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/operations-kernel.test.sql

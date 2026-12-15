@@ -34,11 +34,15 @@
       <header class="topbar">
         <button class="mobile-menu" id="mobileMenu" aria-label="Toggle navigation">☰</button>
         <div class="crumb">Workspace <span>/</span> <strong id="currentCrumb">Overview</strong></div>
-        <div class="top-actions"><button class="icon-button" aria-label="Notifications">♧<i></i></button><div class="profile"><div class="avatar">CP</div><div><strong>Creator account</strong><small>Pilot preview</small></div><span>⌄</span></div></div>
+        <div class="top-actions"><button class="icon-button" aria-label="Notifications">♧<i></i></button><div class="profile"><div class="avatar" id="creator-avatar">KP</div><div><strong id="creator-profile-name">Creator account</strong><small id="creator-profile-state">Not signed in</small></div><button id="creator-signout" type="button" hidden>Sign out</button></div></div>
       </header>
 
       <div class="content-wrap">
-        <div class="preview-notice"><span>DESIGN PREVIEW</span> This workspace is a layout prototype. Live account data, authentication and actions are not connected yet.</div>
+        <div class="preview-notice" id="workspace-status" role="status"><span>CONNECTING</span> Checking your secure creator session…</div>
+        <section class="auth-panel" id="creator-auth-panel" hidden>
+          <div><p class="eyebrow">CREATOR ACCESS</p><h2>Sign in to your workspace</h2><p>Use the email address already registered to your creator account. We’ll send you a secure sign-in link.</p></div>
+          <form id="creator-signin-form"><label for="creator-email">Account email</label><input id="creator-email" type="email" autocomplete="email" required placeholder="you@example.com"><button class="primary-button" type="submit">Email me a sign-in link</button><p id="creator-auth-message" role="status"></p></form>
+        </section>
         <section class="page-heading">
           <div><p class="eyebrow">YOUR CREATOR BUSINESS</p><h1 id="pageTitle">Good to have you here.</h1><p id="pageSubtitle">Your business at a glance. Track orders, understand your earnings and keep growing.</p></div>
           <div class="date-chip">Africa / Nairobi <span>·</span> KES</div>
@@ -46,49 +50,51 @@
 
         <section class="view-panel active" id="view-overview">
           <div class="metric-grid">
-            <article class="metric-card"><div class="metric-top"><span>Total sales</span><b class="metric-icon orange">↗</b></div><strong>—</strong><small>Paid orders only</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Net earnings</span><b class="metric-icon lime">◈</b></div><strong>—</strong><small>After commission and adjustments</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Available balance</span><b class="metric-icon green">KSh</b></div><strong>—</strong><small>Eligible for payout</small></article>
-            <article class="metric-card"><div class="metric-top"><span>Orders to fulfil</span><b class="metric-icon blue">▤</b></div><strong>—</strong><small>Across your products</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Total sales</span><b class="metric-icon orange">↗</b></div><strong id="overview-sales">—</strong><small>Paid orders only</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Net earnings</span><b class="metric-icon lime">◈</b></div><strong id="overview-net">—</strong><small>After commission and adjustments</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Available balance</span><b class="metric-icon green">KSh</b></div><strong id="overview-available">—</strong><small>Eligible for payout</small></article>
+            <article class="metric-card"><div class="metric-top"><span>Orders to fulfil</span><b class="metric-icon blue">▤</b></div><strong id="overview-orders">—</strong><small>Across your products</small></article>
           </div>
           <div class="section-grid">
-            <article class="panel payout-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR NEXT PAYOUT</p><h2>Payout forecast</h2></div><span class="status-pill">Twice monthly</span></div><div class="payout-dates"><div><small>15th · Mid-month</small><strong>—</strong></div><div><small>30th · Month-end</small><strong>—</strong></div></div><p class="muted-note">Projections update from verified, eligible earnings. Final amounts are confirmed after reconciliation.</p><button class="inline-link" data-go="payouts">View payout details →</button></article>
-            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">ORDERS NEEDING ATTENTION</p><h2>Fulfilment queue</h2></div><button class="inline-link" data-go="orders">View all →</button></div><div class="empty-state"><span class="empty-icon">▤</span><strong>Your order queue will appear here</strong><p>New paid orders assigned to your creator account will show their next required action.</p></div></article>
+            <article class="panel payout-panel"><div class="panel-heading"><div><p class="eyebrow">YOUR NEXT PAYOUT</p><h2>Payout forecast</h2></div><span class="status-pill">Twice monthly</span></div><div class="payout-dates"><div><small>15th · Mid-month</small><strong id="overview-payout-15">Policy pending</strong></div><div><small>30th · Month-end</small><strong id="overview-payout-eom">Policy pending</strong></div></div><p class="muted-note">Indicative from your current available balance; final cycle amounts depend on the approved cutoff and reconciliation.</p><button class="inline-link" data-go="payouts">View payout details →</button></article>
+            <article class="panel"><div class="panel-heading"><div><p class="eyebrow">ORDERS NEEDING ATTENTION</p><h2>Fulfilment queue</h2></div><button class="inline-link" data-go="orders">View all →</button></div><div class="empty-state" id="overview-queue"><span class="empty-icon">▤</span><strong>Your order queue will appear here</strong><p>New paid orders assigned to your creator account will show their next required action.</p></div></article>
           </div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2></div><button class="inline-link" data-go="products">Manage products →</button></div><div class="empty-state compact"><span class="empty-icon">◇</span><strong>Your products will appear here</strong><p>Approved products are listed in the one shared KREATIVE POD marketplace.</p></div></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2></div><button class="inline-link" data-go="products">Manage products →</button></div><div class="empty-state compact" id="overview-catalogue"><span class="empty-icon">◇</span><strong>Your products will appear here</strong><p>Approved products are listed in the one shared KREATIVE POD marketplace.</p></div></article>
         </section>
 
         <section class="view-panel" id="view-sales">
-          <div class="metric-grid three"><article class="metric-card"><span>Total paid sales</span><strong>—</strong><small>Verified Paystack payments</small></article><article class="metric-card"><span>Net creator earnings</span><strong>—</strong><small>After configured deductions</small></article><article class="metric-card"><span>Units sold</span><strong>—</strong><small>Across all your products</small></article></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">TRANSACTION HISTORY</p><h2>Sales breakdown</h2></div><span class="filter-chip">All time⌄</span></div><div class="table-scroll"><table><thead><tr><th>Order / Date</th><th>Product</th><th>Gross sale</th><th>Commission</th><th>Net earning</th><th>Status</th></tr></thead><tbody><tr><td colspan="6" class="table-empty">Verified sales will appear here once your account is connected.</td></tr></tbody></table></div></article>
+          <div class="metric-grid three"><article class="metric-card"><span>Total paid sales</span><strong id="sales-gross">—</strong><small>Verified Paystack payments</small></article><article class="metric-card"><span>Net creator earnings</span><strong id="sales-net">—</strong><small>After configured deductions</small></article><article class="metric-card"><span>Units sold</span><strong id="sales-units">—</strong><small>Across all your products</small></article></div>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">TRANSACTION HISTORY</p><h2>Sales breakdown</h2></div><span class="filter-chip">All time⌄</span></div><div class="table-scroll"><table><thead><tr><th>Order / Date</th><th>Product</th><th>Gross sale</th><th>Commission</th><th>Net earning</th><th>Status</th></tr></thead><tbody id="sales-table"><tr><td colspan="6" class="table-empty">Verified sales will appear here once your account is connected.</td></tr></tbody></table></div></article>
         </section>
 
         <section class="view-panel" id="view-payouts">
-          <div class="metric-grid three"><article class="metric-card"><span>Available balance</span><strong>—</strong><small>Approved for payout</small></article><article class="metric-card"><span>Next payout projection</span><strong>—</strong><small>15th or month-end</small></article><article class="metric-card"><span>Already paid</span><strong>—</strong><small>Successfully reconciled</small></article></div>
+          <div class="metric-grid three"><article class="metric-card"><span>Available balance</span><strong id="payout-available">—</strong><small>Approved for payout</small></article><article class="metric-card"><span>Current available balance</span><strong id="payout-next">—</strong><small>Not a scheduled transfer</small></article><article class="metric-card"><span>Already paid</span><strong id="payout-paid">—</strong><small>Successfully reconciled</small></article></div>
           <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PAYOUT CALENDAR</p><h2>15th &amp; 30th of each month</h2></div><span class="status-pill">Africa / Nairobi</span></div><div class="calendar-row"><div class="calendar-date"><b>15</b><small>MID-MONTH</small></div><div><strong>First payout cycle</strong><p>Eligible, reconciled earnings included in the approved payout batch.</p></div></div><div class="calendar-row"><div class="calendar-date"><b>30</b><small>MONTH-END</small></div><div><strong>Second payout cycle</strong><p>For shorter months, the payout run uses the final calendar day.</p></div></div><p class="muted-note">Cutoff times, holds, minimum payout and holiday handling will be published in the creator payout policy before launch.</p></article>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PAYOUT HISTORY</p><h2>Your payout records</h2></div></div><div class="empty-state compact"><span class="empty-icon">⇄</span><strong>No payout records to show</strong><p>Confirmed payout batches and transfer references will appear here.</p></div></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">PAYOUT HISTORY</p><h2>Your payout records</h2></div></div><div class="empty-state compact" id="payout-history"><span class="empty-icon">⇄</span><strong>No payout records to show</strong><p>Confirmed payout batches and transfer references will appear here.</p></div></article>
         </section>
 
         <section class="view-panel" id="view-orders">
           <div class="order-tabs"><span class="selected">All orders</span><span>New</span><span>Preparing</span><span>Ready</span><span>In transit</span><span>Delivered</span></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR FULFILMENT</p><h2>Orders assigned to you</h2></div><span class="filter-chip">Newest first⌄</span></div><div class="empty-state"><span class="empty-icon">▤</span><strong>No creator orders yet</strong><p>When a customer buys from the shared marketplace, your items appear here with preparation, dispatch and delivery steps.</p></div></article>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">YOUR FULFILMENT</p><h2>Orders assigned to you</h2></div><span class="filter-chip">Newest first⌄</span></div><div class="empty-state" id="orders-list"><span class="empty-icon">▤</span><strong>No creator orders yet</strong><p>When a customer buys from the shared marketplace, your items appear here with preparation, dispatch and delivery steps.</p></div></article>
           <div class="info-strip"><strong>One customer order. Multiple creator journeys.</strong><p>You can update only the products assigned to you. Customers see the combined progress of all creators in their single order tracker.</p></div>
         </section>
 
         <section class="view-panel" id="view-products">
           <div class="panel-heading standalone"><div><p class="eyebrow">YOUR CATALOGUE</p><h2>Products &amp; inventory</h2><p class="muted-note">Manage your listings in the shared KREATIVE POD storefront.</p></div><button class="primary-button" disabled title="Available when creator tools are connected">＋ Add a product</button></div>
-          <div class="metric-grid three"><article class="metric-card"><span>Published products</span><strong>—</strong><small>Visible in the marketplace</small></article><article class="metric-card"><span>Awaiting approval</span><strong>—</strong><small>Under marketplace review</small></article><article class="metric-card"><span>Low stock</span><strong>—</strong><small>Needs your attention</small></article></div>
-          <article class="panel"><div class="empty-state"><span class="empty-icon">◇</span><strong>Your product catalogue will appear here</strong><p>Draft, submit, update stock and track approval status for your own products.</p></div></article>
+          <div class="metric-grid three"><article class="metric-card"><span>Published products</span><strong id="products-published">—</strong><small>Visible in the marketplace</small></article><article class="metric-card"><span>Awaiting approval</span><strong id="products-review">—</strong><small>Under marketplace review</small></article><article class="metric-card"><span>Low stock</span><strong id="products-low-stock">—</strong><small>Needs your attention</small></article></div>
+          <article class="panel"><div class="creator-products" id="creator-products-list"><div class="empty-state"><span class="empty-icon">◇</span><strong>Loading your products</strong><p>Your own product listings will appear here.</p></div></div></article>
         </section>
 
         <section class="view-panel" id="view-performance">
-          <div class="metric-grid three"><article class="metric-card"><span>Product views</span><strong>—</strong><small>Marketplace discovery</small></article><article class="metric-card"><span>Conversion rate</span><strong>—</strong><small>Views to paid orders</small></article><article class="metric-card"><span>Repeat customers</span><strong>—</strong><small>Customers who buy again</small></article></div>
-          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">GROW YOUR BRAND</p><h2>Performance insights</h2></div><span class="filter-chip">Last 30 days⌄</span></div><div class="empty-state"><span class="empty-icon">⌁</span><strong>Your performance story starts here</strong><p>Once live, see product views, sales trends, best sellers and customer repeat activity based on your own verified data.</p></div></article>
+          <div class="metric-grid three"><article class="metric-card"><span>Engaged visitors (30d)</span><strong id="perf-views">—</strong><small>Marketplace discovery</small></article><article class="metric-card"><span>Attributed order rate (30d)</span><strong id="perf-conversion">—</strong><small>Views to paid orders</small></article><article class="metric-card"><span>Repeat customers</span><strong id="perf-repeat">—</strong><small>Customers who buy again</small></article></div>
+          <article class="panel"><div class="panel-heading"><div><p class="eyebrow">GROW YOUR BRAND</p><h2>Performance insights</h2></div><span class="filter-chip">Last 30 days⌄</span></div><div class="empty-state" id="performance-list"><span class="empty-icon">⌁</span><strong>Your performance story starts here</strong><p>Once live, see product views, sales trends, best sellers and customer repeat activity based on your own verified data.</p></div></article>
         </section>
-        <footer class="workspace-footer"><span>KREATIVE POD</span><span>Create. Connect. Sell. Grow.</span><span>Creator workspace · Pilot preview</span></footer>
+        <footer class="workspace-footer"><span>KREATIVE POD</span><span>Create. Connect. Sell. Grow.</span><span>Creator workspace · Authenticated pilot</span></footer>
       </div>
     </main>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-client.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>
