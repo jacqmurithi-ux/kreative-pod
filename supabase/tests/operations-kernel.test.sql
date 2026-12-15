@@ -20,8 +20,20 @@ values(1,1000,now()-interval '1 day');
 insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
 values('00000000-0000-4000-8000-000000000020',
        '00000000-0000-4000-8000-000000000010','Test product','test-product',1000,'published');
-insert into public.kp_inventory(product_id,quantity_on_hand,quantity_reserved)
-values('00000000-0000-4000-8000-000000000020',5,0);
+insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes)
+values('00000000-0000-4000-8000-000000000030','00000000-0000-4000-8000-000000000020',
+       '00000000-0000-4000-8000-000000000010','TEST-DEFAULT','{}'::jsonb,null);
+insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+values('00000000-0000-4000-8000-000000000030',5,0);
+insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes)
+values
+('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000020',
+ '00000000-0000-4000-8000-000000000010','TEST-PREMIUM','{"size":"XL"}'::jsonb,1200),
+('00000000-0000-4000-8000-000000000032','00000000-0000-4000-8000-000000000021',
+ '00000000-0000-4000-8000-000000000011','OTHER-SELLER','{}'::jsonb,null);
+insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+values('00000000-0000-4000-8000-000000000031',3,0),
+      ('00000000-0000-4000-8000-000000000032',2,0);
 
 do $$
 declare
@@ -39,15 +51,50 @@ declare
   v_count integer;
 begin
   v_checkout := private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":2}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
     null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
   );
   v_order_id := (v_checkout->>'order_id')::uuid;
   if v_checkout->>'amount_kes' <> '2000' then raise exception 'checkout total incorrect'; end if;
+  -- A second variant of the same product has its own stock and price snapshot.
+  v_failed_checkout := private.kp_create_checkout(
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000031","quantity":1}]'::jsonb,
+    null,'buyer@example.test',repeat('9',64),'test-variant-price-001',repeat('8',64)
+  );
+  if v_failed_checkout->>'amount_kes'<>'1200' then raise exception 'variant price override was ignored'; end if;
+  if (select unit_price_kes from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id
+      where co.order_id=(v_failed_checkout->>'order_id')::uuid)<>1200 then
+    raise exception 'variant price snapshot missing';
+  end if;
+  if (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000031')<>1
+     or (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030')<>2 then
+    raise exception 'variant reservations were not isolated by variant';
+  end if;
+  begin
+    perform private.kp_create_checkout(
+      '[{"product_id":"00000000-0000-4000-8000-000000000021","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
+      null,'buyer@example.test',repeat('7',64),'test-product-variant-mismatch',repeat('6',64)
+    );
+    raise exception 'mismatched product/variant pair was accepted';
+  exception when sqlstate 'P0002' then null;
+  end;
+  if (select attributes->>'size' from public.kp_product_variants where id='00000000-0000-4000-8000-000000000031')<>'XL' then
+    raise exception 'variant attributes fixture invalid';
+  end if;
+  -- Cross-creator variant/product combinations must be rejected by the composite FK.
+  begin
+    insert into public.kp_order_items(creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,
+      variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot)
+    select co.id,'00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000020',
+      '00000000-0000-4000-8000-000000000032','invalid cross-creator line','{}'::jsonb,1,1,0
+    from public.kp_creator_orders co where co.order_id=v_order_id;
+    raise exception 'cross-creator variant/product mismatch was accepted';
+  exception when sqlstate '23503' then null;
+  end;
   if v_checkout->>'replayed' <> 'false' then raise exception 'first checkout incorrectly replayed'; end if;
 
   v_replay := private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":2}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":2}]'::jsonb,
     null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('b',64)
   );
   if v_replay->>'replayed' <> 'true' or (v_replay->>'order_id')::uuid <> v_order_id then
@@ -56,7 +103,7 @@ begin
 
   begin
     perform private.kp_create_checkout(
-      '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+      '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
       null,'buyer@example.test',repeat('a',64),'test-idem-001',repeat('c',64)
     );
     raise exception 'idempotency payload mismatch was accepted';
@@ -75,10 +122,10 @@ begin
   );
   if v_duplicate->>'duplicate' <> 'true' then raise exception 'duplicate webhook was not idempotent'; end if;
 
-  if (select quantity_on_hand from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 3 then
+  if (select quantity_on_hand from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030') <> 3 then
     raise exception 'stock was not deducted exactly once';
   end if;
-  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+  if (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030') <> 0 then
     raise exception 'reservation was not cleared after payment';
   end if;
   select count(*) into v_count from public.kp_creator_ledger
@@ -90,7 +137,7 @@ begin
   end if;
 
   v_failed_checkout := private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('e',64),'test-idem-002',repeat('f',64)
   );
   select provider_reference into strict v_failed_ref
@@ -98,10 +145,10 @@ begin
   perform private.kp_record_verified_payment(
     'paystack-event-002',repeat('1',64),v_failed_ref,1000,'KES','failed',now()
   );
-  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+  if (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030') <> 0 then
     raise exception 'failed payment did not release stock';
   end if;
-  if (select quantity_on_hand from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 3 then
+  if (select quantity_on_hand from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030') <> 3 then
     raise exception 'failed payment incorrectly deducted stock';
   end if;
 
@@ -167,7 +214,7 @@ begin
   end if;
 
   v_expiry_checkout := private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     null,'buyer@example.test',repeat('2',64),'test-idem-003',repeat('3',64)
   );
   update public.kp_inventory_reservations
@@ -175,7 +222,7 @@ begin
   where order_id=(v_expiry_checkout->>'order_id')::uuid and state='held';
   v_expired := public.kp_expire_inventory_reservations(now());
   if v_expired <> 1 then raise exception 'reservation expiry worker did not expire one hold'; end if;
-  if (select quantity_reserved from public.kp_inventory where product_id='00000000-0000-4000-8000-000000000020') <> 0 then
+  if (select quantity_reserved from public.kp_variant_inventory where variant_id='00000000-0000-4000-8000-000000000030') <> 0 then
     raise exception 'expired reservation still occupies stock';
   end if;
 
@@ -206,7 +253,7 @@ declare
   v_blocked boolean := false;
 begin
   v_checkout:=private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     '00000000-0000-4000-8000-000000000003','buyer@example.test',
     repeat('6',64),'review-buyer-001',repeat('7',64)
   );
@@ -264,7 +311,7 @@ begin
 
   -- The creator owner cannot review their own catalogue, even after a valid paid delivery.
   v_self_checkout:=private.kp_create_checkout(
-    '[{"product_id":"00000000-0000-4000-8000-000000000020","quantity":1}]'::jsonb,
+    '[{"product_id":"00000000-0000-4000-8000-000000000020","variant_id":"00000000-0000-4000-8000-000000000030","quantity":1}]'::jsonb,
     '00000000-0000-4000-8000-000000000001','creator@example.test',
     repeat('9',64),'review-self-001',repeat('a',64)
   );
