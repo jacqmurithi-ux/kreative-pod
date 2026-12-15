@@ -19,7 +19,7 @@
     if (!user) return;
     $("signed-in-email").textContent = user.email || "Verified account";
     const {data:existing,error:lookupError} = await client.from("kp_creator_applications")
-      .select("status,display_name,reviewer_note,created_at").eq("applicant_user_id",user.id).maybeSingle();
+      .select("status,display_name,created_at").eq("applicant_user_id",user.id).maybeSingle();
     if (lookupError) {
       applicationStatus.textContent = "Your email is verified, but application services are not yet deployed. Please try again after the marketplace release.";
       $("submit-application").disabled = true;
