@@ -225,6 +225,9 @@ declare
   v_event_id uuid;
   v_res public.kp_inventory_reservations%rowtype;
   v_item record;
+  v_expected_reservations integer;
+  v_held_reservations integer;
+  v_order_state text;
 begin
   if p_provider_event_id is null or p_provider_event_id = ''
      or p_payload_sha256 !~ '^[0-9a-f]{64}$'
@@ -250,6 +253,22 @@ begin
   if exists(select 1 from public.kp_payment_state_events
             where provider_event_id=p_provider_event_id) then
     return jsonb_build_object('duplicate',true,'order_id',v_payment.order_id);
+  end if;
+
+  select payment_state into strict v_order_state from public.kp_orders where id=v_payment.order_id for update;
+  if p_state='verified' then
+    select count(*) into v_expected_reservations
+    from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id
+    where co.order_id=v_payment.order_id;
+    select count(*) into v_held_reservations from public.kp_inventory_reservations
+    where order_id=v_payment.order_id and state='held';
+    if v_order_state<>'pending' or v_expected_reservations=0
+       or v_held_reservations<>v_expected_reservations then
+      raise exception 'payment arrived without a complete active stock reservation; manual reconciliation required'
+        using errcode='55000';
+    end if;
+  elsif p_state='failed' and v_order_state<>'pending' then
+    raise exception 'payment failure conflicts with the recorded order state' using errcode='55000';
   end if;
 
   insert into public.kp_payment_state_events(
