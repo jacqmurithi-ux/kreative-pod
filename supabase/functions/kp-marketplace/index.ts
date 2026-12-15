@@ -499,15 +499,39 @@ Deno.serve(async (req: Request) => {
       if (availability === "made_to_order") rows = rows.filter((p: any) => p.condition === "made_to_order");
 
       const productIds = [...new Set([...rows.map((p: any) => p.id), ...(focused ? [focused.id] : [])])];
+      const { data: variantRows, error: variantError } = productIds.length
+        ? await admin.from("kp_product_variants")
+            .select("id,product_id,sku,size_label,color_label,attributes,price_override_kes")
+            .in("product_id",productIds)
+        : { data:[], error:null };
+      if (variantError) throw variantError;
+      const variantIds = (variantRows || []).map((v: any) => v.id);
       const [{ data: inventoryRows, error: inventoryError }, { data: ratingRows, error: ratingError }, { data: metricRows, error: metricError }] = await Promise.all([
-        productIds.length ? admin.from("kp_inventory").select("product_id,quantity_on_hand,quantity_reserved").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
+        variantIds.length ? admin.from("kp_variant_inventory").select("variant_id,quantity_on_hand,quantity_reserved").in("variant_id",variantIds) : Promise.resolve({data:[],error:null}),
         productIds.length ? admin.from("kp_product_rating_summary").select("product_id,rating_count,average_rating").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
         productIds.length ? admin.from("kp_product_discovery_metrics").select("product_id,engaged_visitors_7d,engaged_visitors_30d,cart_visitors_30d,net_units_7d,net_units_30d,net_orders_30d,net_units_all_time,popularity_score_30d").in("product_id",productIds) : Promise.resolve({data:[],error:null}),
       ]);
       if (inventoryError) throw inventoryError;
       if (ratingError) throw ratingError;
       if (metricError) throw metricError;
-      const inventoryById = new Map((inventoryRows || []).map((v: any) => [v.product_id,v]));
+      const inventoryByVariant = new Map((inventoryRows || []).map((v: any) => [v.variant_id,v]));
+      const variantsByProduct = new Map<string,any[]>();
+      for (const variant of (variantRows || [])) {
+        const stock: any = inventoryByVariant.get(variant.id);
+        const unallocated = variant.attributes?.legacy_stock_unallocated === true;
+        const available = Math.max(0,Number(stock?.quantity_on_hand || 0)-Number(stock?.quantity_reserved || 0));
+        const list = variantsByProduct.get(variant.product_id) || [];
+        list.push({
+          id:variant.id,sku:variant.sku,size_label:variant.size_label,color_label:variant.color_label,
+          attributes:variant.attributes || {},
+          price_kes:variant.price_override_kes == null ? null : Number(variant.price_override_kes),
+          available_quantity:unallocated ? 0 : available,
+          in_stock:!unallocated && available>0,
+          requires_stock_allocation:unallocated,
+        });
+        variantsByProduct.set(variant.product_id,list);
+      }
+      for (const list of variantsByProduct.values()) list.sort((a: any,b: any)=>String(a.sku||a.id).localeCompare(String(b.sku||b.id)));
       const ratingById = new Map((ratingRows || []).map((v: any) => [v.product_id,v]));
       const metricsById = new Map((metricRows || []).map((v: any) => [v.product_id,v]));
       const { data: mediaRows, error: mediaError } = productIds.length
@@ -526,13 +550,14 @@ Deno.serve(async (req: Request) => {
       let products = rows.map((p: any) => {
         const creator: any = creatorById.get(p.creator_id);
         const category: any = categoryById.get(p.category_id);
-        const stock: any = inventoryById.get(p.id);
+        const productVariants = variantsByProduct.get(p.id) || [];
         const rating: any = ratingById.get(p.id);
         const metrics: any = metricsById.get(p.id);
-        const quantityAvailable = Math.max(0,Number(stock?.quantity_on_hand || 0)-Number(stock?.quantity_reserved || 0));
+        const quantityAvailable = productVariants.reduce((sum: number,v: any)=>sum+Number(v.available_quantity||0),0);
         return {
           id:p.id, slug:p.slug, title:p.title, description:p.description,
           price_kes:Number(p.price_kes), currency:"KES", condition:p.condition,
+          variants:productVariants,
           creator_slug:creator?.slug, creator_name:creator?.display_name,
           category_name:category?.name || null, category_slug:category?.slug || null,
           rating_count:Number(rating?.rating_count || 0),
@@ -583,11 +608,13 @@ Deno.serve(async (req: Request) => {
       const pageOffset = Math.max(0, offset - (focused ? 1 : 0));
       const page = products.slice(pageOffset,pageOffset+limit);
       const focusRating: any = focused ? ratingById.get(focused.id) : null;
-      const focusInventory: any = focused ? inventoryById.get(focused.id) : null;
+      const focusVariants: any[] = focused ? (variantsByProduct.get(focused.id) || []) : [];
       const focusMetrics: any = focused ? metricsById.get(focused.id) : null;
+      const focusQuantity = focusVariants.reduce((sum: number,v: any)=>sum+Number(v.available_quantity||0),0);
       const focusedDto = focused ? {
         id:focused.id,slug:focused.slug,title:focused.title,description:focused.description,
         price_kes:Number(focused.price_kes),currency:"KES",condition:focused.condition,
+        variants:focusVariants,
         creator_slug:requestedCreator.slug,creator_name:requestedCreator.display_name,
         category_name:categoryById.get(focused.category_id)?.name || null,
         rating_count:Number(focusRating?.rating_count || 0),
@@ -600,8 +627,8 @@ Deno.serve(async (req: Request) => {
         net_orders_30d:Number(focusMetrics?.net_orders_30d || 0),
         net_units_all_time:Number(focusMetrics?.net_units_all_time || 0),
         popularity_score_30d:Number(focusMetrics?.popularity_score_30d || 0),
-        available_quantity:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)),
-        in_stock:Math.max(0,Number(focusInventory?.quantity_on_hand || 0)-Number(focusInventory?.quantity_reserved || 0)) > 0,
+        available_quantity:focusQuantity,
+        in_stock:focusQuantity>0,
         image_url:imageByProduct.get(focused.id)?.url || null,
         image_alt:imageByProduct.get(focused.id)?.alt || focused.title,
         created_at:focused.created_at,
@@ -697,15 +724,17 @@ Deno.serve(async (req: Request) => {
     }
     const items = body.items.map((item: any) => ({
       product_id: String(item.product_id || ""),
+      variant_id: String(item.variant_id || ""),
       quantity: Number(item.quantity),
       share_token: item.share_token == null || item.share_token === "" ? null : String(item.share_token),
     }));
     if (items.some((item: any) => !/^[0-9a-f-]{36}$/i.test(item.product_id) ||
+        !/^[0-9a-f-]{36}$/i.test(item.variant_id) ||
         !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 100 ||
         (item.share_token !== null && !/^[0-9a-f]{64}$/i.test(item.share_token)))) {
-      return reply({ error: "Invalid product or quantity" }, 400, origin);
+      return reply({ error: "Invalid product, variant or quantity" }, 400, origin);
     }
-    items.sort((a: any, b: any) => a.product_id.localeCompare(b.product_id));
+    items.sort((a: any, b: any) => a.variant_id.localeCompare(b.variant_id));
 
     const email = String(body.customer_email || "").trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
@@ -736,7 +765,7 @@ Deno.serve(async (req: Request) => {
     const scopeHash = await sha256(customerUserId || email);
     const requestHash = await sha256(requestCanonical);
     const { data: checkout, error: checkoutError } = await admin.rpc("kp_create_checkout", {
-      p_items: items,
+      p_items: items.map((item: any) => ({ product_id:item.product_id,variant_id:item.variant_id,quantity:item.quantity })),
       p_customer_user_id: customerUserId,
       p_customer_email: email,
       p_scope_sha256: scopeHash,
