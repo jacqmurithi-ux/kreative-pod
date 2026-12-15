@@ -125,17 +125,17 @@ begin
 
   -- Lock inventory rows in stable product-id order to reduce deadlocks.
   for v_item in
-    select x.variant_id, sum(x.quantity)::integer as quantity
-    from jsonb_to_recordset(p_items) as x(variant_id uuid, quantity integer)
-    group by x.variant_id order by x.variant_id
+    select x.product_id,x.variant_id,sum(x.quantity)::integer as quantity
+    from jsonb_to_recordset(p_items) as x(product_id uuid,variant_id uuid,quantity integer)
+    group by x.product_id,x.variant_id order by x.variant_id
   loop
-    if v_item.variant_id is null or v_item.quantity is null or v_item.quantity < 1 then
+    if v_item.product_id is null or v_item.variant_id is null or v_item.quantity is null or v_item.quantity < 1 then
       raise exception 'invalid product quantity' using errcode = '22023';
     end if;
     select p.* into v_product
     from public.kp_product_variants v
     join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
-    where v.id=v_item.variant_id and p.status='published' for share of p;
+    where v.id=v_item.variant_id and v.product_id=v_item.product_id and p.status='published' for share of p;
     if not found then raise exception 'variant or product unavailable' using errcode = 'P0002'; end if;
     select * into strict v_variant from public.kp_product_variants where id=v_item.variant_id;
     if coalesce((v_variant.attributes->>'legacy_stock_unallocated')::boolean,false) then
@@ -160,8 +160,8 @@ begin
   returning id into v_order_id;
 
   for v_creator in
-    select p.creator_id from jsonb_to_recordset(p_items) as x(variant_id uuid, quantity integer)
-    join public.kp_product_variants v on v.id=x.variant_id
+    select p.creator_id from jsonb_to_recordset(p_items) as x(product_id uuid,variant_id uuid,quantity integer)
+    join public.kp_product_variants v on v.id=x.variant_id and v.product_id=x.product_id
     join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
     group by p.creator_id order by p.creator_id
   loop
@@ -170,12 +170,12 @@ begin
     returning id into v_creator_order_id;
 
     for v_item in
-      select x.variant_id,sum(x.quantity)::integer as quantity
-      from jsonb_to_recordset(p_items) as x(variant_id uuid,quantity integer)
-      join public.kp_product_variants v on v.id=x.variant_id
+      select x.product_id,x.variant_id,sum(x.quantity)::integer as quantity
+      from jsonb_to_recordset(p_items) as x(product_id uuid,variant_id uuid,quantity integer)
+      join public.kp_product_variants v on v.id=x.variant_id and v.product_id=x.product_id
       join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
       where p.creator_id=v_creator.creator_id
-      group by x.variant_id order by x.variant_id
+      group by x.product_id,x.variant_id order by x.variant_id
     loop
       select p.* into strict v_product from public.kp_products p join public.kp_product_variants v on v.product_id=p.id and v.creator_id=p.creator_id where v.id=v_item.variant_id;
       select * into strict v_variant from public.kp_product_variants where id=v_item.variant_id;
