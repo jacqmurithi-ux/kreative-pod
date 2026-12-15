@@ -12,7 +12,7 @@ create table if not exists private.kp_legacy_product_details (
   product_images text[] not null default '{}',
   size_options text[] not null default '{}',
   color_options text[] not null default '{}',
-  default_variant_id uuid not null,
+  default_variant_id uuid not null references public.kp_product_variants(id) on delete restrict,
   legacy_stock_quantity integer not null default 0 check (legacy_stock_quantity >= 0),
   customization_enabled boolean not null default false,
   customization_fee_kes numeric,
