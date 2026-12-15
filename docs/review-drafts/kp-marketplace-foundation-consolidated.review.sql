@@ -338,6 +338,32 @@ create policy kp_products_creator_update on public.kp_products for update to aut
 using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin())
 with check (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
 create policy kp_categories_read on public.kp_categories for select to authenticated using (active or private.kp_is_marketplace_admin());
+-- Variant catalogue access follows the deployed product/creator ownership model.
+alter table public.kp_product_variants enable row level security;
+alter table public.kp_variant_inventory enable row level security;
+grant select on public.kp_product_variants, public.kp_variant_inventory to anon, authenticated;
+grant insert, update on public.kp_product_variants to authenticated;
+create policy kp_variants_creator_read on public.kp_product_variants for select to authenticated
+using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin());
+create policy kp_variants_public_catalogue_read on public.kp_product_variants for select to anon, authenticated
+using (exists(select 1 from public.kp_products p join public.kp_creators c on c.id=p.creator_id
+  where p.id=product_id and p.status='published' and c.status='active'));
+create policy kp_variants_creator_insert on public.kp_product_variants for insert to authenticated
+with check (private.kp_is_creator_member(creator_id) and exists(
+  select 1 from public.kp_products p where p.id=product_id and p.creator_id=creator_id
+    and p.status in ('draft','pending_review')));
+create policy kp_variants_creator_update on public.kp_product_variants for update to authenticated
+using (private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin())
+with check ((private.kp_is_creator_member(creator_id) or private.kp_is_marketplace_admin())
+  and exists(select 1 from public.kp_products p where p.id=product_id and p.creator_id=creator_id
+    and p.status in ('draft','pending_review','rejected')));
+create policy kp_inventory_creator_read on public.kp_variant_inventory for select to authenticated
+using (exists(select 1 from public.kp_product_variants v where v.id=variant_id
+  and private.kp_is_creator_member(v.creator_id)) or private.kp_is_marketplace_admin());
+create policy kp_inventory_public_catalogue_read on public.kp_variant_inventory for select to anon, authenticated
+using (exists(select 1 from public.kp_product_variants v join public.kp_products p on p.id=v.product_id
+  join public.kp_creators c on c.id=p.creator_id where v.id=variant_id
+  and p.status='published' and c.status='active'));
 create policy kp_inventory_events_creator_read on public.kp_inventory_events for select to authenticated
 using (exists(select 1 from public.kp_product_variants v where v.id = variant_id and private.kp_is_creator_member(v.creator_id)) or private.kp_is_marketplace_admin());
 create policy kp_creator_orders_read on public.kp_creator_orders for select to authenticated
