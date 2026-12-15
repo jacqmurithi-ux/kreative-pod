@@ -25,6 +25,15 @@ values('00000000-0000-4000-8000-000000000030','00000000-0000-4000-8000-000000000
        '00000000-0000-4000-8000-000000000010','TEST-DEFAULT','{}'::jsonb,null);
 insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
 values('00000000-0000-4000-8000-000000000030',5,0);
+insert into public.kp_product_variants(id,product_id,creator_id,sku,attributes,price_override_kes)
+values
+('00000000-0000-4000-8000-000000000031','00000000-0000-4000-8000-000000000020',
+ '00000000-0000-4000-8000-000000000010','TEST-PREMIUM','{"size":"XL"}'::jsonb,1200),
+('00000000-0000-4000-8000-000000000032','00000000-0000-4000-8000-000000000021',
+ '00000000-0000-4000-8000-000000000011','OTHER-SELLER','{}'::jsonb,null);
+insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+values('00000000-0000-4000-8000-000000000031',3,0),
+      ('00000000-0000-4000-8000-000000000032',2,0);
 
 do $$
 declare
@@ -47,6 +56,29 @@ begin
   );
   v_order_id := (v_checkout->>'order_id')::uuid;
   if v_checkout->>'amount_kes' <> '2000' then raise exception 'checkout total incorrect'; end if;
+  -- A second variant of the same product has its own stock and price snapshot.
+  v_failed_checkout := private.kp_create_checkout(
+    '[{"variant_id":"00000000-0000-4000-8000-000000000031","quantity":1}]'::jsonb,
+    null,'buyer@example.test',repeat('9',64),'test-variant-price-001',repeat('8',64)
+  );
+  if v_failed_checkout->>'amount_kes'<>'1200' then raise exception 'variant price override was ignored'; end if;
+  if (select unit_price_kes from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id
+      where co.order_id=(v_failed_checkout->>'order_id')::uuid)<>1200 then
+    raise exception 'variant price snapshot missing';
+  end if;
+  if (select attributes->>'size' from public.kp_product_variants where id='00000000-0000-4000-8000-000000000031')<>'XL' then
+    raise exception 'variant attributes fixture invalid';
+  end if;
+  -- Cross-creator variant/product combinations must be rejected by the composite FK.
+  begin
+    insert into public.kp_order_items(creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,
+      variant_attributes_snapshot,unit_price_kes,quantity,commission_bps_snapshot)
+    select co.id,'00000000-0000-4000-8000-000000000010','00000000-0000-4000-8000-000000000020',
+      '00000000-0000-4000-8000-000000000032','invalid cross-creator line','{}'::jsonb,1,1,0
+    from public.kp_creator_orders co where co.order_id=v_order_id;
+    raise exception 'cross-creator variant/product mismatch was accepted';
+  exception when sqlstate '23503' then null;
+  end;
   if v_checkout->>'replayed' <> 'false' then raise exception 'first checkout incorrectly replayed'; end if;
 
   v_replay := private.kp_create_checkout(
