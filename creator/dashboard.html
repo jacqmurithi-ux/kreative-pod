@@ -1,10 +1,78 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111820"><title>Creator Studio — KREATIVE POD</title><style>
-:root{--ink:#17212b;--orange:#f28a24;--muted:#65717c;--line:#e4e9ed}*{box-sizing:border-box}body{margin:0;background:#f6f8f9;color:var(--ink);font:16px/1.5 system-ui,sans-serif}.top{background:var(--ink);color:white;padding:18px max(20px,calc((100% - 1080px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}.brand{font-size:21px;font-weight:900;color:white;text-decoration:none}.brand span{color:var(--orange)}button{cursor:pointer;border:0;border-radius:8px;padding:10px 14px;font-weight:700}.top button{background:#34424b;color:white}main{max-width:1080px;margin:38px auto;padding:0 20px}.eyebrow{color:#a45b16;font-weight:800;font-size:12px;letter-spacing:1.5px}h1{font-size:clamp(32px,5vw,48px);line-height:1.1;margin:8px 0}.muted{color:var(--muted)}.notice{background:#fff4e6;border:1px solid #f1d3ad;padding:16px;border-radius:10px;margin:24px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:22px}.tile{background:white;border:1px solid var(--line);border-radius:12px;padding:20px}.tile h2{font-size:18px;margin:0 0 8px}.tile p{color:var(--muted);font-size:14px}.tile button{background:#e8ecef;color:#68747b;cursor:not-allowed}.identity{font-weight:700}.status{color:#276c46}.footer{margin:40px 0;color:var(--muted);font-size:13px}
-</style></head><body><header class="top"><a class="brand" href="../index.html">KREATIVE<span>POD</span>.</a><div><span id="identity">Verifying creator access…</span> <button id="signout" hidden>Sign out</button></div></header><main id="content" hidden><p class="eyebrow">AUTHENTICATED CREATOR WORKSPACE</p><h1>Welcome, <span id="creator-name">Creator</span>.</h1><p class="muted">Your creator membership has been verified. This pilot workspace currently provides secure account access and marketplace application status.</p><div class="notice"><strong>Limited pilot access</strong><br>Product management, sales, orders, inventory changes, earnings and payouts are not yet enabled. No checkout or payment processing is available in this workspace.</div><section class="grid"><article class="tile"><h2>Marketplace catalogue</h2><p>View products currently published to the shared marketplace.</p><button onclick="location.href='../catalogue.html'">Browse catalogue</button></article><article class="tile"><h2>Creator profile</h2><p id="creator-meta">Your active creator membership is confirmed.</p><button disabled>Profile editing not enabled</button></article><article class="tile"><h2>Products &amp; inventory</h2><p>Product creation and inventory allocation are not yet released.</p><button disabled>Coming after approval workflow</button></article><article class="tile"><h2>Sales &amp; payouts</h2><p>No sales, balances, commissions or payouts are being calculated.</p><button disabled>Not available</button></article></section><p class="footer">KREATIVE POD · Creator access is controlled by verified Supabase membership and database policies.</p></main><p id="failure" class="muted" style="max-width:700px;margin:50px auto;padding:20px">Checking your secure session…</p>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-client.js"></script><script>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111820"><meta name="description" content="KREATIVE POD Creator Studio">
+<title>Creator Studio — KREATIVE POD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111820;--paper:#f5f6f3;--white:#fff;--orange:#f26a3d;--lime:#d7f36a;--muted:#788287;--line:#e6e9e5;--green:#277b5b}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.55 "DM Sans",sans-serif}a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}
+.shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
+.sidebar{background:var(--ink);color:#f7f8f4;padding:25px 18px;display:flex;flex-direction:column;min-height:100vh;position:sticky;top:0;height:100vh}
+.brand{font:800 21px Manrope;letter-spacing:-1px;padding:0 10px}.brand span{font-weight:600;color:var(--orange)}.brand i{font-style:normal;color:var(--lime)}
+.tagline{font-size:10px;color:#9aa5a6;padding:3px 10px 0;letter-spacing:.4px}
+.navlabel{font-size:9px;letter-spacing:1.8px;color:#7e898d;font-weight:800;padding:38px 10px 12px}
+.nav{display:grid;gap:5px}.nav a{display:flex;align-items:center;gap:12px;color:#b8c1c1;padding:12px 11px;border-radius:8px;font-size:12px;font-weight:700}.nav a.active,.nav a:hover{background:#26343a;color:white}.nav a.active{box-shadow:inset 3px 0 var(--orange)}.nav .ico{width:20px;text-align:center;color:var(--lime);font-size:16px}
+.side-bottom{margin-top:auto}.support{border:1px solid #35434a;background:#202d33;border-radius:10px;padding:14px;margin:20px 2px}.support b{font-size:12px}.support p{font-size:10px;color:#aeb8b7;line-height:1.6}.support a{font-size:11px;color:var(--lime);font-weight:800}
+.main{min-width:0}.topbar{height:70px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(18px,4vw,54px);gap:12px}.crumb{font-size:11px;color:#8a9595}.crumb b{color:#27343a}.account{display:flex;align-items:center;gap:10px;font-size:11px}.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fff0e9;color:#b44f30;font-weight:800}.account small{display:block;color:var(--muted);font-size:10px}.signout{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:11px;font-weight:800;color:#435057}
+.content{max-width:1420px;margin:auto;padding:34px clamp(18px,4vw,54px) 28px}.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:22px}.eyebrow{font-size:9px;letter-spacing:1.8px;color:#9a5b3e;font-weight:800;margin:0 0 9px}.welcome h1{font:800 clamp(28px,4vw,40px)/1.12 Manrope;letter-spacing:-1.4px;margin:0}.welcome h1 span{color:var(--orange)}.welcome p:not(.eyebrow){color:var(--muted);font-size:12px;margin:9px 0 0}.primary{background:var(--orange);color:#fff;border:0;border-radius:8px;padding:12px 17px;font-size:11px;font-weight:800;box-shadow:0 5px 14px #f26a3d26}.primary:hover{filter:brightness(.96);transform:translateY(-1px)}
+.statusbar{display:flex;align-items:center;gap:12px;background:#f0f7e6;border:1px solid #dce9c6;border-radius:10px;padding:13px 16px;margin:22px 0}.statusdot{width:9px;height:9px;border-radius:50%;background:#3b9568;box-shadow:0 0 0 4px #dcefdc}.statusbar strong{font-size:11px;color:#315b42}.statusbar span{font-size:10px;color:#66806c;margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0}.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:17px;min-height:112px}.stat-head{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:10px;font-weight:700}.stat-icon{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;background:#fff0e9;color:#d75f39;font-size:15px}.stat strong{display:block;font:800 24px Manrope;margin:12px 0 3px}.stat small{font-size:9px;color:#9aa3a1}
+.section-head{display:flex;align-items:end;justify-content:space-between;margin:29px 0 13px}.section-head h2{font:800 17px Manrope;margin:0}.section-head p{font-size:10px;color:var(--muted);margin:4px 0 0}
+.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.feature{background:#fff;border:1px solid var(--line);border-radius:11px;padding:18px;min-height:170px;display:flex;flex-direction:column}.feature-top{display:flex;align-items:center;justify-content:space-between}.feature-icon{width:35px;height:35px;border-radius:9px;display:grid;place-items:center;background:#f1f5e7;color:#617d28;font-size:17px}.feature h3{font:800 14px Manrope;margin:13px 0 5px}.feature p{font-size:10px;color:var(--muted);line-height:1.65;margin:0 0 15px}.feature button,.feature a.action{margin-top:auto;align-self:flex-start;border:1px solid var(--line);border-radius:7px;padding:9px 12px;background:white;color:#35444a;font-size:10px;font-weight:800}.feature a.action{background:var(--ink);border-color:var(--ink);color:white}.locked{font-size:8px;letter-spacing:.8px;font-weight:800;color:#a15e37;background:#fff1e9;padding:5px 7px;border-radius:20px}
+.lower{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-top:15px}.panel{background:white;border:1px solid var(--line);border-radius:11px;padding:19px}.panel h2{font:800 14px Manrope;margin:0 0 8px}.panel p{font-size:10px;color:var(--muted);line-height:1.7;margin:0}.profileline{display:flex;justify-content:space-between;gap:15px;padding:10px 0;border-top:1px solid #eef0ec;font-size:10px}.profileline span{color:var(--muted)}.profileline strong{text-align:right}.foot{display:flex;justify-content:space-between;gap:10px;color:#9aa3a0;font-size:9px;margin:27px 0 0;padding-top:17px;border-top:1px solid var(--line)}
+.failure{max-width:620px;margin:70px auto;padding:25px;background:#fff;border:1px solid var(--line);border-radius:12px;color:#66737a}
+@media(max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.shell{grid-template-columns:215px minmax(0,1fr)}}
+@media(max-width:680px){.shell{display:block}.sidebar{position:relative;min-height:auto;height:auto;padding:15px 16px}.brand{font-size:19px}.tagline{display:none}.navlabel,.support{display:none}.nav{display:flex;overflow-x:auto;margin-top:13px;padding-bottom:2px}.nav a{white-space:nowrap;padding:9px 11px}.side-bottom{display:none}.topbar{height:57px;padding:0 15px}.account{gap:7px}.account small{max-width:150px;overflow:hidden;text-overflow:ellipsis}.signout{padding:8px}.content{padding:24px 14px}.welcome{align-items:flex-start;flex-direction:column}.welcome .primary{width:100%}.statusbar{align-items:flex-start;flex-wrap:wrap}.statusbar span{width:100%;margin-left:21px}.stats{gap:8px}.stat{padding:13px;min-height:100px}.stat strong{font-size:21px}.features{grid-template-columns:1fr}.feature{min-height:145px}.lower{grid-template-columns:1fr}.foot{flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside class="sidebar">
+<a class="brand" href="../index.html">KREATIVE<span>POD</span><i>.</i></a><div class="tagline">Create. Connect. Sell. Grow.</div>
+<div class="navlabel">YOUR WORKSPACE</div>
+<nav class="nav" aria-label="Creator workspace">
+<a class="active" href="dashboard.html"><span class="ico">⌂</span>Overview</a>
+<a href="../catalogue.html"><span class="ico">▦</span>Marketplace</a>
+<a href="../index.html#story"><span class="ico">✳</span>About KREATIVE POD</a>
+<a href="apply.html"><span class="ico">＋</span>Creator application</a>
+</nav>
+<div class="side-bottom"><div class="support"><b>Need a hand?</b><p>We’re building a better way for independent creators to grow their businesses.</p><a href="../index.html#story">Learn about the platform →</a></div></div>
+</aside>
+<div class="main">
+<header class="topbar"><div class="crumb">Creator Studio <span> / </span><b>Overview</b></div><div class="account"><div class="avatar" id="avatar">KP</div><div><strong id="identity">Verifying creator access…</strong><small>Verified creator account</small></div><button class="signout" id="signout" hidden>Sign out</button></div></header>
+<main class="content" id="content" hidden>
+<section class="welcome"><div><p class="eyebrow">YOUR CREATOR SPACE</p><h1>Welcome back, <span id="creator-name">Creator</span>.</h1><p>Your ideas have a home here. Keep your profile ready and explore the growing KREATIVE POD marketplace.</p></div><a class="primary" href="../catalogue.html">Explore marketplace&nbsp; ↗</a></section>
+<div class="statusbar"><span class="statusdot"></span><strong>Creator membership active · Your account is verified</strong><span id="role-label">Approved creator</span></div>
+<section class="stats" aria-label="Workspace summary">
+<article class="stat"><div class="stat-head">Membership status <span class="stat-icon">✓</span></div><strong>Active</strong><small>Your creator access is verified</small></article>
+<article class="stat"><div class="stat-head">Published products <span class="stat-icon">▦</span></div><strong>—</strong><small>Product publishing is being prepared</small></article>
+<article class="stat"><div class="stat-head">Orders <span class="stat-icon">▤</span></div><strong>—</strong><small>Order management is not yet active</small></article>
+<article class="stat"><div class="stat-head">Earnings <span class="stat-icon">↗</span></div><strong>—</strong><small>No earnings are being calculated</small></article>
+</section>
+<div class="section-head"><div><h2>Manage your creator business</h2><p>Your tools will unlock as each marketplace feature is released.</p></div></div>
+<section class="features">
+<article class="feature"><div class="feature-top"><span class="feature-icon">▦</span></div><h3>Marketplace catalogue</h3><p>Discover products currently published across KREATIVE POD.</p><a class="action" href="../catalogue.html">Browse products&nbsp; →</a></article>
+<article class="feature"><div class="feature-top"><span class="feature-icon">✳</span><span class="locked">COMING SOON</span></div><h3>Products &amp; variants</h3><p>Prepare product listings, sizes, colours, descriptions and images. Product publishing is not enabled yet.</p><button disabled>Not yet available</button></article>
+<article class="feature"><div class="feature-top"><span class="feature-icon">▤</span><span class="locked">COMING SOON</span></div><h3>Orders &amp; fulfilment</h3><p>Order tracking, fulfilment updates and customer delivery workflows are planned.</p><button disabled>Not yet available</button></article>
+<article class="feature"><div class="feature-top"><span class="feature-icon">▧</span><span class="locked">COMING SOON</span></div><h3>Inventory</h3><p>Stock allocation, variant-level availability and safe inventory adjustments are not released.</p><button disabled>Not yet available</button></article>
+<article class="feature"><div class="feature-top"><span class="feature-icon">↗</span><span class="locked">COMING SOON</span></div><h3>Sales &amp; earnings</h3><p>Sales reporting, commissions and creator balances will appear after transactional systems are ready.</p><button disabled>Not yet available</button></article>
+<article class="feature"><div class="feature-top"><span class="feature-icon">⇧</span><span class="locked">COMING SOON</span></div><h3>Payouts</h3><p>Verified payout details, approval controls and payment history are not active in this pilot.</p><button disabled>Not yet available</button></article>
+</section>
+<section class="lower">
+<article class="panel"><h2>Creator profile</h2><p>Your verified creator identity and membership details.</p><div class="profileline"><span>Creator / brand</span><strong id="profile-name">—</strong></div><div class="profileline"><span>Membership role</span><strong id="creator-role">—</strong></div><div class="profileline"><span>Membership status</span><strong style="color:var(--green)">Active</strong></div><div class="profileline"><span>Account email</span><strong id="profile-email">—</strong></div></article>
+<article class="panel"><h2>Built for creators</h2><p>KREATIVE POD is growing from Timau, Kenya, with a vision to connect independent makers and customers everywhere. Your Creator Studio will expand as secure product, order and payment workflows are completed.</p></article>
+</section>
+<footer class="foot"><span>KREATIVE POD · Create. Connect. Sell. Grow.</span><span>Secure creator access · Pilot workspace</span></footer>
+</main>
+<p id="failure" class="failure">Checking your secure session…</p>
+</div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-client.js"></script>
+<script>
 (async()=>{
- const client=window.KP_SUPABASE, fail=document.getElementById("failure"), content=document.getElementById("content"), signout=document.getElementById("signout");
+ const client=window.KP_SUPABASE,fail=document.getElementById("failure"),content=document.getElementById("content"),signout=document.getElementById("signout");
  if(!client){fail.textContent=window.KP_SUPABASE_ERROR||"Creator services are unavailable.";return;}
  const {data:{user},error}=await client.auth.getUser();
  if(error||!user){location.replace("login.html");return;}
@@ -12,10 +80,17 @@
  if(membershipError){fail.textContent="We could not verify your creator membership. Refresh or sign in again.";return;}
  const membership=(members||[]).find(m=>m.kp_creators&&m.kp_creators.status==="active");
  if(!membership){await client.auth.signOut();location.replace("login.html");return;}
- document.getElementById("identity").textContent=user.email||"Verified creator";
- document.getElementById("creator-name").textContent=membership.kp_creators.display_name;
- document.getElementById("creator-meta").textContent="Role: "+membership.membership_role+" · Membership active";
+ const creatorName=membership.kp_creators.display_name||"Creator";
+ const email=user.email||"Verified creator";
+ document.getElementById("identity").textContent=email;
+ document.getElementById("creator-name").textContent=creatorName;
+ document.getElementById("profile-name").textContent=creatorName;
+ document.getElementById("profile-email").textContent=email;
+ document.getElementById("creator-role").textContent=membership.membership_role;
+ document.getElementById("role-label").textContent=membership.membership_role+" · Membership active";
+ document.getElementById("avatar").textContent=creatorName.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
  fail.hidden=true;content.hidden=false;signout.hidden=false;
  signout.addEventListener("click",async()=>{await client.auth.signOut();location.replace("login.html");});
 })();
-</script></body></html>
+</script>
+</body></html>
