@@ -1,0 +1,63 @@
+name: KREATIVE POD creator application security tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'creator/apply.js'
+      - 'creator/apply.html'
+      - 'supabase/review/20261215_kp_creator_applications.review.sql'
+      - 'supabase/tests/creator-applications.test.sql'
+      - '.github/workflows/creator-applications-tests.yml'
+  push:
+    branches: [feat/open-creator-applications-stage1]
+    paths:
+      - 'creator/apply.js'
+      - 'creator/apply.html'
+      - 'supabase/review/20261215_kp_creator_applications.review.sql'
+      - 'supabase/tests/creator-applications.test.sql'
+      - '.github/workflows/creator-applications-tests.yml'
+
+jobs:
+  creator-applications:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres-version: ['16', '17.11']
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres-version }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kp_applications_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kp_applications_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kp_applications_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Bootstrap Supabase-compatible test roles
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/bootstrap.sql
+      - name: Apply marketplace foundation
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-foundation-consolidated.review.sql
+      - name: Apply creator onboarding foundation
+        run: psql -v ON_ERROR_STOP=1 -f docs/review-drafts/kp-marketplace-stage1-onboarding-migration-addendum.review.sql
+      - name: Apply creator applications review SQL
+        run: psql -v ON_ERROR_STOP=1 -f supabase/review/20261215_kp_creator_applications.review.sql
+      - name: Test applicant isolation, status tampering and private notes
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/creator-applications.test.sql
