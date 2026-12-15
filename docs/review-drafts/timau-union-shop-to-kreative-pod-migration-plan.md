@@ -1,4 +1,4 @@
-# Timau Union FC Shop → KREATIVE POD Migration Plan
+# Timau Union FC Shop → Timau Sports on KREATIVE POD Migration Plan
 
 **Status:** Architecture decision recorded; planning only. No production changes approved or applied.
 **Target project:** Supabase `owvvimydkjsjlrmnzvdi` (Timau Union FC production project)
@@ -7,12 +7,12 @@
 
 ## 1. Product decision
 
-KREATIVE POD is the single marketplace storefront. Timau Union FC is its founding creator and first migrated seller. There must not be two independent merchandise storefronts on the Timau Union FC website.
+KREATIVE POD is the single marketplace storefront. **Timau Sports** is the public creator storefront brand and first migrated seller, operated by the founding club, **Timau Union FC**. The creator record must retain the verified club ownership/administrative relationship while presenting `Timau Sports` as its public display name and `timau-sports` as its stable slug. There must not be two independent merchandise storefronts on the Timau Union FC website.
 
 The customer experience becomes:
 - One public KREATIVE POD catalogue containing products from all approved creators, including Timau Union FC.
 - One shared cart, checkout, Paystack payment initiation, customer order history and order-tracking experience.
-- A creator identity/profile for Timau Union FC, with creator-level management permissions.
+- A creator identity/profile branded **Timau Sports**, with ownership and creator-level management permissions held by the verified Timau Union FC operator.
 - Club website navigation and merchandise calls-to-action point to the KREATIVE POD marketplace (and optionally a filtered Timau Union FC creator view); they do not open a separate club checkout.
 - Club donations/fundraising remain a separate, clearly labelled contribution flow. Donations are not merchandise orders, product sales, creator revenue or creator earnings.
 
@@ -51,9 +51,9 @@ The existing shop schema has useful history and constraints, but its order model
 
 ## 4. Target creator and catalog model
 
-Create one trusted marketplace creator record for **Timau Union FC** with:
-- Stable creator slug, e.g. `timau-union-fc`.
-- Public display name and club branding.
+Create one trusted marketplace creator record for the club-operated **Timau Sports** storefront with:
+- Stable creator slug: `timau-sports`.
+- Public display name: `Timau Sports`; identify Timau Union FC as the founding/operating club in the profile story and ownership metadata.
 - Creator status initially set to a controlled onboarding/review state, then activated after verification.
 - Creator owner/admin membership assigned through a trusted server-side admin process; never self-claimable by arbitrary Auth users.
 - Existing club shop products mapped to this creator.
@@ -65,11 +65,11 @@ The creator profile is not a second storefront. A filtered creator page is a vie
 
 | Existing source | Marketplace target | Migration rule |
 |---|---|---|
-| `shop_products` | `kp_products` | One target product per source product; map creator_id to Timau Union FC; preserve product ID in a source mapping table; map active state to publication state after review. |
+| `shop_products` | `kp_products` | One target product per source product; map creator_id to the verified Timau Sports creator record; preserve product ID in a source mapping table; map active state to publication state after review. |
 | `shop_products.stock_quantity` | `kp_inventory` | Import a verified opening balance with source reference; reconcile against the latest source stock movement. |
 | `shop_stock_movements` | `kp_inventory_events` | Import as historical events with source IDs/timestamps and a migration origin marker; no new live stock deduction. |
 | `shop_orders` | `kp_orders` | One historical parent order per source order; preserve order number, customer details, fulfillment selection, amounts, status and timestamps. |
-| `shop_order_items` | `kp_order_items` + `kp_creator_orders` | All existing club shop lines belong to the Timau Union FC creator suborder; preserve product snapshots, price, quantity, customization and totals. |
+| `shop_order_items` | `kp_order_items` + `kp_creator_orders` | All existing club shop lines belong to the Timau Sports creator suborder; preserve product snapshots, price, quantity, customization and totals. |
 | `shop_payments` | `kp_payments` | Preserve reference, provider, amount, status, verified time and provider evidence; mark as legacy-imported and read-only. |
 | `shop_fulfillment_events` | `kp_fulfilment_events` | Preserve each event as historical, including actor, status transition, note and timestamp. |
 | Existing account order ownership | Customer order projection | Preserve only verified Auth ownership; otherwise keep guest/contact-based legacy ownership without inventing an Auth link. |
@@ -92,7 +92,7 @@ Exact column transforms, status mapping, constraints and historical payout/ledge
 
 Before cutover:
 - Build and validate the complete marketplace storefront and creator dashboard.
-- Import and reconcile Timau Union FC catalogue and historical records in a non-destructive manner.
+- Import and reconcile the Timau Sports catalogue and historical records in a non-destructive manner.
 - Verify existing product image paths, stock, checkout, account orders, customer tracking, webhook idempotency and creator isolation.
 - Ensure all new marketplace purchases are recorded only in `kp_*` tables.
 
@@ -147,7 +147,7 @@ Rollback:
 
 ## 10. Current status
 
-This document records the architecture direction and a safe migration sequence. It is not executable SQL and does not authorize production writes. Production inspection to date is read-only. The current consolidated foundation SQL remains a review draft and must be updated to support creator-owned catalogue and the migration mapping model before any final migration is proposed.
+The approved storefront brand decision is **Timau Sports**; Timau Union FC remains the founding/operating club. This document records the architecture direction and a safe migration sequence. It is not executable SQL and does not authorize production writes. Production inspection to date is read-only. The current consolidated foundation SQL remains a review draft and must be updated to support creator-owned catalogue and the migration mapping model before any final migration is proposed.
 
 
 ## 11. Stage 1 implementation companion
