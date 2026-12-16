@@ -33,7 +33,6 @@
 | 152 | 18094 | `public.tm_get_expenses()` | plpgsql | pg_proc/18094/0 | pg_language/13619/0 | n | language plpgsql |
 | 152 | 18094 | `public.tm_get_expenses()` | plpgsql | pg_proc/18094/0 | pg_namespace/2200/0 | n | schema public |
 | 153 | 18099 | `public.tm_review_expense(_expense_id uuid, _decision text, _reason text)` | plpgsql | pg_proc/18099/0 | pg_language/13619/0 | n | language plpgsql |
-| 153 | 18099 | `public.tm_review_expense(_expense_id uuid, _decision text, _reason text)` | plpgsql | pg_proc/18099/0 | pg_language/13619/0 | n | language plpgsql |
 | 153 | 18099 | `public.tm_review_expense(_expense_id uuid, _decision text, _reason text)` | plpgsql | pg_proc/18099/0 | pg_namespace/2200/0 | n | schema public |
 | 154 | 18001 | `public.tm_save_record(_record_id uuid, _section_key text, _data jsonb, _reason text)` | plpgsql | pg_proc/18001/0 | pg_language/13619/0 | n | language plpgsql |
 | 154 | 18001 | `public.tm_save_record(_record_id uuid, _section_key text, _data jsonb, _reason text)` | plpgsql | pg_proc/18001/0 | pg_namespace/2200/0 | n | schema public |
