@@ -4,7 +4,7 @@
 - Source: read-only `pg_depend` joined to `pg_proc` and `pg_namespace`.
 - Routine ordering: schema, routine name, identity arguments, OID.
 - Retained dependent catalog/OID/subobject ID, referenced catalog/OID/subobject ID, dependency type, language and exact identity-qualified routine name.
-- The catalog query returned 40 routines and 69 dependency rows for this page.
+- The catalog query returned 40 routines and 65 dependency rows for this page (40 schema-membership edges and 25 language-membership edges).
 
 | Ordinal | Routine OID | Exact routine identity | Dependent catalog/OID/subid | Referenced catalog/OID/subid | deptype | Referenced description |
 |---:|---:|---|---|---|:---:|---|
