@@ -30,7 +30,7 @@ ORDER BY e.extname, catalog_class, d.deptype;
 | pg_net | 0.20.4 | extensions | pg_class | e | 3 |
 | pg_net | 0.20.4 | extensions | pg_namespace | e | 1 |
 | pg_net | 0.20.4 | extensions | pg_proc | e | 12 |
-| pg_net | 0.20.4 | pg_type | e | 12 |
+| pg_net | 0.20.4 | extensions | pg_type | e | 12 |
 | pg_stat_statements | 1.11 | extensions | pg_class | e | 2 |
 | pg_stat_statements | 1.11 | extensions | pg_proc | e | 3 |
 | pg_stat_statements | 1.11 | extensions | pg_type | e | 4 |
