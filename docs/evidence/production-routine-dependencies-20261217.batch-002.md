@@ -4,7 +4,7 @@
 - Source: read-only `pg_depend` joined to `pg_proc`, `pg_namespace`, and `pg_language`.
 - Ordering: schema, routine name, identity arguments, OID.
 - Retained dependent catalog/OID/subobject, referenced catalog/OID/subobject, dependency type, and object description.
-- Query returned 20 routines and 40 dependency edges: schema membership for each routine and language membership for each PL/pgSQL routine.
+- Query returned 20 routines and 36 dependency edges: 20 schema-membership edges and 16 language-membership edges for PL/pgSQL routines.
 
 | Ordinal | Routine OID | Exact routine identity | Language | Dependent catalog/OID/subid | Referenced catalog/OID/subid | Type | Description |
 |---:|---:|---|---|---|---|:---:|---|
