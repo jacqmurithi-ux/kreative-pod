@@ -111,8 +111,388 @@ using (
   and (
     private.kp_is_marketplace_admin()
     or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
       (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
       and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+      and exists (
+        select 1 from public.kp_products p
+        where p.id=((storage.foldername(name))[2])::uuid
+          and p.creator_id=((storage.foldername(name))[1])::uuid
+      )
+    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+      and exists (
+        select 1 from public.kp_products p
+        where p.id=((storage.foldername(name))[2])::uuid
+          and p.creator_id=((storage.foldername(name))[1])::uuid
+      )
+    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+      and exists (
+        select 1 from public.kp_products p
+        where p.id=((storage.foldername(name))[2])::uuid
+          and p.creator_id=((storage.foldername(name))[1])::uuid
+      )
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}    )
+  )
+);
+
+create policy kp_staging_creator_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media-staging'
+  and (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+  and (storage.foldername(name))[2] ~* '^[0-9a-f-]{36}$'
+  and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+  and exists (
+    select 1 from public.kp_products p
+    where p.id=((storage.foldername(name))[2])::uuid
+      and p.creator_id=((storage.foldername(name))[1])::uuid
+      and p.status in ('draft','published')
+  )
+);
+
+create policy kp_staging_creator_delete
+on storage.objects for delete to authenticated
+using (
+  bucket_id='kp-product-media-staging'
+  and (
+    private.kp_is_marketplace_admin()
+    or (
+      (storage.foldername(name))[1] ~* '^[0-9a-f-]{36}$'
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+    )
+  )
+);
+
+-- The public bucket is readable by anyone. Only marketplace admins may
+-- place objects here; creators can never upload directly into it.
+create policy kp_public_media_admin_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id='kp-product-media'
+  and private.kp_is_marketplace_admin()
+);
+
+create policy kp_public_media_admin_update
+on storage.objects for update to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin())
+with check (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+create policy kp_public_media_admin_delete
+on storage.objects for delete to authenticated
+using (bucket_id='kp-product-media' and private.kp_is_marketplace_admin());
+
+commit;
+
+      and private.kp_is_creator_member(((storage.foldername(name))[1])::uuid)
+      and exists (
+        select 1 from public.kp_products p
+        where p.id=((storage.foldername(name))[2])::uuid
+          and p.creator_id=((storage.foldername(name))[1])::uuid
+      )
     )
   )
 );
