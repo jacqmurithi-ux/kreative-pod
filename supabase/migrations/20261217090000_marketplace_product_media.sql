@@ -90,6 +90,10 @@ with check (
   and private.kp_is_creator_member(creator_id)
 );
 
+create policy kp_product_media_creator_delete_pending
+on public.kp_product_media for delete to authenticated
+using (status='pending' and private.kp_is_creator_member(creator_id));
+
 create policy kp_product_media_admin_all
 on public.kp_product_media for all to authenticated
 using (private.kp_is_marketplace_admin())
