@@ -247,12 +247,40 @@
     const activeIds = new Set(activeCreators.map(c => c.id));
     const ownProducts = (products || []).filter(p => activeIds.has(p.creator_id));
     const productIds = ownProducts.map(p => p.id);
+    // Production inventory is variant-scoped. Never query or create the obsolete
+    // product-level kp_inventory relation. Aggregate allocated variant stock only
+    // for the product summary shown in this dashboard.
     let inventory = [];
     if (productIds.length) {
-      const {data:inventoryRows,error:inventoryError} = await authClient
-        .from("kp_inventory").select("product_id,quantity_on_hand,quantity_reserved")
+      const {data:variantRows,error:variantError} = await authClient
+        .from("kp_product_variants")
+        .select("id,product_id,attributes")
         .in("product_id",productIds);
-      if (!inventoryError) inventory = inventoryRows || [];
+      if (!variantError && (variantRows || []).length) {
+        const variantIds = variantRows.map(variant => variant.id);
+        const {data:inventoryRows,error:inventoryError} = await authClient
+          .from("kp_variant_inventory")
+          .select("variant_id,quantity_on_hand,quantity_reserved")
+          .in("variant_id",variantIds);
+        if (!inventoryError) {
+          const inventoryByVariant = new Map((inventoryRows || []).map(row => [row.variant_id,row]));
+          const totalsByProduct = new Map();
+          variantRows.forEach(variant => {
+            // Legacy stock is deliberately withheld until it is allocated to a
+            // concrete variant; do not expose it as sellable product stock.
+            if (variant.attributes?.legacy_stock_unallocated === true) return;
+            const stock = inventoryByVariant.get(variant.id);
+            if (!stock) return;
+            const total = totalsByProduct.get(variant.product_id) || {
+              product_id:variant.product_id,quantity_on_hand:0,quantity_reserved:0
+            };
+            total.quantity_on_hand += Number(stock.quantity_on_hand || 0);
+            total.quantity_reserved += Number(stock.quantity_reserved || 0);
+            totalsByProduct.set(variant.product_id,total);
+          });
+          inventory = [...totalsByProduct.values()];
+        }
+      }
     }
     const workspaceCreators = (workspaceResult?.creators || []).filter(c => activeIds.has(c.creator_id));
     const productsByCreator = new Map(activeCreators.map(c => [c.id,[]]));
