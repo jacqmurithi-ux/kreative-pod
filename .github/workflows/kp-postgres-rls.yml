@@ -130,7 +130,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          for file in creator/apply.js assets/js/catalogue.js; do
+          for file in creator/apply.js creator/media.js creator/media-review.js assets/js/catalogue.js; do
             if [[ -f "$file" ]]; then
               node --check "$file"
               echo "PASS node --check $file" | tee -a artifacts/postgres-rls.log
