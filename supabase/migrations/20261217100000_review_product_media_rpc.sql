@@ -17,7 +17,7 @@ begin
   if v_actor is null or not private.kp_is_marketplace_admin() then
     raise exception 'marketplace administrator required' using errcode='42501';
   end if;
-  if p_decision not in ('approved','rejected','removed') then
+  if p_decision is null or p_decision not in ('approved','rejected','removed') then
     raise exception 'unsupported media decision' using errcode='22023';
   end if;
   if p_review_note is not null and length(p_review_note)>2000 then
