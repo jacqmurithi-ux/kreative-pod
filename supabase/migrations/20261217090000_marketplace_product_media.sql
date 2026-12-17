@@ -10,6 +10,9 @@ values
   ('kp-product-media', 'kp-product-media', true, 5242880,
    array['image/jpeg','image/png','image/webp']);
 
+create unique index kp_products_id_creator_id_media_fk_idx
+  on public.kp_products(id, creator_id);
+
 create table public.kp_product_media (
   id uuid primary key default gen_random_uuid(),
   product_id uuid not null references public.kp_products(id) on delete cascade,
