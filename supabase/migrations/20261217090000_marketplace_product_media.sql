@@ -52,6 +52,10 @@ create unique index kp_product_media_one_primary_idx
 
 alter table public.kp_product_media enable row level security;
 
+grant select on public.kp_product_media to anon, authenticated;
+grant insert, update, delete on public.kp_product_media to authenticated;
+
+
 create policy kp_product_media_public_published_read
 on public.kp_product_media for select to anon, authenticated
 using (
