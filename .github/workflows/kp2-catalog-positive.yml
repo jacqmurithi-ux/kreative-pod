@@ -95,7 +95,7 @@ jobs:
           apply_role_plan() {
             local cluster="$1"
             echo "===== applying role plan to $cluster (psql statement echo enabled) ====="
-            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/catalog-export/role-restoration-plan.sql
+            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/catalog-export/role-restoration-plan.sql 2>&1 | tee "/tmp/$cluster-role-plan.log"
             echo "role_plan_applied=$cluster"
           }
 
@@ -134,8 +134,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
-          python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-positive.sql
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl 2>&1 | tee /tmp/kp2-renderer-tests.log
+          python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-positive.sql 2>&1 | tee /tmp/kp2-ddl-generation.log
           test -s /tmp/kp2-positive.sql
       - name: Execute source fixture and generated DDL in separate databases
         shell: bash
@@ -143,8 +143,8 @@ jobs:
           set -euo pipefail
           docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
           docker exec kp2-positive-restore createdb -U supabase_admin kp_positive_restored
-          docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
-          docker exec -i kp2-positive-restore psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql
+          docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1
+          docker exec -i kp2-positive-restore psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1
       - name: Reconcile source and restored object definitions
         shell: bash
         run: |
@@ -156,7 +156,7 @@ jobs:
             WHERE n.nspname='kp_positive' GROUP BY t.typname
           UNION ALL
           SELECT 'sequence' || E'\t' || c.relname || E'\t' || q.seqtypid::regtype::text || E'\t' ||
-                 q.seqstart || E'\t' || q.seqincrement || E'\t' || q.seqmin || E'\t' || q.seqmax || E'\t' || q.seqcache || E'\t' || q.seqcycle
+                 q.seqstart || E'\t' || q.seqincrement || E'\t' || q.seqmin || E'\t' || q.seqmax || E'\t' || q.seqcache || E'\t' || q.seqcycle || E'\t' || pg_get_userbyid(c.relowner)
             FROM pg_sequence q JOIN pg_class c ON c.oid=q.seqrelid
             JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'
           UNION ALL
@@ -185,6 +185,37 @@ jobs:
           UNION ALL
           SELECT 'policy' || E'\t' || tablename || E'\t' || policyname || E'\t' || permissive || E'\t' || roles::text || E'\t' || cmd || E'\t' || coalesce(qual,'') || E'\t' || coalesce(with_check,'')
             FROM pg_policies WHERE schemaname='kp_positive'
+          UNION ALL
+          SELECT 'schema_owner' || E'\t' || n.nspname || E'\t' || pg_get_userbyid(n.nspowner)
+            FROM pg_namespace n WHERE n.nspname='kp_positive'
+          UNION ALL
+          SELECT 'type_owner' || E'\t' || t.typname || E'\t' || pg_get_userbyid(t.typowner)
+            FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+            WHERE n.nspname='kp_positive' AND t.typtype='e'
+          UNION ALL
+          SELECT 'relation_owner' || E'\t' || c.relname || E'\t' || pg_get_userbyid(c.relowner)
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind IN ('r','v')
+          UNION ALL
+          SELECT 'acl_relation' || E'\t' || c.relname || E'\t' ||
+                 coalesce(gr.rolname,'PUBLIC') || E'\t' || go.rolname || E'\t' ||
+                 a.privilege_type || E'\t' || a.is_grantable
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            CROSS JOIN LATERAL aclexplode(c.relacl) a
+            LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+            JOIN pg_roles go ON go.oid=a.grantor
+            WHERE n.nspname='kp_positive' AND c.relname='items'
+          UNION ALL
+          SELECT 'role' || E'\t' || r.rolname || E'\t' || r.rolsuper || E'\t' ||
+                 r.rolinherit || E'\t' || r.rolcreaterole || E'\t' || r.rolcreatedb || E'\t' ||
+                 r.rolcanlogin || E'\t' || r.rolreplication || E'\t' || r.rolbypassrls
+            FROM pg_roles r WHERE r.rolname LIKE 'kp_fixture_%'
+          UNION ALL
+          SELECT 'membership' || E'\t' || gr.rolname || E'\t' || mb.rolname || E'\t' ||
+                 go.rolname || E'\t' || m.admin_option || E'\t' || m.inherit_option || E'\t' || m.set_option
+            FROM pg_auth_members m JOIN pg_roles gr ON gr.oid=m.roleid
+            JOIN pg_roles mb ON mb.oid=m.member JOIN pg_roles go ON go.oid=m.grantor
+            WHERE gr.rolname LIKE 'kp_fixture_%'
           ORDER BY 1;
           SQL
           for db in kp_positive_source kp_positive_restored; do
@@ -193,6 +224,47 @@ jobs:
           diff -u /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory
           sha256sum /tmp/kp2-positive.sql /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
           cat /tmp/KP2-POSITIVE-SHA256SUMS
+      - name: Package fixture evidence bundle
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/kp2-evidence
+          cp /tmp/kp2-positive.sql /tmp/kp2-evidence/generated-ddl.sql
+          cp /tmp/kp2_positive_source.inventory /tmp/kp2-evidence/source-inventory.txt
+          cp /tmp/kp2_positive_restored.inventory /tmp/kp2-evidence/restored-inventory.txt
+          cp /tmp/KP2-POSITIVE-SHA256SUMS /tmp/kp2-evidence/roundtrip-sha256.txt
+          cp /tmp/kp2-positive-reconcile.sql /tmp/kp2-evidence/reconciliation.sql
+          cp /tmp/kp2-renderer-tests.log /tmp/kp2-evidence/renderer-tests.log
+          cp /tmp/kp2-ddl-generation.log /tmp/kp2-evidence/ddl-generation.log
+          cp /tmp/source-role-plan.log /tmp/kp2-evidence/source-role-plan.log
+          cp /tmp/restore-role-plan.log /tmp/kp2-evidence/restore-role-plan.log
+          cp /tmp/kp2-source-fixture-restore.log /tmp/kp2-evidence/source-fixture-restore.log
+          cp /tmp/kp2-generated-ddl-restore.log /tmp/kp2-evidence/generated-ddl-restore.log
+          cp tests/catalog-export/positive-snapshot.jsonl /tmp/kp2-evidence/source-snapshot.jsonl
+          cp tests/catalog-export/positive.sql /tmp/kp2-evidence/source-fixture.sql
+          cp tests/catalog-export/role-restoration-plan.sql /tmp/kp2-evidence/role-restoration-plan.sql
+          cat > /tmp/kp2-evidence/REPORT.md <<EOF
+          # KP2 isolated fixture round-trip evidence
+
+          - Workflow run: $GITHUB_RUN_ID
+          - Commit: $GITHUB_SHA
+          - PostgreSQL: 17.11 (server_version_num 170011)
+          - Image: $IMAGE
+          - Scope: isolated Supabase PostgreSQL fixture only; not production certification.
+          - Verified: role attributes and membership grantor/options; schema/type/table/view/sequence ownership; owner-issued table SELECT grant with grant option; generated DDL execution; source/restored catalog reconciliation.
+          - Explicitly not covered: non-owner grant-option chains, default ACLs, database ACLs, extensions, event triggers, complete production dependencies, and full production baseline.
+          EOF
+          (cd /tmp/kp2-evidence && LC_ALL=C find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd /tmp/kp2-evidence && sha256sum SHA256SUMS > SHA256SUMS.sha256)
+      - name: Upload fixture evidence bundle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-owner-acl-fixture-evidence-${{ github.run_id }}
+          path: /tmp/kp2-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: Stop isolated database
         if: always()
         run: docker rm -f kp2-positive-source kp2-positive-restore >/dev/null 2>&1 || true
