@@ -43,6 +43,8 @@ jobs:
           deno check supabase/functions/_shared/ops-alerts.ts
       - name: Test operational alert delivery, redaction and receiver failure handling
         run: deno test --allow-env tests/kp2-ops-alerts.test.ts
+      - name: Rehearse operational alert delivery through a real local HTTP receiver
+        run: deno test --allow-env --allow-net tests/kp2-ops-alerts-http.test.ts
       - name: Start isolated local Supabase stack
         run: supabase start
       - name: Apply full migration to local Supabase PostgreSQL 17
