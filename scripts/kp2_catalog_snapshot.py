@@ -174,7 +174,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM indexes UNION ALL SELECT item FROM routines
   UNION ALL SELECT item FROM triggers UNION ALL SELECT item FROM policies
   UNION ALL SELECT item FROM extensions UNION ALL SELECT item FROM types
-  UNION ALL SELECT item FROM dependencies
+  UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM role_memberships\n  UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl\n  UNION ALL SELECT item FROM dependencies
 ) s
 ORDER BY item->>'kind', item::text;
 """
