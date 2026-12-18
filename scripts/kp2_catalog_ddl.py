@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege",
+    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege", "dependency",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -310,6 +310,48 @@ def ordered_views(relations: list[dict]) -> list[dict]:
     return ordered
 
 
+def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
+    # These catalog edges are represented by the renderer's explicit object order:
+    # types/sequences -> tables -> constraints/indexes -> views -> routines/triggers.
+    supported = {
+        ("table", "schema", "n"),
+        ("view", "schema", "n"),
+        ("sequence", "schema", "n"),
+        ("type", "schema", "n"),
+        ("function", "schema", "n"),
+        ("table column", "type", "n"),
+        ("sequence", "table column", "a"),
+        ("index", "table column", "a"),
+        ("index", "table constraint", "i"),
+        ("table constraint", "table column", "a"),
+        ("table constraint", "table column", "n"),
+        ("type", "table", "i"),
+        ("type", "view", "i"),
+        ("type", "type", "i"),
+        ("view", "table", "n"),
+        ("view", "view", "n"),
+    }
+    schemas = {x.get("name") for x in by_kind.get("schema", [])}
+    for dep in by_kind.get("dependency", []):
+        obj_type, ref_type, dep_type = dep.get("object_type"), dep.get("referenced_type"), dep.get("dependency_type")
+        if (obj_type, ref_type, dep_type) not in supported:
+            raise UnsupportedCatalog(
+                f"dependency {obj_type!r} -> {ref_type!r} ({dep_type!r}) is not reconstructed"
+            )
+        obj_schema = dep.get("object_schema")
+        ref_schema = dep.get("referenced_schema")
+        if not isinstance(obj_schema, str) or obj_schema not in schemas:
+            raise UnsupportedCatalog(f"dependency {obj_type}: owning schema {obj_schema!r} is absent")
+        if ref_schema is not None and ref_schema not in schemas and ref_schema != "pg_catalog":
+            raise UnsupportedCatalog(
+                f"dependency {obj_type} -> {ref_type}: referenced schema {ref_schema!r} is absent"
+            )
+        if not isinstance(dep.get("object_identity"), str) or not dep["object_identity"]:
+            raise UnsupportedCatalog("dependency record has no object_identity")
+        if not isinstance(dep.get("referenced_identity"), str) or not dep["referenced_identity"]:
+            raise UnsupportedCatalog("dependency record has no referenced_identity")
+
+
 def render(records: list[dict]) -> str:
     by_kind: dict[str, list[dict]] = defaultdict(list)
     for item in records:
@@ -319,11 +361,12 @@ def render(records: list[dict]) -> str:
         by_kind[kind].append(item)
 
     # Default ACLs, database ACLs, event triggers, and extensions remain fail-closed.
-    for kind in ("default_acl", "database_acl", "event_trigger", "extension", "dependency"):
+    for kind in ("default_acl", "database_acl", "event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
     validate_acl_coverage(by_kind)
+    validate_dependencies(by_kind)
     statements: list[str] = []
     statements.extend(render_roles(by_kind.get("role", []), by_kind.get("role_membership", [])))
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
