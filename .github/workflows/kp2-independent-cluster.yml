@@ -66,6 +66,48 @@ jobs:
           docker exec -i kp2-cluster-target pg_restore -U supabase_admin -d kp_inventory_target --exit-on-error < /tmp/kp2-independent-schema.dump
           docker exec kp2-cluster-target psql -U supabase_admin -d kp_inventory_target -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_target TO kp_inventory_snapshot"
+      - name: Execute custom KP2 DDL across independent clusters
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-independent-custom.sql
+          test -s /tmp/kp2-independent-custom.sql
+          docker exec kp2-cluster-source createdb -U supabase_admin kp_positive_source
+          docker exec kp2-cluster-target createdb -U supabase_admin kp_positive_target
+          docker exec -i kp2-cluster-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d kp_positive_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-independent-custom.sql
+          cat > /tmp/kp2-positive-cluster-reconcile.sql <<'SQL'
+          SELECT 'schema_owner' || E'|' || n.nspname || E'|' || pg_get_userbyid(n.nspowner) || E'|' || coalesce(n.nspacl::text,'')
+            FROM pg_namespace n WHERE n.nspname='kp_positive'
+          UNION ALL
+          SELECT 'relation_owner_acl' || E'|' || c.relname || E'|' || pg_get_userbyid(c.relowner) || E'|' || coalesce(c.relacl::text,'')
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind IN ('r','v','S')
+          UNION ALL
+          SELECT 'type_owner_acl' || E'|' || t.typname || E'|' || pg_get_userbyid(t.typowner) || E'|' || coalesce(t.typacl::text,'')
+            FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+            WHERE n.nspname='kp_positive' AND t.typtype='e'
+          UNION ALL
+          SELECT 'extension' || E'|' || e.extname || E'|' || e.extversion || E'|' || n.nspname
+            FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+          UNION ALL
+          SELECT 'dependency' || E'|' || pg_describe_object(d.classid,d.objid,d.objsubid) || E'|' ||
+                 d.deptype || E'|' || pg_describe_object(d.refclassid,d.refobjid,d.refobjsubid)
+            FROM pg_depend d
+            WHERE (d.classid='pg_class'::regclass AND d.objid IN
+                   (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'))
+               OR (d.classid='pg_type'::regclass AND d.objid IN
+                   (SELECT t.oid FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='kp_positive'))
+            ORDER BY 1;
+          SQL
+          for spec in "kp2-cluster-source:kp_positive_source" "kp2-cluster-target:kp_positive_target"; do
+            container="${spec%%:*}"
+            db="${spec#*:}"
+            docker exec -i "$container" psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At < /tmp/kp2-positive-cluster-reconcile.sql > "/tmp/${db}.catalog"
+          done
+          diff -u /tmp/kp_positive_source.catalog /tmp/kp_positive_target.catalog
+          sha256sum /tmp/kp2-independent-custom.sql /tmp/kp_positive_source.catalog /tmp/kp_positive_target.catalog > /tmp/KP2-CUSTOM-INDEPENDENT-SHA256SUMS
+          sha256sum -c /tmp/KP2-CUSTOM-INDEPENDENT-SHA256SUMS
       - name: Capture and reconcile both independent cluster catalogs
         shell: bash
         run: |
