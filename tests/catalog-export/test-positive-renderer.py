@@ -307,6 +307,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     bad_extension_records = [dict(x) for x in extension_records]
     bad_extension_records[-1]["referenced_name"] = "missing_extension"
+    bad_extension_records[-1]["referenced_identity"] = "missing_extension"
     bad_extension_input = tmp / "extension-missing-prerequisite.jsonl"
     bad_extension_input.write_text("\n".join(json.dumps(x) for x in bad_extension_records) + "\n")
     bad_extension_output = tmp / "extension-missing-prerequisite.sql"
