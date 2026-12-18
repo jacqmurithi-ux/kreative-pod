@@ -260,7 +260,7 @@ jobs:
           psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -f \
             kp2-supabase-recovery-evidence/object-inventory.sql \
             > kp2-supabase-recovery-evidence/source-object-inventory.txt
-          psql "postgresql://supabase_admin:local_only_restore_password@127.0.0.1:55439/postgres" \
+          PGSSLMODE=disable psql "postgresql://supabase_admin:local_only_restore_password@127.0.0.1:55439/postgres" \
             -X -v ON_ERROR_STOP=1 -At -f kp2-supabase-recovery-evidence/object-inventory.sql \
             > kp2-supabase-recovery-evidence/restored-object-inventory.txt
           diff -u kp2-supabase-recovery-evidence/source-object-inventory.txt \
