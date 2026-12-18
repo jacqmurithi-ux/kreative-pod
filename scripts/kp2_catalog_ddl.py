@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "access_method", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -80,7 +80,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
         # Role ownership is not applicable to role records. Object ownership
         # remains fail-closed until the dedicated ownership renderer is added.
-        if kind not in ("role", "role_membership", "database_acl", "default_acl", "schema", "type", "sequence", "relation", "routine", "extension", "event_trigger") and "owner" in item and item["owner"] is not None:
+        if kind not in ("role", "role_membership", "database_acl", "default_acl", "schema", "type", "sequence", "relation", "routine", "extension", "access_method", "event_trigger") and "owner" in item and item["owner"] is not None:
             raise UnsupportedCatalog(
                 f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
                 "explicit ownership is not yet reconstructable"
@@ -118,7 +118,7 @@ def render(records: list[dict]) -> str:
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
                 "role_membership", "privilege", "default_acl", "database_acl",
-                "event_trigger", "dependency", "unsupported_catalog",
+                "event_trigger", "dependency", "unsupported_catalog", "access_method",
             }
             if not required_families.issubset(set(complete)):
                 missing = sorted(required_families - set(complete))
@@ -349,6 +349,8 @@ def render(records: list[dict]) -> str:
             return 10
         if kind == "extension":
             return 20
+        if kind == "access method":
+            return 25
         if kind in ("type", "composite type", "domain constraint"):
             return 30
         if kind == "sequence":
@@ -437,6 +439,8 @@ def render(records: list[dict]) -> str:
                 )
 
     extension_member_identities = set()
+    extension_member_relations = set()
+    extension_member_types = set()
     extensions_by_name = {}
     for extension in by_kind["extension"]:
         extension_name = extension.get("name")
@@ -448,6 +452,8 @@ def render(records: list[dict]) -> str:
         for routine in by_kind["routine"]
         if routine.get("routine_kind") == "f"
     }
+    relation_records = {(x.get("schema"), x.get("name")): x for x in by_kind["relation"]}
+    type_records = {(x.get("schema"), x.get("name")): x for x in by_kind["type"]}
     for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
         if edge.get("referenced_type") == "extension":
             extension_name = edge.get("referenced_name")
@@ -461,24 +467,60 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(
                     f"extension dependency has uncaptured dependent extension {dependent_extension!r}"
                 )
-        if edge.get("dependency_type") == "e":
-            if edge.get("object_type") != "function":
-                raise UnsupportedCatalog(
-                    f"extension-owned object family {edge.get('object_type')!r} "
-                    "has no dedicated extension-member identity renderer"
-                )
-            extension_name = edge.get("referenced_name")
-            if not isinstance(extension_name, str) or extension_name not in extensions_by_name:
-                raise UnsupportedCatalog(
-                    f"extension prerequisite references uncaptured extension {extension_name!r}"
-                )
+        if edge.get("dependency_type") != "e":
+            continue
+        extension_name = edge.get("referenced_name")
+        extension = extensions_by_name.get(extension_name)
+        if extension is None:
+            raise UnsupportedCatalog(
+                f"extension prerequisite references uncaptured extension {extension_name!r}"
+            )
+        family, schema, name = edge.get("object_type"), edge.get("object_schema"), edge.get("object_name")
+        if family == "function":
             object_identity = routine_identity(edge.get("object_identity", ""))
             routine = routines_by_identity.get(object_identity)
             if routine is None or routine.get("routine_kind") != "f":
                 raise UnsupportedCatalog(
                     f"extension member {edge.get('object_identity')!r} has no captured function definition"
                 )
+            if routine.get("owner") != extension.get("owner"):
+                raise UnsupportedCatalog(
+                    f"extension member {edge.get('object_identity')!r} owner differs from extension owner"
+                )
             extension_member_identities.add(object_identity)
+        elif family == "type":
+            type_record = type_records.get((schema, name))
+            implicit_array = (
+                type_record is None and isinstance(name, str) and name.startswith("_")
+                and isinstance(edge.get("object_identity"), str)
+                and edge["object_identity"].endswith("[]")
+            )
+            if type_record is None and not implicit_array:
+                raise UnsupportedCatalog(
+                    f"extension member type {edge.get('object_identity')!r} is not captured"
+                )
+            if type_record is not None:
+                if type_record.get("owner") != extension.get("owner"):
+                    raise UnsupportedCatalog(
+                        f"extension member type {edge.get('object_identity')!r} owner differs from extension owner"
+                    )
+                extension_member_types.add((schema, name))
+        elif family in {"table", "view"}:
+            relation = relation_records.get((schema, name))
+            allowed_kinds = {"r", "p"} if family == "table" else {"v"}
+            if relation is None or relation.get("relkind") not in allowed_kinds:
+                raise UnsupportedCatalog(
+                    f"extension member {edge.get('object_identity')!r} is not captured as {family}"
+                )
+            if relation.get("owner") != extension.get("owner"):
+                raise UnsupportedCatalog(
+                    f"extension member {edge.get('object_identity')!r} owner differs from extension owner"
+                )
+            extension_member_relations.add((schema, name))
+        else:
+            raise UnsupportedCatalog(
+                f"extension-owned object family {family!r} has no dedicated extension-member identity renderer"
+            )
 
     for membership in by_kind["role_membership"]:
         required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
