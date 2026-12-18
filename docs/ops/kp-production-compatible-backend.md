@@ -32,11 +32,11 @@ It creates only marketplace transaction/payment/reconciliation/operations tables
 | Function | JWT gateway | Additional control |
 |---|---|---|
 | checkout | Off | User session validated for signed-in customers; guest checkout is allowed; webhook requires Paystack signature and provider verification |
-| checkout-expiry | Off | `KP_EXPIRY_JOB_SECRET` bearer token |
+| checkout-expiry | Off | `KP_EXPIRY_JOB_SECRET` bearer token |\n| checkout-expiry-watchdog | Off | `KP_EXPIRY_WATCHDOG_SECRET` bearer token |
 | ops-alert-delivery | Off | `KP_ALERT_JOB_SECRET` bearer token |
 | reconciliation | On | Authenticated session plus `private.kp_is_marketplace_admin()` |
 
-Checkout also requires `SUPABASE_URL`, service-role/secret key, `PAYSTACK_SECRET_KEY`, and the allowed origin. Alert delivery requires `KP_OPS_ALERT_WEBHOOK_URL`; optional receiver auth uses `KP_OPS_ALERT_WEBHOOK_SECRET`. Never place service-role or Paystack secrets in browser files.
+Checkout also requires `SUPABASE_URL`, service-role/secret key, `PAYSTACK_SECRET_KEY`, and the allowed origin. Alert delivery requires `KP_OPS_ALERT_WEBHOOK_URL`; optional receiver auth uses `KP_OPS_ALERT_WEBHOOK_SECRET`. The watchdog checks persisted scheduler successes and expired-order backlog independently of the expiry runner. Never place service-role or Paystack secrets in browser files.
 
 No production secrets, scheduler or webhook URLs are configured by this PR.
 
