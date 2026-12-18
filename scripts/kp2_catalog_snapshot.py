@@ -134,6 +134,18 @@ sequences AS (
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
 ),
+roles AS (
+  -- Role passwords and verifiers are deliberately never exported.
+  -- Attributes are catalog metadata needed for a later fail-closed role plan.
+  SELECT jsonb_build_object('kind','role','name',r.rolname,
+    'superuser',r.rolsuper,'inherit',r.rolinherit,
+    'create_role',r.rolcreaterole,'create_database',r.rolcreatedb,
+    'can_login',r.rolcanlogin,'replication',r.rolreplication,
+    'bypass_rls',r.rolbypassrls,'connection_limit',r.rolconnlimit,
+    'settings',coalesce(to_jsonb(r.rolconfig),'[]'::jsonb)) AS item
+  FROM pg_roles r
+  WHERE r.rolname !~ '^pg_'
+),
 role_memberships AS (
   SELECT jsonb_build_object('kind','role_membership','granted_role',gr.rolname,
     'member',mb.rolname,'grantor',go.rolname,'admin_option',m.admin_option,
@@ -186,7 +198,8 @@ SELECT item FROM (
   UNION ALL SELECT item FROM indexes UNION ALL SELECT item FROM routines
   UNION ALL SELECT item FROM triggers UNION ALL SELECT item FROM policies
   UNION ALL SELECT item FROM extensions UNION ALL SELECT item FROM types
-  UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM role_memberships
+  UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM roles
+  UNION ALL SELECT item FROM role_memberships
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
 ) s
