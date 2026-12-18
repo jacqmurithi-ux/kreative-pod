@@ -189,7 +189,11 @@ with tempfile.TemporaryDirectory() as tmp:
         result = subprocess.run([sys.executable, str(renderer), "--input", str(path),
             "--output", str(output)], text=True, capture_output=True)
         if result.returncode != 2 or output.exists() or phrase not in result.stderr:
-            raise SystemExit(f"event trigger {label} did not fail closed: {result.stderr!r}")
+            raise SystemExit(
+                f"event trigger {label} did not fail closed: "
+                f"rc={result.returncode}, output_exists={output.exists()}, "
+                f"phrase_present={phrase in result.stderr}, stderr={result.stderr!r}"
+            )
 
     event_refusal("missing-function",
         lambda rows: rows.pop(1), "referenced function is not captured")
