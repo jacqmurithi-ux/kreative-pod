@@ -33,6 +33,18 @@ with tempfile.TemporaryDirectory() as tmp:
                         "object_name":"item_state", "referenced_type":"schema",
                         "referenced_schema":"kp_positive", "referenced_name":"kp_positive",
                         "dependency_type":"n"}),
+        ("role", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False}),
+        ("role_membership", {"kind":"role_membership", "granted_role":"kp_reader",
+                             "member":"kp_member", "grantor":"postgres", "admin_option":False}),
+        ("privilege", {"kind":"privilege", "object_type":"relation", "schema":"kp_positive",
+                       "object_name":"items", "grantee":"kp_reader", "grantor":"postgres",
+                       "privilege":"SELECT", "grantable":False}),
+        ("sequence_owned_by", {"kind":"sequence", "schema":"kp_positive", "name":"owned_seq",
+                               "data_type":"bigint", "increment":1, "min":1,
+                               "max":9223372036854775807, "start":1, "cache":1,
+                               "cycle":False, "acl":"{}",
+                               "owned_by":{"schema":"kp_positive", "table":"items",
+                                           "column":"id", "dependency_type":"a"}}),
     ]:
         candidate = tmp / f"{label}.jsonl"
         output = tmp / f"{label}.sql"
