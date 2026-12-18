@@ -12,7 +12,7 @@
 - Databases: two temporary databases in the same disposable container, one source and one restore target.
 - Evidence: custom dumps, archive TOCs, source/restored catalogue inventories, checksums and a result summary; artifact retention is seven days.
 
-The fixture exercises a schema, identity-backed table, constraints, indexes, view, SQL and PL/pgSQL functions, trigger, RLS policy and role grants. The fixture role is created independently in both databases because global roles are not included in a schema-only `pg_dump`.
+The fixture exercises a schema, identity-backed table, constraints, indexes, view, SQL and PL/pgSQL functions, trigger, RLS policy and role grants. The fixture role is created once in the disposable PostgreSQL cluster before export and restore because PostgreSQL roles are cluster-global and are not included in a schema-only `pg_dump`.
 
 ## Acceptance checks
 
