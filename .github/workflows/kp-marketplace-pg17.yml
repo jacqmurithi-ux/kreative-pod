@@ -56,3 +56,16 @@ jobs:
         run: psql -v ON_ERROR_STOP=1 -f tests/kp-marketplace-pg17-assertions.sql
       - name: Verify concurrent last-unit reservation
         run: bash tests/kp-marketplace-pg17-concurrency.sh
+      - name: Clean synthetic marketplace rows
+        run: psql -v ON_ERROR_STOP=1 -f tests/kp-marketplace-pg17-cleanup.sql
+      - name: Rehearse guarded rollback without touching baseline tables
+        run: PGOPTIONS="-c app.kp_allow_marketplace_rollback=yes" psql -v ON_ERROR_STOP=1 -f supabase/rollback/20261218000600_kp_marketplace_transactions.sql
+      - name: Verify rollback preserved production baseline and removed only new tables
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN
+            IF to_regclass('public.kp_creators') IS NULL OR to_regclass('public.kp_variant_inventory') IS NULL THEN RAISE EXCEPTION 'production creator/catalogue baseline was altered'; END IF;
+            IF to_regclass('public.kp_orders') IS NOT NULL OR to_regclass('public.kp_payment_attempts') IS NOT NULL OR to_regclass('public.kp_ops_alert_outbox') IS NOT NULL THEN RAISE EXCEPTION 'new marketplace transaction tables remain after rollback'; END IF;
+            IF to_regclass('private.kp_marketplace_admins') IS NULL OR to_regclass('private.kp_marketplace_audit') IS NULL OR to_regclass('private.kp_inventory_events') IS NULL THEN RAISE EXCEPTION 'private admin/audit/inventory baseline was altered'; END IF;
+          END \$\$;"
+      - name: Reapply migration after rollback rehearsal
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000600_kp_marketplace_transactions.sql
