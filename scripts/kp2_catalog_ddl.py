@@ -16,7 +16,7 @@ from pathlib import Path
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "privilege",
+    "database_acl", "default_acl", "privilege",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -73,7 +73,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
         # Role ownership is not applicable to role records. Object ownership
         # remains fail-closed until the dedicated ownership renderer is added.
-        if kind not in ("role", "role_membership", "database_acl") and "owner" in item and item["owner"] is not None:
+        if kind not in ("role", "role_membership", "database_acl", "default_acl") and "owner" in item and item["owner"] is not None:
             raise UnsupportedCatalog(
                 f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
                 "explicit ownership is not yet reconstructable"
