@@ -327,23 +327,9 @@ unsupported_catalog AS (
       AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
   UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog',
-    'family','user_mapping','identity',coalesce(r.rolname,'PUBLIC') || '@' || srv.srvname,
-    'reason','user mapping DDL is not supported') AS item
-  FROM pg_user_mapping um JOIN pg_foreign_server srv ON srv.oid=um.umserver
-  LEFT JOIN pg_roles r ON r.oid=um.umuser
-  WHERE NOT EXISTS (SELECT 1 FROM pg_depend d
-    WHERE d.classid='pg_user_mapping'::regclass AND d.objid=um.oid
-      AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
-  UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog',
     'family','publication','identity',p.pubname,
     'reason','publication DDL is not supported') AS item
   FROM pg_publication p
-  UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog',
-    'family','subscription','identity',s.subname,
-    'reason','subscription DDL is not supported') AS item
-  FROM pg_subscription s
 ),
 captured_objects AS (
   SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
