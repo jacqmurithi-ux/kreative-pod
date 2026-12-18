@@ -78,3 +78,27 @@ extension-owned objects, partitioning, materialized-view state, or every
 dependency edge. The current workflow checks the refusal contract only.
 Successful executable export, isolated restore, full reconciliation and
 complete evidence manifests remain outstanding.
+
+
+## Expanded role, ACL and sequence catalog evidence
+
+The snapshot now emits non-system role attributes without password material,
+OID-independent privilege records expanded through PostgreSQL `aclexplode`
+(grantee, grantor, privilege and grant-option), explicit owners for enum/domain
+types and sequences, and sequence ownership dependencies (owning table and
+column, including dependency type). The fixture workflow asserts that role,
+privilege and sequence-ownership records are present.
+
+This is evidence capture, not yet faithful DDL reconstruction. The renderer
+continues to fail closed on role, membership, privilege, default-ACL,
+database-ACL and extension records. It must not infer that a target role exists,
+recreate privileged Supabase service roles, or flatten grantor/grant-option
+semantics. Sequence ownership is captured but not yet emitted as
+`ALTER SEQUENCE ... OWNED BY`; identity-sequence reconstruction is still
+blocked. Extension installation must verify target availability and exact
+version before emitting `CREATE EXTENSION`. Object ownership changes must be
+ordered after role availability and object creation.
+
+Consequently this change improves the source evidence but does not make the
+fixture a successful executable export or restore. The four-part recovery gate
+remains NOT PASSED.
