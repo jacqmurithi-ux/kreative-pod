@@ -560,7 +560,7 @@ def render(records: list[dict]) -> str:
     # Install extension prerequisites before extension-dependent objects.
     extension_names = set()
     extension_rank_by_name = {}
-    for edge in dependency_plan.ordering_edges:
+    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
         if edge["object_type"] == "extension":
             name = edge.get("object_name")
             rank = topological_rank.get(normalize_identity(edge["object_identity"]))
