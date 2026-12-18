@@ -142,7 +142,30 @@ def render(records: list[dict]) -> str:
         for role_name in (membership["granted_role"], membership["member"], membership["grantor"]):
             if role_name not in role_names:
                 raise UnsupportedCatalog(f"role membership: role {role_name} lacks classified role record")
-    for membership in sorted(by_kind["role_membership"], key=lambda x: (x["granted_role"], x["member"], x["grantor"])):
+    # A non-superuser grantor must already hold the granted role with
+    # ADMIN OPTION. Emit those prerequisite memberships before dependent grants.
+    pending = list(by_kind["role_membership"])
+    ordered_memberships = []
+    while pending:
+        ready = []
+        for candidate in pending:
+            grantor = candidate["grantor"]
+            prerequisite = next(
+                (m for m in pending
+                 if m is not candidate
+                 and m["granted_role"] == candidate["granted_role"]
+                 and m["member"] == grantor
+                 and m["admin_option"] is True),
+                None,
+            )
+            if prerequisite is None:
+                ordered_memberships.append(candidate)
+                ready.append(candidate)
+        if not ready:
+            raise UnsupportedCatalog("role memberships contain an unresolved or cyclic grantor dependency")
+        for item in ready:
+            pending.remove(item)
+    for membership in ordered_memberships:
         statements.append(
             f"GRANT {ident(membership['granted_role'])} TO {ident(membership['member'])} "
             f"WITH ADMIN {'TRUE' if membership['admin_option'] else 'FALSE'}, "
