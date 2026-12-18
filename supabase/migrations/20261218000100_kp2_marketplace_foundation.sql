@@ -484,6 +484,8 @@ returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
 as $
 declare v_attempt public.kp_payment_attempts%rowtype;
+  v_expected integer;
+  v_updated integer;
 begin
   select * into v_attempt from public.kp_payment_attempts
   where provider_reference=p_reference for update;
@@ -496,12 +498,17 @@ begin
   update public.kp_orders set status='paid' where id=v_attempt.order_id and status='awaiting_payment';
   update public.kp_creator_orders set status='paid' where order_id=v_attempt.order_id and status='awaiting_payment';
 
+  select count(distinct oi.variant_id) into v_expected
+  from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id
+  where co.order_id=v_attempt.order_id;
   update public.kp_variant_inventory i
     set on_hand=i.on_hand-oi.quantity,reserved=i.reserved-oi.quantity,updated_at=now()
   from public.kp_order_items oi
   join public.kp_creator_orders co on co.id=oi.creator_order_id
   where co.order_id=v_attempt.order_id and i.variant_id=oi.variant_id
     and i.reserved>=oi.quantity and i.on_hand>=oi.quantity;
+  get diagnostics v_updated = row_count;
+  if v_updated <> v_expected then raise exception 'Reserved inventory mismatch while finalizing paid order'; end if;
 
   insert into public.kp_webhook_events(event_key,event_type,payload,processed_at)
   values('paystack:'||p_reference,'charge.success',p_payload,now())
