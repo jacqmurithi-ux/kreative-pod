@@ -56,7 +56,8 @@ SUPPORTED_EDGE_SIGNATURES = {
 class DependencyPlan:
     prerequisite_edges: tuple[dict, ...]
     ordering_edges: tuple[dict, ...]
-    deferred_edges: tuple[dict, ...]
+    automatic_edges: tuple[dict, ...]
+    internal_edges: tuple[dict, ...]
     edge_counts: dict[str, int]
 
 def _required_text(row: dict, field: str, index: int) -> str:
@@ -71,7 +72,7 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
     """Validate every dependency row and classify it without dropping edges."""
     dependencies = [r for r in records if r.get("kind") == "dependency"]
     seen = set()
-    prerequisites, ordering, deferred = [], [], []
+    prerequisites, ordering, automatic, internal = [], [], [], []
     counts = Counter()
 
     for index, row in enumerate(dependencies, 1):
@@ -124,16 +125,17 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
         elif code == "n":
             ordering.append(row)
         elif code == "a":
-            deferred.append(row)
+            automatic.append(row)
         else:
-            # Internal edges remain in the evidence manifest, represented in
-            # deferred_edges so they are explicitly accounted for.
-            deferred.append(row)
+            # Internal edges are evidence-only relationships; they are
+            # retained and reconciled, never emitted as standalone DDL.
+            internal.append(row)
         counts[code] += 1
 
     return DependencyPlan(
         prerequisite_edges=tuple(prerequisites),
         ordering_edges=tuple(ordering),
-        deferred_edges=tuple(deferred),
+        automatic_edges=tuple(automatic),
+        internal_edges=tuple(internal),
         edge_counts=dict(sorted(counts.items())),
     )
