@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Renderer tests for composite types, partitions, materialized views and identity sequences."""
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+renderer = Path("scripts/kp2_catalog_ddl.py")
+role = {
+    "kind": "role", "name": "kp_adv_owner", "managed": True,
+    "superuser": False, "inherit": True, "create_role": False,
+    "create_database": False, "can_login": False, "replication": False,
+    "bypass_rls": False, "connection_limit": -1, "settings": [],
+}
+base = [
+    role,
+    {"kind": "schema", "name": "kp_adv", "owner": "kp_adv_owner", "acl": "{}"},
+    {"kind": "type", "schema": "kp_adv", "name": "job_label", "owner": "kp_adv_owner",
+     "type_kind": "c", "acl": "{}",
+     "definition": [{"name": "code", "type": "text", "collation": None},
+                    {"name": "priority", "type": "integer", "collation": None}]},
+    {"kind": "relation", "schema": "kp_adv", "name": "events", "owner": "kp_adv_owner",
+     "relkind": "p", "access_method": None, "is_partition": False,
+     "partition_key": "RANGE (occurred_on)", "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "events", "ordinal": 1,
+     "name": "event_id", "type": "bigint", "not_null": True, "default": None, "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "events", "ordinal": 2,
+     "name": "occurred_on", "type": "date", "not_null": True, "default": None, "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "events_2026", "owner": "kp_adv_owner",
+     "relkind": "r", "access_method": "heap", "is_partition": True,
+     "partition_parent": {"schema": "kp_adv", "name": "events"},
+     "partition_bound": "FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')",
+     "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "event_counts", "owner": "kp_adv_owner",
+     "relkind": "m", "view_definition": " SELECT count(*) AS total FROM kp_adv.events",
+     "materialized_view_populated": True, "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "owners", "owner": "kp_adv_owner",
+     "relkind": "r", "access_method": "heap", "is_partition": False,
+     "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "owners", "ordinal": 1,
+     "name": "id", "type": "bigint", "not_null": True, "default": None,
+     "identity": "d", "generated": "", "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "owners", "ordinal": 2,
+     "name": "label", "type": "text", "not_null": True, "default": None,
+     "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "sequence", "schema": "kp_adv", "name": "owners_id_seq", "owner": "kp_adv_owner",
+     "data_type": "bigint", "start": 1, "increment": 1, "min": 1,
+     "max": 9223372036854775807, "cache": 1, "cycle": False,
+     "owned_by": {"schema": "kp_adv", "table": "owners", "column": "id", "dependency_type": "i"}, "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "audit", "owner": "kp_adv_owner",
+     "relkind": "r", "access_method": "heap", "is_partition": False,
+     "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "audit", "ordinal": 1,
+     "name": "id", "type": "bigint", "not_null": True,
+     "default": "nextval('kp_adv.audit_seq'::regclass)", "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "sequence", "schema": "kp_adv", "name": "audit_seq", "owner": "kp_adv_owner",
+     "data_type": "bigint", "start": 1, "increment": 1, "min": 1,
+     "max": 9223372036854775807, "cache": 1, "cycle": False,
+     "owned_by": {"schema": "kp_adv", "table": "audit", "column": "id", "dependency_type": "a"}, "acl": "{}"},
+]
+
+def run_case(root, name, records, expected=0):
+    source, output = root / (name + ".jsonl"), root / (name + ".sql")
+    source.write_text("".join(json.dumps(x) + "\n" for x in records))
+    result = subprocess.run([sys.executable, str(renderer), "--input", str(source),
+                             "--output", str(output)], text=True, capture_output=True)
+    if result.returncode != expected:
+        raise AssertionError(f"{name}: expected rc={expected}, got {result.returncode}: {result.stderr}")
+    if expected:
+        if output.exists():
+            raise AssertionError(f"{name}: refusal left partial DDL")
+        return result.stderr
+    return output.read_text()
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    sql = run_case(root, "advanced-positive", base)
+    required = [
+        'CREATE TYPE "kp_adv"."job_label" AS ("code" text, "priority" integer)',
+        'PARTITION BY RANGE (occurred_on)',
+        'PARTITION OF "kp_adv"."events" FOR VALUES FROM',
+        'CREATE MATERIALIZED VIEW "kp_adv"."event_counts"',
+        'WITH DATA',
+        'GENERATED BY DEFAULT AS IDENTITY (START WITH 1 INCREMENT BY 1',
+        "pg_get_serial_sequence",
+        'CREATE SEQUENCE "kp_adv"."audit_seq"',
+        'OWNED BY "kp_adv"."audit"."id"',
+    ]
+    for token in required:
+        if token not in sql:
+            raise AssertionError(f"advanced renderer output missing {token!r}")
+    if 'CREATE SEQUENCE "kp_adv"."owners_id_seq"' in sql:
+        raise AssertionError("identity-owned sequence was independently created")
+
+    bad = [dict(x) for x in base]
+    bad = [x for x in base if not (x.get("kind") == "relation" and x.get("name") == "events_2026")]
+    bad.append(dict(base[6], partition_parent=None))
+    run_case(root, "partition-missing-parent", bad, expected=2)
+    bad = [x for x in base if not (x.get("kind") == "sequence" and x.get("name") == "owners_id_seq")]
+    run_case(root, "identity-missing-sequence", bad, expected=2)
+    bad = [dict(x) for x in base]
+    bad = [dict(x, definition=None) if x.get("kind") == "type" and x.get("type_kind") == "c" else x for x in bad]
+    run_case(root, "composite-missing-attributes", bad, expected=2)
+    bad = [dict(x) for x in base]
+    bad = [dict(x, materialized_view_populated=None) if x.get("kind") == "relation" and x.get("relkind") == "m" else x for x in bad]
+    run_case(root, "materialized-view-missing-state", bad, expected=2)
+
+print("composite_partition_materialized_view_identity_sequence_rendering=passed")
+print("partition_identity_composite_materialized_negative_cases=passed")
