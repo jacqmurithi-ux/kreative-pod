@@ -1,42 +1,49 @@
-# KP2 schema export and isolated restore rehearsal
+# KP2 Supabase schema export and isolated recovery rehearsal
 
-**Status:** workflow added for review; not yet executed. PR #10 remains Draft.
+**Status:** workflow implementation committed for review; credential-protected execution and recovery evidence are still pending. PR #10 remains Draft.
 
 ## Safety contract
 
-- This workflow is manual-only. It does not run on pull-request events or pushes.
-- It uses the repository secret `KP_SCHEMA_READONLY_DATABASE_URL`; no database URL or credential is stored in Git.
-- The source connection must use a dedicated database role that is not superuser, cannot create databases or roles, cannot replicate, and cannot bypass RLS.
-- Export uses `pg_dump --schema-only`; it does not issue application DDL/DML or change production objects.
-- Restore target is a disposable `postgres:17.11` container bound to loopback on the GitHub-hosted runner.
-- No Union test project URL or credential is used. The existing Timau Union FC shop is not referenced.
-- Artifact retention is one day. Schema dumps can contain proprietary function definitions and should be treated as restricted repository evidence.
+- Manual dispatch only. It does not run on pull-request events or pushes.
+- Source credential is the repository Actions secret `KP_SCHEMA_READONLY_DATABASE_URL`. No connection string or credential is stored in Git or passed as a workflow input.
+- Source must report PostgreSQL 17.11 exactly. The source role must not be superuser, CREATEDB, CREATEROLE, replication-capable, or BYPASSRLS. Connections require TLS and set `default_transaction_read_only=on`.
+- Source operations are catalogue reads and `pg_dump --schema-only`; no application DDL/DML is issued against the source.
+- Restore target is a disposable `supabase/postgres:17.11.0.029` container bound to runner loopback. The image digest and server version are recorded. The workflow fails if the image is not PostgreSQL 17.11.
+- Auth and Storage managed schemas are excluded from this application-schema dump. Auth users, sessions, Storage objects, database table data, project settings, secrets, and external integrations are not exported.
+- Union test project, production application data, and the existing Timau Union FC shop are not targets. No checkout, Paystack, payout, migration, or production write is performed.
+- Artifacts are restricted evidence and retained for seven days. Schema dumps may contain proprietary function definitions.
+
+## Recovery checks implemented
+
+1. Verify the protected source secret exists without printing it.
+2. Assert exact PostgreSQL 17.11 and the source role's prohibited privilege attributes.
+3. Capture source role attributes, role memberships, extension names/versions/schemas, and schema inventory.
+4. Export the application schema in custom format while excluding Supabase-managed `auth` and `storage` schemas.
+5. Start the pinned Supabase PostgreSQL image and record its immutable pulled digest.
+6. Assert the target is PostgreSQL 17.11 and every source extension version is available in the target image.
+7. Require every source non-system role to exist in the clean Supabase target. Missing roles stop the run; the workflow does not silently invent role mappings or replay privileged memberships.
+8. Restore with owner changes disabled, then compare sorted object inventories for schemas, relations, functions, policies, triggers, and constraints.
+9. Compare installed extension names, versions, and schemas; verify source checksums; produce restore checksums.
+10. Upload logs, inventories, archive TOC, source dump, restore results, metadata, and checksums even on failure where evidence exists.
 
 ## Run procedure
 
-1. A repository administrator creates `KP_SCHEMA_READONLY_DATABASE_URL` as an Actions secret. It must identify a dedicated least-privilege read-only database role; do not use a service-role or owner credential.
-2. Confirm network access is limited to the GitHub runner's approved route and that the role has sufficient catalogue visibility for the intended schema scope.
-3. Open Actions → **KP2 schema export and isolated restore** → Run workflow.
+1. A repository administrator must create `KP_SCHEMA_READONLY_DATABASE_URL` as an Actions secret. It must identify a dedicated least-privilege read-only database role—not a service-role, project owner, or superuser credential.
+2. Confirm the role can read the required PostgreSQL catalogues and dump the intended application schemas. Do not broaden privileges merely to make the job pass without reviewing the exact grant.
+3. Open Actions → **KP2 Supabase schema export and isolated recovery** → Run workflow.
 4. Explicitly confirm the read-only source assertion and isolated restore input.
-5. Inspect the job log and download the short-lived artifact. Never paste the connection URL into workflow inputs or logs.
-6. Verify `SHA256SUMS`, `RESTORE-SHA256SUMS`, the archive TOC comparison and PostgreSQL version evidence before declaring a pass.
+5. Inspect the complete job logs and download the restricted artifact. Never paste the connection URL into workflow inputs, issue comments, or logs.
+6. Verify `SHA256SUMS`, `RESTORE-SHA256SUMS`, the object/extension diffs, source/target version evidence, and image digest. Preserve failed runs too; a failed restore is a compatibility finding, not a pass.
 
-## Fail-closed behaviour
+## Fail-closed behaviour and known limitations
 
-The job stops if the secret is missing, the source is not PostgreSQL 17.x, the connected role has elevated role attributes, the dump is empty, restore fails, or the restored archive TOC differs. A failed run is evidence of an unresolved compatibility or privilege issue, not a successful backup.
-
-## Known coverage limitations — not a production baseline certification
-
-This first workflow deliberately does **not** claim a complete Supabase recovery package:
-
-- `pg_dump --schema-only` captures database object definitions visible to the connected role, but not table data, Auth users, Storage objects, project settings, secrets, cron/network service state, or external provider configuration.
-- The role inventory is descriptive only; it does not export password hashes, role memberships, ownership, or a restorable global-role script.
-- `--no-owner` avoids replaying production ownership on the isolated target. ACLs are retained by default, but restoration can fail if referenced roles or Supabase-managed schemas/extensions are absent.
-- The generic PostgreSQL 17.11 image does not contain every Supabase-managed extension. An extension/managed-schema failure must remain a failed rehearsal; do not work around it by silently excluding objects.
-- PostgreSQL 17.x is checked here. Exact minor/build and extension parity must be separately asserted before the export can serve as a production-baseline recovery artifact.
-
-Therefore this is an automated export-and-restore **capability rehearsal**, not proof of a complete production schema backup or permission to import anything into the Union test or production projects. A full baseline still needs an approved Supabase-compatible restore image/environment, complete roles/ACL/dependency capture, exact extension parity, and independent object-level reconciliation.
+- Missing secret, non-17.11 source, elevated source role, dump failure, unavailable extension version, missing source role, restore failure, object inventory difference, extension inventory difference, or checksum failure blocks the gate.
+- Role attributes and memberships are exported as evidence, but not replayed. The clean Supabase image must already contain every source role; custom-role reconstruction and exact membership/ACL reconciliation remain separate work before this can be called a complete permission recovery.
+- The source dump excludes Auth and Storage schemas and does not include their underlying users, sessions, or objects. Supabase's own `db dump` documentation similarly distinguishes the default schema dump from data and custom-role exports. See [Supabase CLI db dump](https://supabase.com/docs/reference/cli/supabase-config) and [platform backup scope](https://supabase.com/docs/guides/platform/backups).
+- Supabase-managed schemas and extensions are version-sensitive. The official self-hosted Postgres image supplies Supabase-specific roles and extensions, but a generic image tag is not proof of parity with the managed production service. See [Supabase Postgres image](https://hub.docker.com/r/supabase/postgres) and [self-hosted Docker guidance](https://supabase.com/docs/guides/self-hosting/docker).
+- The pinned Supabase image is an isolated compatibility target, not a full clone of Supabase's managed control plane. It does not recreate Auth service state, Storage objects, project configuration, secrets, network/cron integrations, or provider state.
+- A successful run will prove only the defined application-schema recovery slice against that exact image digest. It will not certify complete production disaster recovery or authorize loading any migration into either existing project.
 
 ## Release boundary
 
-No production writes, no Union test changes, no migration application, no rollback, no reapplication, no checkout, no Paystack, and no payouts are performed by this workflow. PR #10 must remain open and Draft.
+No production writes, no Union test changes, no migration application, no rollback/reapplication, no checkout, no Paystack, and no payouts. PR #10 must remain open and Draft.
