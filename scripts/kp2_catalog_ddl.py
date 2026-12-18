@@ -576,6 +576,8 @@ def render(records: list[dict]) -> str:
         )
     allowed_database_privileges = {"CONNECT", "CREATE", "TEMPORARY"}
     for item in by_kind.get("privilege", []):
+        if item.get("object_type") != "database":
+            continue
         privilege = item.get("privilege")
         grantee = item.get("grantee")
         grantor = item.get("grantor")
@@ -597,6 +599,59 @@ def render(records: list[dict]) -> str:
             + literal(grant) + ", current_database(), " + literal(grantor)
             + "); END $kp2dbgrant$;"
         )
+
+    allowed_object_privileges = {
+        "schema": {"USAGE", "CREATE"},
+        "relation": {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"},
+        "sequence": {"USAGE", "SELECT", "UPDATE"},
+        "column": {"SELECT", "INSERT", "UPDATE", "REFERENCES"},
+        "type": {"USAGE"},
+        "routine": {"EXECUTE"},
+    }
+    for item in by_kind.get("privilege", []):
+        object_type = item.get("object_type")
+        if object_type == "database":
+            continue
+        allowed = allowed_object_privileges.get(object_type)
+        privilege = item.get("privilege")
+        if allowed is None or privilege not in allowed:
+            raise UnsupportedCatalog(f"object privilege: unsupported {object_type!r} privilege {privilege!r}")
+        schema = item.get("schema")
+        object_name = item.get("object_name")
+        grantee = item.get("grantee")
+        grantor = item.get("grantor")
+        if not isinstance(grantor, str) or grantor not in role_by_name:
+            raise UnsupportedCatalog(f"object privilege: grantor {grantor!r} is not classified")
+        if not isinstance(grantee, str) or (grantee != "PUBLIC" and grantee not in role_by_name):
+            raise UnsupportedCatalog(f"object privilege: grantee {grantee!r} is not classified")
+        if type(item.get("grantable")) is not bool:
+            raise UnsupportedCatalog("object privilege: grantable must be a JSON boolean")
+        if object_type == "schema":
+            if not isinstance(object_name, str) or not object_name:
+                raise UnsupportedCatalog("schema privilege: schema identity is missing")
+            target = f"ON SCHEMA {ident(object_name)}"
+            grant_prefix = f"GRANT {privilege} {target} TO"
+        elif object_type in ("relation", "sequence", "type"):
+            if not isinstance(schema, str) or not schema or not isinstance(object_name, str) or not object_name:
+                raise UnsupportedCatalog(f"{object_type} privilege: object identity is incomplete")
+            target_kind = {"relation": "TABLE", "sequence": "SEQUENCE", "type": "TYPE"}[object_type]
+            grant_prefix = f"GRANT {privilege} ON {target_kind} {qname(schema, object_name)} TO"
+        elif object_type == "column":
+            subobject = item.get("subobject")
+            if not isinstance(schema, str) or not schema or not isinstance(object_name, str) or not object_name or not isinstance(subobject, str) or not subobject:
+                raise UnsupportedCatalog("column privilege: table/column identity is incomplete")
+            grant_prefix = f"GRANT {privilege} ({ident(subobject)}) ON TABLE {qname(schema, object_name)} TO"
+        else:
+            subobject = item.get("subobject")
+            if not isinstance(schema, str) or not schema or not isinstance(object_name, str) or not object_name or not isinstance(subobject, str):
+                raise UnsupportedCatalog("routine privilege: routine identity is incomplete")
+            grant_prefix = f"GRANT {privilege} ON ROUTINE {qname(schema, object_name)}({subobject}) TO"
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        grant_sql = grant_prefix + " " + recipient
+        if item["grantable"]:
+            grant_sql += " WITH GRANT OPTION"
+        grant_sql += f" GRANTED BY {ident(grantor)}"
+        statements.append(f"SET ROLE {ident(grantor)};\\n{grant_sql};\\nRESET ROLE;")
 
     # ALTER DEFAULT PRIVILEGES has no GRANTED BY clause. Preserve exact
     # grantors by supporting only ACL entries granted by the default owner.
