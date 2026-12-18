@@ -59,6 +59,26 @@ base = [
      "max": 9223372036854775807, "cache": 1, "cycle": False,
      "owned_by": {"schema": "kp_adv", "table": "audit", "column": "id", "dependency_type": "a"}, "acl": "{}"},
 ]
+# A foreign key's referenced unique/primary-key index is a prerequisite.
+# The renderer must map that index identity back to its atomic constraint DDL.
+base.extend([
+    {"kind": "relation", "schema": "kp_adv", "name": "jobs", "owner": "kp_adv_owner",
+     "relkind": "r", "access_method": "heap", "is_partition": False,
+     "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "jobs", "ordinal": 1,
+     "name": "id", "type": "bigint", "not_null": True, "default": None, "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "jobs", "ordinal": 2,
+     "name": "owner_id", "type": "bigint", "not_null": True, "default": None, "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "constraint", "schema": "kp_adv", "relation": "owners", "name": "owners_pkey",
+     "type": "p", "definition": "PRIMARY KEY (id)", "validated": True},
+    {"kind": "constraint", "schema": "kp_adv", "relation": "jobs", "name": "jobs_owner_id_fkey",
+     "type": "f", "definition": "FOREIGN KEY (owner_id) REFERENCES kp_adv.owners(id)", "validated": True},
+    {"kind": "dependency", "object_type": "table constraint", "object_schema": "kp_adv",
+     "object_name": None, "object_identity": "jobs_owner_id_fkey on kp_adv.jobs", "object_sub_id": 0,
+     "referenced_type": "index", "referenced_schema": "kp_adv", "referenced_name": "owners_pkey",
+     "referenced_identity": "kp_adv.owners_pkey", "referenced_sub_id": 0,
+     "dependency_type": "n", "object_captured": True, "referenced_captured": True},
+])
 
 def run_case(root, name, records, expected=0):
     source, output = root / (name + ".jsonl"), root / (name + ".sql")
@@ -92,6 +112,8 @@ with tempfile.TemporaryDirectory() as temp:
             raise AssertionError(f"advanced renderer output missing {token!r}")
     if 'CREATE SEQUENCE "kp_adv"."owners_id_seq"' in sql:
         raise AssertionError("identity-owned sequence was independently created")
+    if sql.index('ADD CONSTRAINT "owners_pkey"') > sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"'):
+        raise AssertionError("foreign key was emitted before its referenced primary-key index")
 
     bad = [dict(x) for x in base]
     bad = [x for x in base if not (x.get("kind") == "relation" and x.get("name") == "events_2026")]
