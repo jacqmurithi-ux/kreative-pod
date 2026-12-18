@@ -168,7 +168,12 @@ with tempfile.TemporaryDirectory() as tmp:
     partial_event_input.write_text("\n".join(json.dumps(x) for x in event_records[:-1]) + "\n")
     partial_event_run = subprocess.run([sys.executable, str(renderer), "--input", str(partial_event_input),
         "--output", str(partial_event_output)], text=True, capture_output=True)
-    if partial_event_run.returncode != 0 or "target has event triggers absent from source snapshot" in partial_event_output.read_text():
+    if partial_event_run.returncode != 0:
+        raise SystemExit(
+            "partial event-trigger fixture failed to render: "
+            f"rc={partial_event_run.returncode}, stderr={partial_event_run.stderr!r}"
+        )
+    if "target has event triggers absent from source snapshot" in partial_event_output.read_text():
         raise SystemExit("partial event-trigger fixture incorrectly asserted complete target inventory")
 
     def event_refusal(label, mutate, phrase):
