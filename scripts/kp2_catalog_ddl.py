@@ -98,6 +98,10 @@ def render(records: list[dict]) -> str:
         if scope not in (None, "full_catalog"):
             raise UnsupportedCatalog(f"snapshot manifest has unsupported scope {scope!r}")
         if scope == "full_catalog":
+            if len(by_kind["event_trigger_inventory"]) != 1:
+                raise UnsupportedCatalog(
+                    "full catalog snapshot manifest requires an event-trigger inventory marker"
+                )
             required_families = {
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
