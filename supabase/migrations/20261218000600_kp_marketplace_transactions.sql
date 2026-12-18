@@ -385,6 +385,20 @@ begin
  return jsonb_build_object('case_id',c.id,'action',p_action);
 end $;
 
+
+create or replace function public.kp_list_payment_reconciliations(p_status text default null)
+returns setof public.kp_payment_reconciliations
+language plpgsql security definer set search_path='' as $
+begin
+ if auth.uid() is null or not private.kp_is_marketplace_admin() then
+  raise exception 'marketplace administrator access required' using errcode='42501';
+ end if;
+ return query select * from public.kp_payment_reconciliations
+  where p_status is null or status=p_status order by opened_at desc limit 250;
+end $;
+revoke all on function public.kp_list_payment_reconciliations(text) from public,anon;
+grant execute on function public.kp_list_payment_reconciliations(text) to authenticated,service_role;
+
 create or replace function public.kp_reconciliation_alert_after_insert()
 returns trigger language plpgsql security definer set search_path='' as $
 begin
