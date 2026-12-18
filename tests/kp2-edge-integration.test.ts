@@ -1,9 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handleCheckoutRequest } from "../supabase/functions/checkout/index.ts";
+import { handleExpiryRequest } from "../supabase/functions/checkout-expiry/index.ts";
 
 const api = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const secret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET")!;
+const expirySecret = Deno.env.get("KP_EXPIRY_JOB_SECRET")!;
 const db = createClient(api, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 let mockMode = "success";
@@ -68,7 +70,7 @@ async function webhook(reference: string, signature?: string) {
 }
 
 Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retries and stock safety", async () => {
-  if (!api || !serviceKey || !secret) throw new Error("Local Supabase and test secrets must be provided");
+  if (!api || !serviceKey || !secret || !expirySecret) throw new Error("Local Supabase and test secrets must be provided");
   startMock();
   try {
     // A connection failure during initialization must cancel the order and release its reservation.
@@ -131,8 +133,13 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
       .update({ expires_at: new Date(Date.now() - 60_000).toISOString() })
       .eq("provider_reference", lateRef);
     if (expirySetupError) throw expirySetupError;
-    const { data: expiryCount, error: expiryError } = await db.rpc("kp_expire_unpaid_checkouts", { p_limit: 100 });
-    if (expiryError || expiryCount !== 1) throw new Error(`Expiry worker did not expire exactly one checkout: ${expiryError?.message ?? expiryCount}`);
+    const unauthorizedExpiry = await handleExpiryRequest(new Request("http://local/functions/v1/checkout-expiry", { method: "POST" }));
+    if (unauthorizedExpiry.status !== 401) throw new Error("Unauthenticated expiry worker request was accepted");
+    const expiryResponse = await handleExpiryRequest(new Request("http://local/functions/v1/checkout-expiry", {
+      method: "POST", headers: { authorization: `Bearer ${expirySecret}`, "content-type": "application/json" }, body: JSON.stringify({ limit: 100 }),
+    }));
+    const expiryResult = await expiryResponse.json();
+    if (expiryResponse.status !== 200 || expiryResult.expired_count !== 1) throw new Error(`Expiry worker did not expire exactly one checkout: ${expiryResult.error ?? expiryResult.expired_count}`);
     const { data: expiredAttempt } = await db.from("kp_payment_attempts").select("status,order_id").eq("provider_reference", lateRef).single();
     const { data: expiredOrder } = await db.from("kp_orders").select("status").eq("id", expiredAttempt!.order_id).single();
     const { data: expiredStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", lateVariant).single();
