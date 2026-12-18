@@ -179,6 +179,21 @@ with tempfile.TemporaryDirectory() as tmp:
             "partial event-trigger fixture unexpectedly emitted target-inventory guard:\\n"
             + partial_event_sql
         )
+    incomplete_manifest_records = event_records[:-1] + [
+        {"kind":"snapshot_manifest","format_version":1,"complete_families":["event_trigger"]}
+    ]
+    incomplete_manifest_input = tmp / "event-trigger-manifest-without-inventory.jsonl"
+    incomplete_manifest_output = tmp / "event-trigger-manifest-without-inventory.sql"
+    incomplete_manifest_input.write_text(
+        "\\n".join(json.dumps(x) for x in incomplete_manifest_records) + "\\n"
+    )
+    incomplete_manifest_run = subprocess.run([
+        sys.executable, str(renderer), "--input", str(incomplete_manifest_input),
+        "--output", str(incomplete_manifest_output)
+    ], text=True, capture_output=True)
+    if (incomplete_manifest_run.returncode != 2 or incomplete_manifest_output.exists()
+            or "requires an event-trigger inventory marker" not in incomplete_manifest_run.stderr):
+        raise SystemExit("complete snapshot manifest without event-trigger inventory evidence did not fail closed")
 
     def event_refusal(label, mutate, phrase):
         bad = [dict(x) for x in event_records]
