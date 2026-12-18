@@ -76,6 +76,18 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
           SUPABASE_ANON_KEY="$ANON_KEY" \
           deno test --allow-all tests/kp2-edge-integration.test.ts
+      - name: Rehearse three durable scheduler cycles and inspect persisted run records
+        env:
+          KP_EXPIRY_JOB_SECRET: local_expiry_job_secret
+          KP_EXPIRY_WATCHDOG_SECRET: local_watchdog_secret
+          KP_ENVIRONMENT: LOCAL-SCHEDULER-REHEARSAL
+        run: |
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          KP_EXPIRY_JOB_SECRET="$KP_EXPIRY_JOB_SECRET" \
+          KP_EXPIRY_WATCHDOG_SECRET="$KP_EXPIRY_WATCHDOG_SECRET" \
+          deno test --allow-env --allow-net tests/kp2-scheduler-rehearsal.test.ts
       - name: Verify concurrent last-unit checkout cannot oversell
         run: bash tests/kp2-concurrent-checkout.sh
       - name: Stop isolated local Supabase stack
