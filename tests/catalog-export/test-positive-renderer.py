@@ -177,8 +177,11 @@ with tempfile.TemporaryDirectory() as tmp:
         'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA',
         "target has event triggers absent from source snapshot",
     )
-    if any(token not in event_sql for token in required_event_tokens):
-        raise SystemExit(f"event trigger DDL missing required state/function/tag: {event_sql}")
+    missing_event_tokens = [token for token in required_event_tokens if token not in event_sql]
+    if missing_event_tokens:
+        raise SystemExit(
+            f"event trigger DDL missing tokens {missing_event_tokens!r}: {event_sql}"
+        )
     if event_sql.index("CREATE OR REPLACE FUNCTION") > event_sql.index("CREATE EVENT TRIGGER"):
         raise SystemExit("event trigger was emitted before its referenced function")
     state_clause = 'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA'
