@@ -192,7 +192,7 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     if (lateSuccess.status !== 200) throw new Error(`Late successful payment was not acknowledged: ${lateSuccess.status}`);
     const { data: lateAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateRef).single();
     const { data: lateOrder } = await db.from("kp_orders").select("status").eq("id", expiredAttempt!.order_id).single();
-    const { data: lateCase } = await db.from("kp_payment_reconciliations").select("id,status,case_type,amount_kes,currency").eq("provider_reference", lateRef).single();
+    const { data: lateCase } = await db.from("kp_payment_reconciliations").select("id,order_id,provider_reference,status,case_type,amount_kes,currency").eq("provider_reference", lateRef).single();
     const { data: lateStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", lateVariant).single();
     if (lateAttempt?.status !== "late_succeeded" || lateOrder?.status !== "cancelled" || lateCase?.status !== "pending" || lateCase?.case_type !== "late_success_after_expiry" || lateCase?.amount_kes !== 500 || lateCase?.currency !== "KES" || lateStock?.reserved !== 0 || lateStock?.on_hand !== 3) {
       throw new Error("Late payment was not safely queued without consuming stock or reopening the cancelled order");
@@ -261,9 +261,9 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     const { data: refundCase } = await db.from("kp_payment_reconciliations")
       .select("status,reviewed_by,authorized_by,resolved_by,provider_refund_reference")
       .eq("id", lateCase.id).single();
-    const { data: refundedOrder } = await db.from("kp_orders").select("status").eq("id", lateCase.orderId).single();
-    const { data: reversedAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateCase.reference).single();
-    const { data: refundedCreatorOrders } = await db.from("kp_creator_orders").select("status").eq("order_id", lateCase.orderId);
+    const { data: refundedOrder } = await db.from("kp_orders").select("status").eq("id", lateCase.order_id).single();
+    const { data: reversedAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateCase.provider_reference).single();
+    const { data: refundedCreatorOrders } = await db.from("kp_creator_orders").select("status").eq("order_id", lateCase.order_id);
     if (refundCase?.status !== "refunded" || refundCase.reviewed_by !== financeReviewer.id ||
         refundCase.authorized_by !== financeAuthorizer.id || refundCase.resolved_by !== financeConfirmer.id ||
         refundCase.provider_refund_reference !== "RFD-KP2-LOCAL-001" ||
