@@ -38,11 +38,11 @@ jobs:
       - name: Assert schema, RLS and atomic inventory primitives
         env:
           PGPASSWORD: postgres
-        run: psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-assertions.sql
+        run: psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-assertions.sql
       - name: Verify multi-creator checkout, server prices, payment idempotency and failed-payment release
         env:
           PGPASSWORD: postgres
-        run: psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-checkout-assertions.sql
+        run: psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-checkout-assertions.sql
       - name: Verify concurrent last-unit checkout cannot oversell
         run: bash tests/kp2-concurrent-checkout.sh
       - name: Stop isolated local Supabase stack
