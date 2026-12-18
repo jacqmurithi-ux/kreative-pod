@@ -55,13 +55,20 @@ jobs:
         run: |
           set -euo pipefail
           cat > /tmp/kp2-role-membership.jsonl <<'JSONL'
-          {"kind":"role","name":"kp2_test_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
-          {"kind":"role","name":"kp2_test_reader","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
-          {"kind":"role","name":"kp2_test_member","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_reader","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_member","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_grantor","managed":false,"superuser":true,"inherit":false,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":true,"connection_limit":-1,"settings":[]}
           {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"kp2_test_grantor","admin_option":true,"inherit_option":true,"set_option":true}
           {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
           JSONL
+          cat > /tmp/kp2-role-bootstrap.jsonl <<'JSONL'
+          {"kind":"role","name":"kp2_test_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_reader","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_member","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          JSONL
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-bootstrap.jsonl --output /tmp/kp2-role-bootstrap.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-bootstrap.sql
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_test_grantor WITH SUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION BYPASSRLS CONNECTION LIMIT -1"
           # Explicit fixture scaffolding: establish ADMIN OPTION for the designated
           # grantor before KP2 emits any GRANTED BY kp2_test_grantor statement.
@@ -185,6 +192,8 @@ jobs:
           name: kp2-independent-cluster-evidence
           if-no-files-found: ignore
           path: |
+            /tmp/kp2-role-bootstrap.jsonl
+            /tmp/kp2-role-bootstrap.sql
             /tmp/kp2-role-membership.jsonl
             /tmp/kp2-role-membership.sql
             /tmp/kp2-role-membership-grantor-precondition.actual
