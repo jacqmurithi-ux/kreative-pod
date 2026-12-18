@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege", "dependency",
+    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege", "dependency", "default_acl", "default_privilege",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -312,6 +312,51 @@ def ordered_views(relations: list[dict]) -> list[dict]:
     return ordered
 
 
+def render_default_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
+    role_names = {r.get("name") for r in by_kind.get("role", [])}
+    valid = {
+        "TABLES": {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"},
+        "SEQUENCES": {"USAGE", "SELECT", "UPDATE"},
+        "FUNCTIONS": {"EXECUTE"},
+        "TYPES": {"USAGE"},
+        "SCHEMAS": {"USAGE", "CREATE"},
+    }
+    raw = by_kind.get("default_acl", [])
+    expanded = by_kind.get("default_privilege", [])
+    for acl in raw:
+        owner, schema, objtype = acl.get("owner"), acl.get("schema"), acl.get("object_type")
+        mapped = {"r":"TABLES","S":"SEQUENCES","f":"FUNCTIONS","T":"TYPES","n":"SCHEMAS"}.get(objtype)
+        if not any(p.get("owner") == owner and p.get("schema") == schema
+                   and p.get("object_type") == mapped for p in expanded):
+            raise UnsupportedCatalog(f"default ACL for role {owner!r}, schema {schema!r}, class {objtype!r}: expanded entries missing")
+    statements = []
+    for p in sorted(expanded, key=lambda x:(x.get("owner") or "",x.get("schema") or "",x.get("object_type") or "",
+                                             x.get("grantee") or "",x.get("privilege") or "")):
+        owner, grantor, grantee = p.get("owner"), p.get("grantor"), p.get("grantee")
+        schema, objtype, privilege = p.get("schema"), p.get("object_type"), p.get("privilege")
+        if owner not in role_names or grantor != owner:
+            raise UnsupportedCatalog(f"default ACL grantor {grantor!r} does not match captured creator role {owner!r}")
+        if objtype not in valid or privilege not in valid[objtype]:
+            raise UnsupportedCatalog(f"default ACL object/privilege {objtype!r}.{privilege!r} unsupported")
+        if grantee != "PUBLIC" and grantee not in role_names:
+            raise UnsupportedCatalog(f"default ACL grantee role {grantee!r} missing from snapshot")
+        if grantee == owner:
+            continue
+        if objtype == "SCHEMAS" and schema is not None:
+            raise UnsupportedCatalog("schema default privileges cannot be scoped IN SCHEMA")
+        if schema is not None and (not isinstance(schema, str) or not schema):
+            raise UnsupportedCatalog("default ACL schema name malformed")
+        prefix = f"ALTER DEFAULT PRIVILEGES FOR ROLE {ident(owner)}"
+        if schema is not None:
+            prefix += f" IN SCHEMA {ident(schema)}"
+        to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
+        statements.append(
+            f"SET ROLE {ident(owner)}; {prefix} GRANT {privilege} ON {objtype} TO {to_sql}{grant_option}; RESET ROLE;"
+        )
+    return statements
+
+
 def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
     # These catalog edges are represented by the renderer's explicit object order:
     # types/sequences -> tables -> constraints/indexes -> views -> routines/triggers.
@@ -363,7 +408,7 @@ def render(records: list[dict]) -> str:
         by_kind[kind].append(item)
 
     # Default ACLs, database ACLs, event triggers, and extensions remain fail-closed.
-    for kind in ("default_acl", "database_acl", "event_trigger", "extension"):
+    for kind in ("database_acl", "event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
@@ -544,6 +589,7 @@ def render(records: list[dict]) -> str:
 
     statements.extend(render_owners(by_kind))
     statements.extend(render_privileges(by_kind.get("privilege", []), by_kind))
+    statements.extend(render_default_privileges(by_kind))
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
 
