@@ -287,6 +287,14 @@ with tempfile.TemporaryDirectory() as tmp:
          "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_base_ext",
          "referenced_identity":"kp2_base_ext","referenced_sub_id":0,"dependency_type":"n",
          "object_captured":True,"referenced_captured":True},
+        {"kind":"extension","name":"zheap_ext","version":"1.0","schema":"kp2_extensions",
+         "owner":"kp2_extension_owner","relocatable":True},
+        {"kind":"access_method","name":"zheap","type":"t","handler":"zheap_tableam_handler(internal)"},
+        {"kind":"dependency","object_type":"access method","object_schema":None,
+         "object_name":"zheap","object_identity":"zheap","object_sub_id":0,
+         "referenced_type":"extension","referenced_schema":None,"referenced_name":"zheap_ext",
+         "referenced_identity":"zheap_ext","referenced_sub_id":0,"dependency_type":"e",
+         "object_captured":True,"referenced_captured":True},
     ]
     extension_input = tmp / "extension-prerequisite.jsonl"
     extension_output = tmp / "extension-prerequisite.sql"
@@ -307,6 +315,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("extension-owned routine was incorrectly emitted as standalone DDL")
     if extension_sql.index("CREATE SCHEMA") > extension_sql.index("CREATE EXTENSION"):
         raise SystemExit("extension prerequisite was emitted before its required schema")
+    if extension_sql.index('CREATE EXTENSION IF NOT EXISTS "zheap_ext"') > extension_sql.index("FROM pg_am am WHERE am.amname='zheap'"):
+        raise SystemExit("extension-owned access method was checked before its provider extension")
 
     bad_extension_records = [dict(x) for x in extension_records]
     bad_extension_records[-1]["referenced_name"] = "missing_extension"
