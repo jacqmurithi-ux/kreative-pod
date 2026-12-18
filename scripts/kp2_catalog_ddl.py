@@ -143,6 +143,11 @@ def render(records: list[dict]) -> str:
             continue
         if kind != "r":
             raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}; partitioned tables require explicit partition-bound reconstruction")
+        if rel.get("access_method") != "heap":
+            raise UnsupportedCatalog(
+                f"relation {schema}.{name}: access method {rel.get('access_method')!r} "
+                "is unsupported; only explicitly captured heap tables can be rendered"
+            )
         require_default_acl(rel, f"relation {schema}.{name}")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
         if not cols:
@@ -161,7 +166,7 @@ def render(records: list[dict]) -> str:
                 part += " NOT NULL"
             defs.append(part)
         prefix = "CREATE TABLE" if kind == "r" else "CREATE TABLE"
-        statements.append(f"{prefix} {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n);")
+        statements.append(f"{prefix} {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n) USING heap;")
         if rel.get("rls_enabled"):
             statements.append(f"ALTER TABLE {qname(schema, name)} ENABLE ROW LEVEL SECURITY;")
         if rel.get("rls_forced"):
