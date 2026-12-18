@@ -1,5 +1,12 @@
 name: KP2 narrow positive DDL round-trip
 on:
+  push:
+    branches: [feat/catalog-exporter-ownership-acl-fixture]
+    paths:
+      - "scripts/kp2_catalog_ddl.py"
+      - "tests/catalog-export/positive*"
+      - "tests/catalog-export/test-positive-renderer.py"
+      - ".github/workflows/kp2-catalog-positive.yml"
   pull_request:
     branches: [main]
     paths:
