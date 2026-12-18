@@ -37,7 +37,7 @@ export async function handleExpiryRequest(req: Request) {
   if (error) {
     const correlationId = crypto.randomUUID();
     console.error("checkout expiry worker failed", { correlation_id: correlationId, error_code: error.code ?? "unknown" });
-    await sendOperationalAlert({
+    const alertDelivered = await sendOperationalAlert({
       event: "expiry_invocation_failed",
       severity: "critical",
       environment: Deno.env.get("KP_ENVIRONMENT") ?? "UNLABELLED",
@@ -46,7 +46,19 @@ export async function handleExpiryRequest(req: Request) {
       summary: "Unpaid checkout expiry worker failed; scheduler retry is required.",
       attributes: { error_code: /^[A-Z0-9_]{1,20}$/.test(error.code ?? "") ? error.code! : "unknown" },
     });
-    return json({ error: "Expiry worker failed", correlation_id: correlationId }, 500);
+    if (!alertDelivered) {
+      // Do not recursively emit another webhook alert when the receiver is unavailable.
+      // Preserve a redacted, searchable signal for the scheduler/platform log collector.
+      console.error("checkout expiry failure alert was not delivered", {
+        correlation_id: correlationId,
+        alert_event: "expiry_invocation_failed",
+      });
+    }
+    return json({
+      error: "Expiry worker failed",
+      correlation_id: correlationId,
+      alert_delivery: alertDelivered ? "acknowledged" : "not_acknowledged",
+    }, 500);
   }
   return json({ expired_count: data, batch_limit: limit });
 }
