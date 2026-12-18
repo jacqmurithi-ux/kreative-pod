@@ -173,8 +173,12 @@ with tempfile.TemporaryDirectory() as tmp:
             "partial event-trigger fixture failed to render: "
             f"rc={partial_event_run.returncode}, stderr={partial_event_run.stderr!r}"
         )
-    if "target has event triggers absent from source snapshot" in partial_event_output.read_text():
-        raise SystemExit("partial event-trigger fixture incorrectly asserted complete target inventory")
+    partial_event_sql = partial_event_output.read_text()
+    if "target has event triggers absent from source snapshot" in partial_event_sql:
+        raise SystemExit(
+            "partial event-trigger fixture unexpectedly emitted target-inventory guard:\\n"
+            + partial_event_sql
+        )
 
     def event_refusal(label, mutate, phrase):
         bad = [dict(x) for x in event_records]
