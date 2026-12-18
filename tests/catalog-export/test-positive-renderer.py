@@ -200,8 +200,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("extension prerequisite was not installed")
     if "CREATE OR REPLACE FUNCTION kp2_extensions.demo_member" in extension_sql:
         raise SystemExit("extension-owned routine was incorrectly emitted as standalone DDL")
-    if extension_sql.index("CREATE EXTENSION") > extension_sql.index("CREATE SCHEMA"):
-        raise SystemExit("extension prerequisite was emitted after ordinary schema objects")
+    if extension_sql.index("CREATE SCHEMA") > extension_sql.index("CREATE EXTENSION"):
+        raise SystemExit("extension prerequisite was emitted before its required schema")
 
     bad_extension_records = [dict(x) for x in extension_records]
     bad_extension_records[-1]["referenced_name"] = "missing_extension"
