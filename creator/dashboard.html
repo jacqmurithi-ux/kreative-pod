@@ -1,74 +1,62 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#111820"><meta name="description" content="KREATIVE POD Creator Studio">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#111820">
+<meta name="description" content="KREATIVE POD Creator Studio — manage your creator profile and marketplace business.">
 <title>Creator Studio — KREATIVE POD</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--ink:#111820;--paper:#f5f6f3;--white:#fff;--orange:#f26a3d;--lime:#d7f36a;--muted:#788287;--line:#e6e9e5;--green:#277b5b}
+:root{--ink:#111820;--paper:#f4f5f2;--white:#fff;--orange:#f26a3d;--lime:#d7f36a;--muted:#758187;--line:#e4e8e3;--green:#287a59}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.55 "DM Sans",sans-serif}a{color:inherit;text-decoration:none}button{font:inherit;cursor:pointer}
-.shell{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
-.sidebar{background:var(--ink);color:#f7f8f4;padding:25px 18px;display:flex;flex-direction:column;min-height:100vh;position:sticky;top:0;height:100vh}
-.brand{font:800 21px Manrope;letter-spacing:-1px;padding:0 10px}.brand span{font-weight:600;color:var(--orange)}.brand i{font-style:normal;color:var(--lime)}
-.tagline{font-size:10px;color:#9aa5a6;padding:3px 10px 0;letter-spacing:.4px}
-.navlabel{font-size:9px;letter-spacing:1.8px;color:#7e898d;font-weight:800;padding:38px 10px 12px}
-.nav{display:grid;gap:5px}.nav a{display:flex;align-items:center;gap:12px;color:#b8c1c1;padding:12px 11px;border-radius:8px;font-size:12px;font-weight:700}.nav a.active,.nav a:hover{background:#26343a;color:white}.nav a.active{box-shadow:inset 3px 0 var(--orange)}.nav .ico{width:20px;text-align:center;color:var(--lime);font-size:16px}
-.side-bottom{margin-top:auto}.support{border:1px solid #35434a;background:#202d33;border-radius:10px;padding:14px;margin:20px 2px}.support b{font-size:12px}.support p{font-size:10px;color:#aeb8b7;line-height:1.6}.support a{font-size:11px;color:var(--lime);font-weight:800}
-.main{min-width:0}.topbar{height:70px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(18px,4vw,54px);gap:12px}.crumb{font-size:11px;color:#8a9595}.crumb b{color:#27343a}.account{display:flex;align-items:center;gap:10px;font-size:11px}.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fff0e9;color:#b44f30;font-weight:800}.account small{display:block;color:var(--muted);font-size:10px}.signout{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:11px;font-weight:800;color:#435057}
-.content{max-width:1420px;margin:auto;padding:34px clamp(18px,4vw,54px) 28px}.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;margin-bottom:22px}.eyebrow{font-size:9px;letter-spacing:1.8px;color:#9a5b3e;font-weight:800;margin:0 0 9px}.welcome h1{font:800 clamp(28px,4vw,40px)/1.12 Manrope;letter-spacing:-1.4px;margin:0}.welcome h1 span{color:var(--orange)}.welcome p:not(.eyebrow){color:var(--muted);font-size:12px;margin:9px 0 0}.primary{background:var(--orange);color:#fff;border:0;border-radius:8px;padding:12px 17px;font-size:11px;font-weight:800;box-shadow:0 5px 14px #f26a3d26}.primary:hover{filter:brightness(.96);transform:translateY(-1px)}
-.statusbar{display:flex;align-items:center;gap:12px;background:#f0f7e6;border:1px solid #dce9c6;border-radius:10px;padding:13px 16px;margin:22px 0}.statusdot{width:9px;height:9px;border-radius:50%;background:#3b9568;box-shadow:0 0 0 4px #dcefdc}.statusbar strong{font-size:11px;color:#315b42}.statusbar span{font-size:10px;color:#66806c;margin-left:auto}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin:18px 0}.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:17px;min-height:112px}.stat-head{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:10px;font-weight:700}.stat-icon{width:29px;height:29px;border-radius:8px;display:grid;place-items:center;background:#fff0e9;color:#d75f39;font-size:15px}.stat strong{display:block;font:800 24px Manrope;margin:12px 0 3px}.stat small{font-size:9px;color:#9aa3a1}
-.section-head{display:flex;align-items:end;justify-content:space-between;margin:29px 0 13px}.section-head h2{font:800 17px Manrope;margin:0}.section-head p{font-size:10px;color:var(--muted);margin:4px 0 0}
-.features{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.feature{background:#fff;border:1px solid var(--line);border-radius:11px;padding:18px;min-height:170px;display:flex;flex-direction:column}.feature-top{display:flex;align-items:center;justify-content:space-between}.feature-icon{width:35px;height:35px;border-radius:9px;display:grid;place-items:center;background:#f1f5e7;color:#617d28;font-size:17px}.feature h3{font:800 14px Manrope;margin:13px 0 5px}.feature p{font-size:10px;color:var(--muted);line-height:1.65;margin:0 0 15px}.feature button,.feature a.action{margin-top:auto;align-self:flex-start;border:1px solid var(--line);border-radius:7px;padding:9px 12px;background:white;color:#35444a;font-size:10px;font-weight:800}.feature a.action{background:var(--ink);border-color:var(--ink);color:white}.locked{font-size:8px;letter-spacing:.8px;font-weight:800;color:#a15e37;background:#fff1e9;padding:5px 7px;border-radius:20px}
-.lower{display:grid;grid-template-columns:1.2fr .8fr;gap:14px;margin-top:15px}.panel{background:white;border:1px solid var(--line);border-radius:11px;padding:19px}.panel h2{font:800 14px Manrope;margin:0 0 8px}.panel p{font-size:10px;color:var(--muted);line-height:1.7;margin:0}.profileline{display:flex;justify-content:space-between;gap:15px;padding:10px 0;border-top:1px solid #eef0ec;font-size:10px}.profileline span{color:var(--muted)}.profileline strong{text-align:right}.foot{display:flex;justify-content:space-between;gap:10px;color:#9aa3a0;font-size:9px;margin:27px 0 0;padding-top:17px;border-top:1px solid var(--line)}
-.failure{max-width:620px;margin:70px auto;padding:25px;background:#fff;border:1px solid var(--line);border-radius:12px;color:#66737a}
-@media(max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.features{grid-template-columns:repeat(2,minmax(0,1fr))}.shell{grid-template-columns:215px minmax(0,1fr)}}
-@media(max-width:680px){.shell{display:block}.sidebar{position:relative;min-height:auto;height:auto;padding:15px 16px}.brand{font-size:19px}.tagline{display:none}.navlabel,.support{display:none}.nav{display:flex;overflow-x:auto;margin-top:13px;padding-bottom:2px}.nav a{white-space:nowrap;padding:9px 11px}.side-bottom{display:none}.topbar{height:57px;padding:0 15px}.account{gap:7px}.account small{max-width:150px;overflow:hidden;text-overflow:ellipsis}.signout{padding:8px}.content{padding:24px 14px}.welcome{align-items:flex-start;flex-direction:column}.welcome .primary{width:100%}.statusbar{align-items:flex-start;flex-wrap:wrap}.statusbar span{width:100%;margin-left:21px}.stats{gap:8px}.stat{padding:13px;min-height:100px}.stat strong{font-size:21px}.features{grid-template-columns:1fr}.feature{min-height:145px}.lower{grid-template-columns:1fr}.foot{flex-direction:column}}
+.layout{min-height:100vh;display:grid;grid-template-columns:245px minmax(0,1fr)}aside{background:var(--ink);color:#f8f9f5;padding:25px 18px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}.brand{font:800 21px Manrope;letter-spacing:-1px;padding:0 9px}.brand span{color:var(--orange)}.brand i{color:var(--lime);font-style:normal}.tag{font-size:10px;color:#9da8a8;padding:3px 9px}.navlabel{font-size:9px;letter-spacing:1.8px;color:#7e898d;font-weight:800;padding:36px 10px 12px}.nav{display:grid;gap:5px}.nav a{padding:11px;border-radius:8px;color:#c1c9c7;font-size:12px;font-weight:700}.nav a.active,.nav a:hover{background:#26343a;color:white;box-shadow:inset 3px 0 var(--orange)}.nav a span{display:inline-block;width:26px;color:var(--lime)}.side-note{margin-top:auto;border:1px solid #34434a;border-radius:10px;padding:14px;background:#202d33}.side-note b{font-size:12px}.side-note p{font-size:10px;color:#b0bab7;line-height:1.7}.side-note a{color:var(--lime);font-size:10px;font-weight:800}
+main{min-width:0}.top{height:68px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(18px,4vw,52px);gap:12px}.crumb{font-size:11px;color:#84908f}.crumb b{color:var(--ink)}.user{display:flex;align-items:center;gap:10px;font-size:11px}.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#fff0e9;color:#b44f30;font-weight:800}.user small{display:block;color:var(--muted);font-size:10px}.signout{border:1px solid var(--line);border-radius:8px;background:white;padding:8px 11px;font-size:10px;font-weight:800}
+.content{max-width:1380px;margin:auto;padding:34px clamp(18px,4vw,52px) 28px}.eyebrow{font-size:9px;letter-spacing:1.8px;color:#a45d3c;font-weight:800;margin:0 0 9px}.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:20px}.welcome h1{font:800 clamp(27px,4vw,39px)/1.12 Manrope;letter-spacing:-1.5px;margin:0}.welcome h1 em{font-style:normal;color:var(--orange)}.welcome p:last-child{color:var(--muted);font-size:12px;margin:9px 0 0}.button{background:var(--orange);color:white;padding:12px 16px;border-radius:8px;font-size:11px;font-weight:800;white-space:nowrap}
+.status{display:flex;align-items:center;gap:11px;background:#f0f7e8;border:1px solid #dce9c9;border-radius:10px;padding:12px 15px;margin:22px 0}.dot{width:9px;height:9px;border-radius:50%;background:#3c956a;box-shadow:0 0 0 4px #dcefdc}.status strong{font-size:11px;color:#315b42}.status span:last-child{margin-left:auto;font-size:10px;color:#68806c}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat,.panel,.module{background:white;border:1px solid var(--line);border-radius:11px}.stat{padding:16px;min-height:112px}.stat label{display:flex;justify-content:space-between;color:var(--muted);font-size:10px;font-weight:700}.symbol{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#fff0e9;color:#d75f39}.stat strong{display:block;font:800 24px Manrope;margin:11px 0 2px}.stat small{font-size:9px;color:#98a19e}
+.section-title{margin:29px 0 13px}.section-title h2{font:800 17px Manrope;margin:0}.section-title p{font-size:10px;color:var(--muted);margin:4px 0 0}.modules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.module{padding:17px;min-height:158px;display:flex;flex-direction:column}.module-head{display:flex;justify-content:space-between;align-items:center}.module-icon{width:34px;height:34px;display:grid;place-items:center;background:#f1f5e7;border-radius:9px;color:#637e2b}.pill{font-size:8px;letter-spacing:.7px;font-weight:800;padding:5px 7px;border-radius:20px;background:#fff1e9;color:#a15e37}.module h3{font:800 14px Manrope;margin:12px 0 5px}.module p{font-size:10px;line-height:1.65;color:var(--muted);margin:0 0 14px}.module a,.module button{margin-top:auto;align-self:flex-start;padding:8px 11px;border:1px solid var(--line);border-radius:7px;background:white;color:#35444a;font-size:10px;font-weight:800}.module button:disabled{cursor:not-allowed;color:#9ba4a0;background:#fafbf9}.panel-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:12px;margin-top:14px}.panel{padding:18px}.panel h2{font:800 14px Manrope;margin:0 0 8px}.panel p{font-size:10px;line-height:1.7;color:var(--muted);margin:0}.line{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid #edf0eb;font-size:10px}.line span{color:var(--muted)}.line strong{text-align:right}.foot{display:flex;justify-content:space-between;gap:10px;color:#98a19e;font-size:9px;margin-top:25px;padding-top:16px;border-top:1px solid var(--line)}
+#failure{max-width:620px;margin:70px auto;padding:25px;background:white;border:1px solid var(--line);border-radius:12px;color:#66737a}
+@media(max-width:980px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.modules{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:210px minmax(0,1fr)}}
+@media(max-width:650px){.layout{display:block}aside{position:relative;height:auto;padding:14px 15px}.tag,.navlabel,.side-note{display:none}.nav{display:flex;overflow:auto;margin-top:12px}.nav a{white-space:nowrap;padding:9px}.top{height:56px;padding:0 14px}.content{padding:24px 14px}.welcome{align-items:flex-start;flex-direction:column}.button{width:100%;text-align:center}.status{flex-wrap:wrap}.status span:last-child{width:100%;margin-left:20px}.stats{gap:8px}.stat{padding:12px;min-height:100px}.stat strong{font-size:21px}.modules{grid-template-columns:1fr}.module{min-height:140px}.panel-grid{grid-template-columns:1fr}.foot{flex-direction:column}}
 </style>
 </head>
 <body>
-<div class="shell">
-<aside class="sidebar">
-<a class="brand" href="../index.html">KREATIVE<span>POD</span><i>.</i></a><div class="tagline">Create. Connect. Sell. Grow.</div>
-<div class="navlabel">YOUR WORKSPACE</div>
-<nav class="nav" aria-label="Creator workspace">
-<a class="active" href="dashboard.html"><span class="ico">⌂</span>Overview</a>
-<a href="../catalogue.html"><span class="ico">▦</span>Marketplace</a>
-<a href="../index.html#story"><span class="ico">✳</span>About KREATIVE POD</a>
-<a href="apply.html"><span class="ico">＋</span>Creator application</a>
-</nav>
-<div class="side-bottom"><div class="support"><b>Need a hand?</b><p>We’re building a better way for independent creators to grow their businesses.</p><a href="../index.html#story">Learn about the platform →</a></div></div>
+<div class="layout">
+<aside>
+<a class="brand" href="../index.html">KREATIVE<span>POD</span><i>.</i></a><div class="tag">Create. Connect. Sell. Grow.</div>
+<div class="navlabel">CREATOR WORKSPACE</div>
+<nav class="nav"><a class="active" href="dashboard.html"><span>⌂</span>Overview</a><a href="../catalogue.html"><span>▦</span>Marketplace</a><a href="../index.html#story"><span>✳</span>Our story</a></nav>
+<div class="side-note"><b>Built for independent creators</b><p>Your Creator Studio is being expanded with secure product, order, fulfilment and earnings tools.</p><a href="../index.html#creators">Explore the creator vision →</a></div>
 </aside>
-<div class="main">
-<header class="topbar"><div class="crumb">Creator Studio <span> / </span><b>Overview</b></div><div class="account"><div class="avatar" id="avatar">KP</div><div><strong id="identity">Verifying creator access…</strong><small>Verified creator account</small></div><button class="signout" id="signout" hidden>Sign out</button></div></header>
-<main class="content" id="content" hidden>
-<section class="welcome"><div><p class="eyebrow">YOUR CREATOR SPACE</p><h1>Welcome back, <span id="creator-name">Creator</span>.</h1><p>Your ideas have a home here. Keep your profile ready and explore the growing KREATIVE POD marketplace.</p></div><a class="primary" href="../catalogue.html">Explore marketplace&nbsp; ↗</a></section>
-<div class="statusbar"><span class="statusdot"></span><strong>Creator membership active · Your account is verified</strong><span id="role-label">Approved creator</span></div>
-<section class="stats" aria-label="Workspace summary">
-<article class="stat"><div class="stat-head">Membership status <span class="stat-icon">✓</span></div><strong>Active</strong><small>Your creator access is verified</small></article>
-<article class="stat"><div class="stat-head">Published products <span class="stat-icon">▦</span></div><strong>—</strong><small>Product publishing is being prepared</small></article>
-<article class="stat"><div class="stat-head">Orders <span class="stat-icon">▤</span></div><strong>—</strong><small>Order management is not yet active</small></article>
-<article class="stat"><div class="stat-head">Earnings <span class="stat-icon">↗</span></div><strong>—</strong><small>No earnings are being calculated</small></article>
+<main>
+<header class="top"><div class="crumb">Creator Studio / <b>Overview</b></div><div class="user"><div class="avatar" id="avatar">KP</div><div><strong id="identity">Verifying access…</strong><small>Creator account</small></div><button class="signout" id="signout" hidden>Sign out</button></div></header>
+<section class="content" id="content" hidden>
+<div class="welcome"><div><p class="eyebrow">YOUR CREATOR SPACE</p><h1>Welcome, <em id="creator-name">Creator</em>.</h1><p>One place to build your brand, manage your products and grow with KREATIVE POD.</p></div><a class="button" href="../catalogue.html">Explore marketplace ↗</a></div>
+<div class="status"><i class="dot"></i><strong>Creator membership verified and active</strong><span id="role-label">Approved creator</span></div>
+<div class="stats">
+<article class="stat"><label>Membership <i class="symbol">✓</i></label><strong>Active</strong><small>Verified creator access</small></article>
+<article class="stat"><label>Published products <i class="symbol">▦</i></label><strong id="published-count">—</strong><small id="product-caption">Loading your catalogue</small></article>
+<article class="stat"><label>Draft products <i class="symbol">✎</i></label><strong id="draft-count">—</strong><small>Products not yet published</small></article>
+<article class="stat"><label>Sales &amp; earnings <i class="symbol">↗</i></label><strong>Not active</strong><small>Not yet connected to verified transactions</small></article>
+</div>
+<div class="section-title"><h2>Your creator tools</h2><p>Tools are clearly marked while marketplace services are being completed.</p></div>
+<div class="modules">
+<article class="module"><div class="module-head"><i class="module-icon">▦</i><span class="pill">AVAILABLE</span></div><h3>Products &amp; catalogue</h3><p>Review your current catalogue and published listings.</p><a href="../catalogue.html">Browse marketplace →</a></article>
+<article class="module"><div class="module-head"><i class="module-icon">▤</i><span class="pill">IN DEVELOPMENT</span></div><h3>Orders &amp; fulfilment</h3><p>Order assignment, production status, collection and delivery tools will appear after the transactional release.</p><button disabled>Not yet available</button></article>
+<article class="module"><div class="module-head"><i class="module-icon">▧</i><span class="pill">IN DEVELOPMENT</span></div><h3>Inventory</h3><p>Variant-level stock control and audited adjustments are not yet enabled in this workspace.</p><button disabled>Not yet available</button></article>
+<article class="module"><div class="module-head"><i class="module-icon">↗</i><span class="pill">IN DEVELOPMENT</span></div><h3>Sales &amp; earnings</h3><p>Only verified paid orders will contribute to sales and creator balances. No estimates are displayed.</p><button disabled>Not yet available</button></article>
+<article class="module"><div class="module-head"><i class="module-icon">⇧</i><span class="pill">IN DEVELOPMENT</span></div><h3>Payouts</h3><p>Payout eligibility will depend on completed production and verified finance approvals.</p><button disabled>Not yet available</button></article>
+<article class="module"><div class="module-head"><i class="module-icon">✳</i><span class="pill">IN DEVELOPMENT</span></div><h3>Performance</h3><p>Product reach, conversion and verified customer feedback will be added when tracking is ready.</p><button disabled>Not yet available</button></article>
+</div>
+<div class="panel-grid">
+<article class="panel"><h2>Your creator profile</h2><div class="line"><span>Creator / brand</span><strong id="profile-name">—</strong></div><div class="line"><span>Membership role</span><strong id="creator-role">—</strong></div><div class="line"><span>Membership status</span><strong style="color:var(--green)">Active</strong></div><div class="line"><span>Account email</span><strong id="profile-email">—</strong></div></article>
+<article class="panel"><h2>Creator-first commerce</h2><p>KREATIVE POD is being built from Timau, Kenya, for independent creators everywhere. Product management, multi-creator orders, fulfilment and payouts will be enabled only when their secure workflows are verified.</p></article>
+</div>
+<footer class="foot"><span>KREATIVE POD · Union for creators</span><span>Secure creator access · Pilot workspace</span></footer>
 </section>
-<div class="section-head"><div><h2>Manage your creator business</h2><p>Your tools will unlock as each marketplace feature is released.</p></div></div>
-<section class="features">
-<article class="feature"><div class="feature-top"><span class="feature-icon">▦</span></div><h3>Marketplace catalogue</h3><p>Discover products currently published across KREATIVE POD.</p><a class="action" href="../catalogue.html">Browse products&nbsp; →</a></article>
-<article class="feature"><div class="feature-top"><span class="feature-icon">✳</span><span class="locked">COMING SOON</span></div><h3>Products &amp; variants</h3><p>Prepare product listings, sizes, colours, descriptions and images. Product publishing is not enabled yet.</p><button disabled>Not yet available</button></article>
-<article class="feature"><div class="feature-top"><span class="feature-icon">▤</span><span class="locked">COMING SOON</span></div><h3>Orders &amp; fulfilment</h3><p>Order tracking, fulfilment updates and customer delivery workflows are planned.</p><button disabled>Not yet available</button></article>
-<article class="feature"><div class="feature-top"><span class="feature-icon">▧</span><span class="locked">COMING SOON</span></div><h3>Inventory</h3><p>Stock allocation, variant-level availability and safe inventory adjustments are not released.</p><button disabled>Not yet available</button></article>
-<article class="feature"><div class="feature-top"><span class="feature-icon">↗</span><span class="locked">COMING SOON</span></div><h3>Sales &amp; earnings</h3><p>Sales reporting, commissions and creator balances will appear after transactional systems are ready.</p><button disabled>Not yet available</button></article>
-<article class="feature"><div class="feature-top"><span class="feature-icon">⇧</span><span class="locked">COMING SOON</span></div><h3>Payouts</h3><p>Verified payout details, approval controls and payment history are not active in this pilot.</p><button disabled>Not yet available</button></article>
-</section>
-<section class="lower">
-<article class="panel"><h2>Creator profile</h2><p>Your verified creator identity and membership details.</p><div class="profileline"><span>Creator / brand</span><strong id="profile-name">—</strong></div><div class="profileline"><span>Membership role</span><strong id="creator-role">—</strong></div><div class="profileline"><span>Membership status</span><strong style="color:var(--green)">Active</strong></div><div class="profileline"><span>Account email</span><strong id="profile-email">—</strong></div></article>
-<article class="panel"><h2>Built for creators</h2><p>KREATIVE POD is growing from Timau, Kenya, with a vision to connect independent makers and customers everywhere. Your Creator Studio will expand as secure product, order and payment workflows are completed.</p></article>
-</section>
-<footer class="foot"><span>KREATIVE POD · Create. Connect. Sell. Grow.</span><span>Secure creator access · Pilot workspace</span></footer>
+<p id="failure">Checking your secure session…</p>
 </main>
-<p id="failure" class="failure">Checking your secure session…</p>
-</div></div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="supabase-client.js"></script>
 <script>
 (async()=>{
@@ -80,8 +68,7 @@
  if(membershipError){fail.textContent="We could not verify your creator membership. Refresh or sign in again.";return;}
  const membership=(members||[]).find(m=>m.kp_creators&&m.kp_creators.status==="active");
  if(!membership){await client.auth.signOut();location.replace("login.html");return;}
- const creatorName=membership.kp_creators.display_name||"Creator";
- const email=user.email||"Verified creator";
+ const creator=membership.kp_creators,creatorName=creator.display_name||"Creator",email=user.email||"Verified creator";
  document.getElementById("identity").textContent=email;
  document.getElementById("creator-name").textContent=creatorName;
  document.getElementById("profile-name").textContent=creatorName;
@@ -89,6 +76,14 @@
  document.getElementById("creator-role").textContent=membership.membership_role;
  document.getElementById("role-label").textContent=membership.membership_role+" · Membership active";
  document.getElementById("avatar").textContent=creatorName.trim().split(/\s+/).slice(0,2).map(x=>x[0]).join("").toUpperCase();
+ const {data:products,error:productsError}=await client.from("kp_products").select("id,status").eq("creator_id",creator.id);
+ if(productsError){document.getElementById("product-caption").textContent="Catalogue count unavailable";}
+ else{
+  const rows=products||[];
+  document.getElementById("published-count").textContent=rows.filter(p=>p.status==="published").length;
+  document.getElementById("draft-count").textContent=rows.filter(p=>p.status!=="published").length;
+  document.getElementById("product-caption").textContent="Your published listings";
+ }
  fail.hidden=true;content.hidden=false;signout.hidden=false;
  signout.addEventListener("click",async()=>{await client.auth.signOut();location.replace("login.html");});
 })();
