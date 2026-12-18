@@ -166,7 +166,7 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             owners[("column", col["schema"], col["relation"], col["name"])] = rel.get("owner")
     allowed = {
         "schema": {"USAGE", "CREATE"},
-        "relation": {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"},
+        "relation": {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"},
         "sequence": {"USAGE", "SELECT", "UPDATE"},
         "column": {"SELECT", "INSERT", "UPDATE", "REFERENCES"},
         "type": {"USAGE"},
