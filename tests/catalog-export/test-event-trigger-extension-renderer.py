@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Positive and negative renderer coverage for extension and event-trigger fidelity."""
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+renderer = Path("scripts/kp2_catalog_ddl.py")
+owner = {
+    "kind": "role", "name": "kp_event_owner", "managed": False,
+    "superuser": True, "inherit": False, "create_role": False,
+    "create_database": False, "can_login": False, "replication": False,
+    "bypass_rls": True, "connection_limit": -1, "settings": [],
+}
+schema = {"kind": "schema", "name": "kp_event", "owner": "kp_event_owner", "acl": "{}"}
+function = {
+    "kind": "routine", "schema": "kp_event", "name": "ddl_hook",
+    "identity_args": "", "owner": "kp_event_owner", "acl": "{}",
+    "definition": (
+        "CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger "
+        "LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$"
+    ),
+}
+event = {
+    "kind": "event_trigger", "name": "ddl_hook_start",
+    "event": "ddl_command_start", "enabled": "O", "tags": ["CREATE TABLE", "ALTER TABLE"],
+    "owner": "kp_event_owner", "function_schema": "kp_event",
+    "function_name": "ddl_hook", "function_identity_args": "",
+}
+
+def render_case(root, label, records, expected=0, tokens=()):
+    source = root / (label + ".jsonl")
+    output = root / (label + ".sql")
+    source.write_text("".join(json.dumps(x) + "\n" for x in records))
+    result = subprocess.run(
+        [sys.executable, str(renderer), "--input", str(source), "--output", str(output)],
+        text=True, capture_output=True,
+    )
+    if result.returncode != expected:
+        raise AssertionError(f"{label}: expected rc={expected}, got {result.returncode}: {result.stderr}")
+    if expected == 0:
+        sql = output.read_text()
+        for token in tokens:
+            if token not in sql:
+                raise AssertionError(f"{label}: missing SQL token {token!r}")
+        return sql
+    if output.exists():
+        raise AssertionError(f"{label}: failed render left partial output")
+    return result.stderr
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    sql = render_case(root, "event-trigger-positive", [owner, schema, function, event], tokens=(
+        'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
+        'CREATE EVENT TRIGGER "ddl_hook_start" ON ddl_command_start',
+        "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
+        'EXECUTE FUNCTION "kp_event"."ddl_hook"()',
+        'SET ROLE "kp_event_owner"',
+    ))
+    if sql.index('CREATE OR REPLACE FUNCTION') > sql.index('CREATE EVENT TRIGGER'):
+        raise AssertionError("event trigger was emitted before its function")
+    if sql.index('CREATE EVENT TRIGGER') < sql.index('KP2-DEPENDENCY'):
+        # Dependency evidence, when present, is comments after SQL; no graph
+        # claim is made from comment placement.
+        raise AssertionError("unexpected dependency evidence placement")
+
+    for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
+        changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
+        state_sql = render_case(root, "event-state-" + state, [owner, schema, function, changed],
+                                tokens=(f'ALTER EVENT TRIGGER "ddl_hook_{state}" {clause}',))
+    render_case(root, "event-missing-function", [owner, schema, event], expected=2)
+    bad_return = dict(function, definition=function["definition"].replace("RETURNS event_trigger", "RETURNS void"))
+    render_case(root, "event-wrong-return", [owner, schema, bad_return, event], expected=2)
+    bad_owner = dict(owner, superuser=False)
+    render_case(root, "event-nonsuperuser-owner", [bad_owner, schema, function, event], expected=2)
+    bad_tags = dict(event, tags=["CREATE TABLE", "CREATE TABLE"])
+    render_case(root, "event-duplicate-tags", [owner, schema, function, bad_tags], expected=2)
+    bad_event = dict(event, event="login")
+    render_case(root, "event-unsupported-kind", [owner, schema, function, bad_event], expected=2)
+
+    extension_schema = dict(schema, name="extensions")
+    extension = {
+        "kind": "extension", "name": "pgcrypto", "version": "1.3",
+        "schema": "extensions", "owner": "kp_event_owner", "relocatable": True,
+    }
+    extension_function = dict(
+        function, schema="extensions", name="digest", identity_args="bytea, text",
+        definition="CREATE OR REPLACE FUNCTION extensions.digest(bytea, text) RETURNS bytea LANGUAGE sql AS $$ SELECT NULL::bytea $$",
+    )
+    extension_edge = {
+        "kind": "dependency", "object_type": "function", "object_schema": "extensions",
+        "object_name": "digest", "object_identity": "function extensions.digest(pg_catalog.bytea,pg_catalog.text)",
+        "object_sub_id": 0, "referenced_type": "extension", "referenced_schema": None,
+        "referenced_name": "pgcrypto", "referenced_identity": "pgcrypto",
+        "referenced_sub_id": 0, "dependency_type": "e",
+        "object_captured": True, "referenced_captured": True,
+    }
+    ext_sql = render_case(root, "extension-positive",
+        [owner, extension_schema, extension, extension_function, extension_edge],
+        tokens=('CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions" VERSION \'1.3\'',
+                "extension pgcrypto", "SET ROLE \"kp_event_owner\""))
+    if "CREATE OR REPLACE FUNCTION extensions.digest" in ext_sql:
+        raise AssertionError("extension-owned function was independently recreated")
+    bad_extension = dict(extension, owner="missing_owner")
+    render_case(root, "extension-missing-owner",
+        [owner, extension_schema, bad_extension], expected=2)
+    bad_version = dict(extension, version="")
+    render_case(root, "extension-missing-version",
+        [owner, extension_schema, bad_version], expected=2)
+
+print("event_trigger_function_dependency_owner_tags_and_enabled_state=passed")
+print("extension_version_schema_owner_and_member_suppression=passed")
+print("event_trigger_extension_negative_cases=passed")
