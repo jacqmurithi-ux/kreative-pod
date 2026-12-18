@@ -75,7 +75,7 @@ indexes AS (
 ),
 routines AS (
   SELECT jsonb_build_object('kind','routine','schema',n.nspname,
-    'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),
+    'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),'routine_kind',p.prokind,
     'definition',pg_get_functiondef(p.oid),'language',l.lanname,
     'owner',pg_get_userbyid(p.proowner),'security_definer',p.prosecdef,
     'volatility',p.provolatile,'parallel',p.proparallel,'config',p.proconfig,
