@@ -97,7 +97,7 @@ async function webhook(req: Request) {
     headers: { Authorization: "Bearer " + paystackKey },
   });
   const verified = await verify.json().catch(() => ({}));
-  if (!verify.ok || !verified.status || verified.data?.status !== "success") return json({ error: "Payment verification failed" }, 409);
+  if (!verify.ok || !verified.status || verified.data?.status !== "success" || verified.data?.reference !== reference) return json({ error: "Payment verification failed" }, 409);
   const amountMinor = Number(verified.data.amount);
   const currency = verified.data.currency;
   const { data: attempt, error: lookupError } = await admin.from("kp_payment_attempts").select("amount_kes,order_id").eq("provider_reference", reference).maybeSingle();
