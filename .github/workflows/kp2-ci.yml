@@ -1,4 +1,8 @@
 name: KREATIVE POD 2.0 CI
+
+concurrency:
+  group: kp2-ci-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [rebuild/kreative-pod-v2]
