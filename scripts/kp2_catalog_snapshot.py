@@ -165,9 +165,12 @@ roles AS (
     'create_role',r.rolcreaterole,'create_database',r.rolcreatedb,
     'can_login',r.rolcanlogin,'replication',r.rolreplication,
     'bypass_rls',r.rolbypassrls,'connection_limit',r.rolconnlimit,
-    'settings',coalesce(to_jsonb(r.rolconfig),'[]'::jsonb)) AS item
+    'settings',coalesce(to_jsonb(r.rolconfig),'[]'::jsonb),
+    'preexisting', (r.rolname LIKE 'pg\\_%' ESCAPE '\\' OR r.rolname IN
+      ('postgres','supabase_admin','anon','authenticated','service_role','authenticator',
+       'supabase_read_only_user','supabase_etl_admin','supabase_realtime_admin',
+       'supabase_storage_admin','supabase_privileged_role'))) AS item
   FROM pg_roles r
-  WHERE r.rolname !~ '^pg_'
 ),
 privileges AS (
   -- Expand ACL arrays into OID-independent grant records. NULL grantee means PUBLIC.
