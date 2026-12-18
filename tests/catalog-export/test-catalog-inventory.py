@@ -52,7 +52,7 @@ def one(kind, **matches):
 one("schema", name="kp_inventory", owner="kp_inventory_owner")
 one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner",
     rls_enabled=True, rls_forced=True)
-one("extension", name="pgcrypto")
+one("extension", name="pgcrypto", schema="extensions", owner="supabase_admin")
 one("type", schema="kp_inventory", name="job_label", type_kind="c")
 one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member",
     grantor="kp_inventory_owner", admin_option=False, inherit_option=True, set_option=True)
