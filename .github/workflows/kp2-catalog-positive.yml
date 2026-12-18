@@ -370,8 +370,8 @@ jobs:
           - PostgreSQL: 17.11 (server_version_num 170011)
           - Image: $IMAGE
           - Scope: isolated Supabase PostgreSQL fixture only; not production certification.
-          - Verified: live read-only catalog snapshot extraction; view dependency capture and topological ordering; role attributes and membership grantor/options; schema/type/table/view/sequence/function ownership; owner-issued schema, type, sequence, table, column, and function ACL grants; generated DDL execution; source/restored catalog reconciliation.
-          - Explicitly not covered: non-owner grant-option chains, default ACLs, database ACLs, extensions, event triggers, complete production dependencies, and full production baseline.
+          - Verified: live read-only catalog snapshot extraction; supported dependency-edge capture and validation; view dependency capture and topological ordering; role attributes and membership grantor/options; schema/type/table/view/sequence/function ownership; owner and delegated object-ACL grantor chains; scoped default table privileges; generated DDL execution; source/restored catalog reconciliation.
+          - Explicitly not covered: non-superuser role-membership grantor chains, database ACLs, extension installation/member reconstruction, event triggers, unsupported cross-boundary dependencies, complete production dependency closure, and full production baseline.
           EOF
           (cd /tmp/kp2-evidence && LC_ALL=C find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           (cd /tmp/kp2-evidence && sha256sum SHA256SUMS > SHA256SUMS.sha256)
