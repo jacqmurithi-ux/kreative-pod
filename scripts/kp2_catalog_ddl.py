@@ -13,10 +13,12 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from kp2_dependency_contract import DependencyContractError, validate_dependencies
+
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege",
+    "database_acl", "default_acl", "privilege", "dependency",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -67,6 +69,10 @@ def require_default_acl(item: dict, label: str) -> None:
 
 def render(records: list[dict]) -> str:
     by_kind: dict[str, list[dict]] = defaultdict(list)
+    try:
+        dependency_plan = validate_dependencies(records)
+    except DependencyContractError as exc:
+        raise UnsupportedCatalog(str(exc)) from exc
     for item in records:
         kind = item["kind"]
         if kind not in SUPPORTED_KINDS:
@@ -410,7 +416,26 @@ def render(records: list[dict]) -> str:
             sql += " WITH GRANT OPTION"
         statements.append(f"SET ROLE {ident(owner)};\n{sql};\nRESET ROLE;")
 
-    return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
+    # Dependency rows are metadata, never executable SQL. Preserve every
+    # validated edge in the generated artifact so downstream reconciliation
+    # can account for it; the fixed object-family phases above remain the
+    # execution order until a complete identity-to-DDL graph is available.
+    dependency_evidence = []
+    for phase, edges in (
+        ("extension_prerequisite", dependency_plan.prerequisite_edges),
+        ("normal_ordering", dependency_plan.ordering_edges),
+        ("automatic_attachment", dependency_plan.automatic_edges),
+        ("internal_relationship", dependency_plan.internal_edges),
+    ):
+        for edge in edges:
+            dependency_evidence.append(
+                "-- KP2-DEPENDENCY " + phase + " "
+                + json.dumps(edge, sort_keys=True, separators=(",", ":"))
+            )
+    header = "-- Generated fail-closed DDL; review before execution.\\n"
+    body = "\\n\\n".join(statements)
+    evidence = "\\n".join(dependency_evidence)
+    return header + body + ("\\n" if body else "") + evidence + "\\n"
 
 
 def main() -> int:
