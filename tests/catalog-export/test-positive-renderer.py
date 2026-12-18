@@ -54,5 +54,5 @@ with tempfile.TemporaryDirectory() as tmp:
         if refused.returncode != 2 or output.exists() or "DDL generation refused:" not in refused.stderr:
             raise SystemExit(f"{label} case did not fail closed cleanly: rc={refused.returncode}, stderr={refused.stderr!r}")
     print("positive_ddl_generation=passed")
-    print("unsupported_ownership_acl_dependency_refusal=passed")
+    print("unsupported_ownership_acl_role_membership_dependency_sequence_ownership_refusal=passed")
     print("partial_output_absence=passed")
