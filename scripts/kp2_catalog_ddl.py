@@ -208,7 +208,10 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"{label}: missing owner identity")
         if owner not in role_by_name:
             raise UnsupportedCatalog(f"{label}: owner role {owner!r} is not classified")
-        statements.append(f"SET ROLE {ident(owner)};\n{sql.rstrip(';')};\nRESET ROLE;")
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(label, ensure_ascii=False) + "\n"
+            + f"SET ROLE {ident(owner)};\n{sql.rstrip(';')};\nRESET ROLE;"
+        )
 
     allowed_object_privileges = {
         "schema": {"USAGE", "CREATE"},
@@ -529,7 +532,8 @@ def render(records: list[dict]) -> str:
         if not isinstance(owner, str) or not owner or owner not in role_by_name:
             raise UnsupportedCatalog(f"schema {obj['name']}: missing or unclassified owner")
         statements.append(
-            "DO $kp2schema$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname="
+            "-- KP2-SCHEDULE " + json.dumps(f"schema {obj['name']}", ensure_ascii=False) + "\n"
+            + "DO $kp2schema$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname="
             + literal(obj["name"]) + ") THEN EXECUTE format('CREATE SCHEMA %I AUTHORIZATION %I', "
             + literal(obj["name"]) + ", " + literal(owner) + "); "
             "ELSIF (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname="
@@ -867,7 +871,7 @@ def render(records: list[dict]) -> str:
         definition = obj.get("definition")
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
-        append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {obj['schema']}.{obj['name']}")
+        append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {identity}")
 
     constraint_rank_by_key = {}
     index_rank_by_key = {}
@@ -1159,6 +1163,91 @@ def render(records: list[dict]) -> str:
             + str(position) + " "
             + json.dumps(identity, ensure_ascii=False)
         )
+    # Phase-constrained topological scheduler. DDL phases preserve PostgreSQL
+    # construction requirements, while the validated graph orders the actual
+    # statement blocks within each phase. The SQL order is therefore driven by
+    # the dependency DAG, not only by comments or per-loop sorting.
+    def scheduled_key(statement: str, original_index: int) -> tuple[int, int, int]:
+        label = None
+        if statement.startswith("-- KP2-SCHEDULE "):
+            marker, _, statement = statement.partition("\n")
+            try:
+                label = json.loads(marker[len("-- KP2-SCHEDULE "):])
+            except Exception as exc:
+                raise UnsupportedCatalog(f"invalid internal statement schedule marker: {exc}") from exc
+
+        def rank(identity: str) -> int:
+            normalized = normalize_identity(identity)
+            return topological_rank.get(normalized, topological_rank.get(routine_identity(normalized), 10**9))
+
+        if label is not None:
+            if label.startswith("event trigger suspension "):
+                return (1, 0, original_index)
+            if label.startswith("schema "):
+                return (10, rank(label[len("schema "):]), original_index)
+            if label.startswith("extension "):
+                return (20, rank("extension " + label[len("extension "):]), original_index)
+            if label.startswith(("enum ", "domain ", "composite type ")):
+                return (30, rank(label.split(" ", 1)[1]), original_index)
+            if label.startswith(("sequence ownership ", "identity sequence ")):
+                return (41, rank(label.split(" ", 2)[-1]), original_index)
+            if label.startswith("sequence "):
+                return (35, rank(label[len("sequence "):]), original_index)
+            if label.startswith(("relation ", "partition ")):
+                return (40, rank(label.split(" ", 1)[1]), original_index)
+            if label.startswith("routine "):
+                return (45, rank(label[len("routine "):]), original_index)
+            if label.startswith("constraint "):
+                key = label[len("constraint "):]
+                obj = next((x for x in by_kind["constraint"]
+                    if f"{x['schema']}.{x['relation']}.{x['name']}" == key), None)
+                candidates = []
+                if obj is not None:
+                    candidates.append(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
+                    if obj.get("type") in ("p", "u"):
+                        candidates.append(f"{obj['schema']}.{obj['name']}")
+                return (50, min((rank(x) for x in candidates), default=10**9), original_index)
+            if label.startswith("materialized view "):
+                return (60, rank(label[len("materialized view "):]), original_index)
+            if label.startswith("view "):
+                return (60, rank(label[len("view "):]), original_index)
+            if label.startswith("index "):
+                return (65, rank(label[len("index "):]), original_index)
+            if label.startswith("policy "):
+                parts = label[len("policy "):].split(".")
+                return (70, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, original_index)
+            if label.startswith("trigger state "):
+                return (71, 10**9, original_index)
+            if label.startswith("trigger "):
+                parts = label[len("trigger "):].split(".")
+                return (70, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, original_index)
+            if label.startswith("event trigger state "):
+                return (100, rank("event trigger " + label[len("event trigger state "):]), original_index)
+            if label.startswith("event trigger "):
+                return (100, rank("event trigger " + label[len("event trigger "):]), original_index)
+
+        sql = statement.lstrip()
+        if sql.startswith("DO $kp2eventset$") or sql.startswith("DO $kp2eventdisable$"):
+            return (1, 0, original_index)
+        if sql.startswith("CREATE ROLE ") or sql.startswith("ALTER ROLE ") or sql.startswith("DO $kp2$"):
+            return (0, 0, original_index)
+        if sql.startswith("GRANT ") and " WITH ADMIN " in sql:
+            return (5, 0, original_index)
+        if "ALTER DEFAULT PRIVILEGES " in sql:
+            return (15, 0, original_index)
+        if sql.startswith("DO $kp2ext$"):
+            return (20, 10**9, original_index)
+        if sql.startswith("ALTER TABLE ") and (" ENABLE ROW LEVEL SECURITY" in sql or " FORCE ROW LEVEL SECURITY" in sql):
+            return (41, 10**9, original_index)
+        if sql.startswith("SET ROLE ") and " GRANT " in sql:
+            return (90, 10**9, original_index)
+        return (85, 10**9, original_index)
+
+    statements = [
+        statement for _, statement in sorted(
+            enumerate(statements), key=lambda pair: scheduled_key(pair[1], pair[0])
+        )
+    ]
     header = "-- Generated fail-closed DDL; review before execution.\n"
     body = "\n\n".join(statements)
     evidence = "\n".join(dependency_evidence)
