@@ -7,6 +7,8 @@ const api = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const secret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET")!;
 const expirySecret = Deno.env.get("KP_EXPIRY_JOB_SECRET")!;
+const watchdogSecret = Deno.env.get("KP_EXPIRY_WATCHDOG_SECRET")!;
+let expiryFixtureRun = 0;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const db = createClient(api, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
@@ -97,7 +99,7 @@ async function makeLatePaymentCase() {
   const { error } = await db.from("kp_payment_attempts").update({ expires_at: new Date(Date.now() - 60_000).toISOString() }).eq("provider_reference", reference);
   if (error) throw error;
   const expired = await handleExpiryRequest(new Request("http://local/functions/v1/checkout-expiry", {
-    method: "POST", headers: { authorization: `Bearer ${expirySecret}`, "content-type": "application/json" }, body: JSON.stringify({ limit: 100 }),
+    method: "POST", headers: { authorization: `Bearer ${expirySecret}`, "content-type": "application/json" }, body: JSON.stringify({ limit: 100, scheduled_for: new Date(Math.floor(Date.now()/60000)*60000 - (++expiryFixtureRun * 60000)).toISOString() }),
   }));
   const expiredBody = await expired.json();
   if (expired.status !== 200 || expiredBody.expired_count !== 1) throw new Error("Could not expire reconciliation fixture");
@@ -110,7 +112,7 @@ async function makeLatePaymentCase() {
 }
 
 Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retries and stock safety", async () => {
-  if (!api || !serviceKey || !secret || !expirySecret || !anonKey) throw new Error("Local Supabase and test secrets must be provided");
+  if (!api || !serviceKey || !secret || !expirySecret || !watchdogSecret || !anonKey) throw new Error("Local Supabase and test secrets must be provided");
   startMock();
   try {
     // A connection failure during initialization must cancel the order and release its reservation.
