@@ -391,7 +391,7 @@ create or replace function public.kp_create_checkout(
 ) returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare
   v_order uuid := gen_random_uuid();
   v_creator_order uuid;
@@ -412,7 +412,7 @@ begin
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) not between 1 and 20 then
     raise exception 'Cart must contain between 1 and 20 items';
   end if;
-  if p_email is null or p_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}
+  if p_email is null or p_email !~* '^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$' then
     raise exception 'A valid customer email is required';
   end if;
   if p_delivery_kes < 0 or p_delivery_kes > 100000 then raise exception 'Invalid delivery amount'; end if;
@@ -477,12 +477,12 @@ begin
   values(v_order,v_ref,v_total,'initiated');
   return jsonb_build_object('order_id',v_order,'order_number',v_number,'reference',v_ref,'amount_kes',v_total,'currency','KES','email',lower(p_email));
 end;
-$;
+$$;
 
 create or replace function public.kp_finalize_paystack_payment(p_reference text,p_payload jsonb)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare v_attempt public.kp_payment_attempts%rowtype;
   v_expected integer;
   v_updated integer;
@@ -515,7 +515,7 @@ begin
   on conflict(event_key) do update set processed_at=excluded.processed_at,payload=excluded.payload;
   return true;
 end;
-$;
+$$;
 
 revoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
 revoke all on function public.kp_finalize_paystack_payment(text,jsonb) from public,anon,authenticated;
@@ -526,7 +526,7 @@ grant execute on function public.kp_finalize_paystack_payment(text,jsonb) to ser
 create or replace function public.kp_cancel_unpaid_checkout(p_reference text)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare v_order uuid;
 begin
   select order_id into v_order from public.kp_payment_attempts
@@ -541,7 +541,7 @@ begin
   where co.order_id=v_order and i.variant_id=oi.variant_id and i.reserved>=oi.quantity;
   return true;
 end;
-$;
+$$;
 revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
 grant execute on function public.kp_cancel_unpaid_checkout(text) to service_role;
 
@@ -611,12 +611,12 @@ commit;
   values(v_order,v_ref,v_total,'initiated');
   return jsonb_build_object('order_id',v_order,'order_number',v_number,'reference',v_ref,'amount_kes',v_total,'currency','KES','email',lower(p_email));
 end;
-$;
+$$;
 
 create or replace function public.kp_finalize_paystack_payment(p_reference text,p_payload jsonb)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare v_attempt public.kp_payment_attempts%rowtype;
   v_expected integer;
   v_updated integer;
@@ -649,7 +649,7 @@ begin
   on conflict(event_key) do update set processed_at=excluded.processed_at,payload=excluded.payload;
   return true;
 end;
-$;
+$$;
 
 revoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
 revoke all on function public.kp_finalize_paystack_payment(text,jsonb) from public,anon,authenticated;
@@ -660,7 +660,7 @@ grant execute on function public.kp_finalize_paystack_payment(text,jsonb) to ser
 create or replace function public.kp_cancel_unpaid_checkout(p_reference text)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare v_order uuid;
 begin
   select order_id into v_order from public.kp_payment_attempts
@@ -675,7 +675,7 @@ begin
   where co.order_id=v_order and i.variant_id=oi.variant_id and i.reserved>=oi.quantity;
   return true;
 end;
-$;
+$$;
 revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
 grant execute on function public.kp_cancel_unpaid_checkout(text) to service_role;
 
