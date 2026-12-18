@@ -245,9 +245,10 @@ event_triggers AS (
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
     'object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,
-    'object_identity',obj.identity,'referenced_type',ref.type,
-    'referenced_schema',ref.schema,'referenced_name',ref.name,
-    'referenced_identity',ref.identity,'dependency_type',d.deptype) AS item
+    'object_identity',obj.identity,'object_sub_id',d.objsubid,
+    'referenced_type',ref.type,'referenced_schema',ref.schema,
+    'referenced_name',ref.name,'referenced_identity',ref.identity,
+    'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype) AS item
   FROM pg_depend d
   CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
   CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
