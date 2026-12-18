@@ -354,6 +354,8 @@ jobs:
           docker exec kp2-cluster-source createdb -U supabase_admin kp_positive_source
           docker exec kp2-cluster-target createdb -U supabase_admin kp_positive_target
           docker exec -i kp2-cluster-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          # The owner is a pre-provisioned cluster role on both independent clusters.
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp_positive_owner NOLOGIN"
           docker exec -i kp2-cluster-target psql -U supabase_admin -d kp_positive_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-independent-custom.sql
           cat > /tmp/kp2-positive-cluster-reconcile.sql <<'SQL'
           SELECT 'schema_owner' || E'|' || n.nspname || E'|' || pg_get_userbyid(n.nspowner) || E'|' || coalesce(n.nspacl::text,'')
