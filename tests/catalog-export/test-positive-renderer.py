@@ -257,11 +257,6 @@ with tempfile.TemporaryDirectory() as tmp:
     if bad_extension_run.returncode != 2 or bad_extension_output.exists() or "uncaptured extension" not in bad_extension_run.stderr:
         raise SystemExit("unresolved extension prerequisite did not fail closed")
 
-    # Partial role fixtures must not assert that their event-trigger
-    # inventory is complete. Full snapshots explicitly mark the family and
-    # must reject target-only event triggers even when source count is zero.
-    if "target has event triggers absent from source snapshot" in role_sql:
-        raise SystemExit("partial role-only fixture incorrectly asserted event-trigger completeness")
     complete_event_inventory = [
         {"kind":"snapshot_manifest","format_version":1,"complete_families":["event_trigger"]},
         {"kind":"event_trigger_inventory","complete":True,"count":0},
@@ -300,6 +295,10 @@ with tempfile.TemporaryDirectory() as tmp:
     if role_run.returncode != 0:
         raise SystemExit(f"role DDL generation failed: {role_run.stderr}")
     role_sql = role_output.read_text()
+    # Partial role fixtures must not assert that their event-trigger
+    # inventory is complete; only full snapshots carry that completeness marker.
+    if "target has event triggers absent from source snapshot" in role_sql:
+        raise SystemExit("partial role-only fixture incorrectly asserted event-trigger completeness")
     for token in ('CREATE ROLE "kp2_test_owner"', 'GRANTED BY "kp2_test_grantor"',
                   'GRANTED BY "kp2_test_owner"', 'ADMIN OPTION', 'ADMIN FALSE', 'INHERIT TRUE', 'SET TRUE'):
         if token not in role_sql:
