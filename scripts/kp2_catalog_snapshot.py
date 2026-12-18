@@ -206,8 +206,11 @@ privileges AS (
     UNION ALL
     SELECT 'routine',n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.proacl
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-    WHERE p.proacl IS NOT NULL AND n.nspname !~ '^pg_'
-      AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+    WHERE p.proacl IS NOT NULL AND (
+      (n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+       AND n.nspname NOT IN ('auth','storage'))
+      OR EXISTS (SELECT 1 FROM pg_event_trigger et WHERE et.evtfoid=p.oid)
+    )
     UNION ALL
     -- Database ACLs are expanded to the same OID-independent grant contract.
     -- acldefault preserves the implicit owner grants when datacl is NULL.
