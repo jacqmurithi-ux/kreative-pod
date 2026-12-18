@@ -94,12 +94,12 @@ with tempfile.TemporaryDirectory() as temp:
         "schema": "extensions", "owner": "kp_event_owner", "relocatable": True,
     }
     extension_function = dict(
-        function, schema="extensions", name="digest", identity_args="bytea, text",
+        function, schema="extensions", name="digest", identity_args="bytea, text", return_type="bytea", routine_kind="f",
         definition="CREATE OR REPLACE FUNCTION extensions.digest(bytea, text) RETURNS bytea LANGUAGE sql AS $$ SELECT NULL::bytea $$",
     )
     extension_edge = {
         "kind": "dependency", "object_type": "function", "object_schema": "extensions",
-        "object_name": "digest", "object_identity": "function extensions.digest(pg_catalog.bytea,pg_catalog.text)",
+        "object_name": "digest", "object_identity": "extensions.digest(pg_catalog.bytea,pg_catalog.text)",
         "object_sub_id": 0, "referenced_type": "extension", "referenced_schema": None,
         "referenced_name": "pgcrypto", "referenced_identity": "pgcrypto",
         "referenced_sub_id": 0, "dependency_type": "e",
