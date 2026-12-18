@@ -170,7 +170,8 @@ roles AS (
       ('postgres','supabase_admin','anon','authenticated','service_role','authenticator',
        'supabase_read_only_user','supabase_etl_admin','supabase_realtime_admin',
        'supabase_storage_admin','supabase_privileged_role'))) AS item
-  FROM pg_roles r,
+  FROM pg_roles r
+),
 privileges AS (
   -- Expand ACL arrays into OID-independent grant records. NULL grantee means PUBLIC.
   SELECT jsonb_build_object('kind','privilege','object_type',x.objtype,
