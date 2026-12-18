@@ -469,8 +469,11 @@ def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
                        for x in by_kind.get("column", [])):
                 raise UnsupportedCatalog(f"dependency references uncaptured column {ref_schema}.{table_name}.{column_name}")
         elif ref_type == "type" and ref_schema != "pg_catalog":
-            if not any(t.get("schema") == ref_schema and t.get("name") == dep.get("referenced_name")
-                       for t in by_kind.get("type", [])):
+            explicit_type = any(t.get("schema") == ref_schema and t.get("name") == dep.get("referenced_name")
+                                for t in by_kind.get("type", []))
+            implicit_row_type = any(r.get("schema") == ref_schema and r.get("name") == dep.get("referenced_name")
+                                    for r in by_kind.get("relation", []))
+            if not explicit_type and not implicit_row_type:
                 raise UnsupportedCatalog(f"dependency references uncaptured type {ref_schema}.{dep.get('referenced_name')}")
         elif ref_type == "sequence":
             if not any(s.get("schema") == ref_schema and s.get("name") == dep.get("referenced_name")
