@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Assert the full catalog inventory fixture captures and reconciles metadata families."""
+"""Assert full catalog inventory capture and source/restore metadata reconciliation."""
+import hashlib
 import json
 import sys
 from collections import Counter
@@ -11,24 +12,26 @@ a = [json.loads(x) for x in left.read_text().splitlines() if x.strip()]
 b = [json.loads(x) for x in right.read_text().splitlines() if x.strip()]
 if not a or not b:
     raise SystemExit("empty source or restored catalog inventory")
+
 def canonical(records):
     normalized = []
     for item in records:
         item = dict(item)
-        # Database names differ by design; compare the database ACL definition,
-        # owner and grants while canonicalizing only that identifier.
+        # Database names differ by design; compare ACL definition, owner and grants.
         if item.get("kind") == "database_acl":
             item["name"] = "<fixture_database>"
         normalized.append(item)
-    return sorted((json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized))
+    return sorted(json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized)
 
-if canonical(a) != canonical(b):
-    left_set, right_set = set(canonical(a)), set(canonical(b))
+ca, cb = canonical(a), canonical(b)
+if ca != cb:
+    left_set, right_set = set(ca), set(cb)
     raise SystemExit(
         "full catalog inventory differs: "
         f"source_only={sorted(left_set-right_set)[:5]} "
         f"restored_only={sorted(right_set-left_set)[:5]}"
     )
+
 counts = Counter(x["kind"] for x in a)
 required = {
     "schema", "relation", "column", "constraint", "index", "routine",
@@ -39,27 +42,36 @@ required = {
 missing = sorted(required - set(counts))
 if missing:
     raise SystemExit(f"inventory fixture missed required catalog families: {missing}")
+
 def one(kind, **matches):
     for item in a:
         if item.get("kind") == kind and all(item.get(k) == v for k, v in matches.items()):
             return item
     raise SystemExit(f"missing {kind} record matching {matches}")
+
 one("schema", name="kp_inventory", owner="kp_inventory_owner")
-one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner", rls_enabled=True, rls_forced=True)
+one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner",
+    rls_enabled=True, rls_forced=True)
 one("extension", name="pgcrypto")
 one("type", schema="kp_inventory", name="job_label", type_kind="c")
-one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member",\n    grantor="supabase_admin", admin_option=False, inherit_option=True, set_option=True)
+one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member",
+    grantor="supabase_admin", admin_option=False, inherit_option=True, set_option=True)
 one("privilege", object_type="relation", schema="kp_inventory", object_name="active_jobs",
     grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT")
 one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_type="r")
-one("event_trigger", name="kp_inventory_ddl_start")\none("database_acl", owner="supabase_admin")\none("dependency", object_schema="extensions", referenced_type="extension", referenced_name="pgcrypto", dependency_type="e")
+one("database_acl", owner="supabase_admin")
+one("event_trigger", name="kp_inventory_ddl_start")
+one("dependency", object_schema="extensions", referenced_type="extension",
+    referenced_name="pgcrypto", dependency_type="e")
 one("dependency", object_schema="kp_inventory", object_name="jobs")
 if counts["relation"] < 6 or counts["dependency"] < 10:
     raise SystemExit(f"fixture inventory unexpectedly shallow: {dict(counts)}")
-import hashlib
-digest = hashlib.sha256("\\n".join(canonical(a)).encode()).hexdigest()
+
+digest = hashlib.sha256("\n".join(ca).encode()).hexdigest()
 print("full_catalog_inventory_source_target_equal=passed")
-if len(sys.argv) > 3:\n    Path(sys.argv[3]).write_text(digest + "  canonical_inventory\\n")\nprint("canonical_inventory_sha256=" + digest)
+print("canonical_inventory_sha256=" + digest)
+if len(sys.argv) > 3:
+    Path(sys.argv[3]).write_text(digest + "  canonical_inventory\n")
 print("ownership_acl_grantor_membership_default_acl=passed")
 print("extension_event_trigger_partition_dependency=passed")
 print("catalog_record_counts=" + json.dumps(dict(sorted(counts.items())), sort_keys=True))
