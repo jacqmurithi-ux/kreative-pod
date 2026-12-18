@@ -135,7 +135,8 @@ with tempfile.TemporaryDirectory() as temp:
 
     bad = [dict(x) for x in base]
     bad = [x for x in base if not (x.get("kind") == "relation" and x.get("name") == "events_2026")]
-    bad.append(dict(base[6], partition_parent=None))
+    partition_record = next(x for x in base if x.get("kind") == "relation" and x.get("name") == "events_2026")
+    bad.append(dict(partition_record, partition_parent=None))
     run_case(root, "partition-missing-parent", bad, expected=2)
     bad = [x for x in base if not (x.get("kind") == "sequence" and x.get("name") == "owners_id_seq")]
     run_case(root, "identity-missing-sequence", bad, expected=2)
