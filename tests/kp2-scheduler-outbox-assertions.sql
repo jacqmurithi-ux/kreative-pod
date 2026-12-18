@@ -112,4 +112,4 @@ begin
     ) then
     raise exception 'Watchdog did not persist an overdue-scheduler alert: %',v_health;
   end if;
-end $;
+end $$;
