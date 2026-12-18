@@ -269,6 +269,18 @@ event_trigger_inventory AS (
     'complete',true,'count',count(*)::integer) AS item
   FROM pg_event_trigger
 ),
+access_methods AS (
+  SELECT DISTINCT jsonb_build_object('kind','access_method','name',am.amname,
+    'type',am.amtype,
+    'handler',CASE WHEN am.amhandler=0 THEN NULL ELSE am.amhandler::regprocedure::text END) AS item
+  FROM pg_am am
+  WHERE EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relam=am.oid AND c.relkind IN ('r','p')
+      AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+      AND n.nspname NOT IN ('auth','storage')
+  )
+),
 unsupported_catalog AS (
   SELECT jsonb_build_object('kind','unsupported_catalog',
     'family','aggregate_or_window_routine',
@@ -371,6 +383,15 @@ captured_objects AS (
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
   UNION ALL
+  SELECT 'pg_am'::regclass, am.oid, 0
+  FROM pg_am am
+  WHERE EXISTS (
+    SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE c.relam=am.oid AND c.relkind IN ('r','p')
+      AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+      AND n.nspname NOT IN ('auth','storage')
+  )
+  UNION ALL
   SELECT 'pg_extension'::regclass, e.oid, 0 FROM pg_extension e
   UNION ALL
   SELECT 'pg_language'::regclass, l.oid, 0 FROM pg_language l
@@ -422,13 +443,14 @@ SELECT item FROM (
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers
   UNION ALL SELECT item FROM event_trigger_inventory
+  UNION ALL SELECT item FROM access_methods
   UNION ALL SELECT item FROM unsupported_catalog
   UNION ALL SELECT item FROM dependencies
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
     'scope','full_catalog','complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
       'role_membership','privilege','default_acl','database_acl','event_trigger',
-      'dependency','unsupported_catalog']::text[]) AS item
+      'dependency','unsupported_catalog','access_method']::text[]) AS item
 ) s
 ORDER BY item->>'kind', item::text;
 """
