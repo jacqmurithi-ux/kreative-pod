@@ -387,11 +387,20 @@ def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
             )
         obj_schema = dep.get("object_schema")
         ref_schema = dep.get("referenced_schema")
-        if not isinstance(obj_schema, str) or obj_schema not in schemas:
-            raise UnsupportedCatalog(f"dependency {obj_type}: owning schema {obj_schema!r} is absent")
+        if not isinstance(obj_schema, str):
+            raise UnsupportedCatalog(f"dependency {obj_type}: owning schema is missing")
+        # Dependencies wholly inside an excluded Supabase platform schema are
+        # retained in the evidence snapshot but are outside this replay scope.
+        if obj_schema not in schemas and (ref_schema is None or ref_schema not in schemas):
+            continue
+        if obj_schema not in schemas:
+            raise UnsupportedCatalog(
+                f"external dependent {obj_schema}.{dep.get('object_identity')} references "
+                f"captured object {ref_schema}.{dep.get('referenced_identity')}; dependent object is not reconstructed"
+            )
         if ref_schema is not None and ref_schema not in schemas and ref_schema != "pg_catalog":
             raise UnsupportedCatalog(
-                f"dependency {obj_type} -> {ref_type}: referenced schema {ref_schema!r} is absent"
+                f"dependency {obj_type} -> {ref_type}: external referenced schema {ref_schema!r} is not preflighted"
             )
         if not isinstance(dep.get("object_identity"), str) or not dep["object_identity"]:
             raise UnsupportedCatalog("dependency record has no object_identity")
