@@ -332,7 +332,7 @@ begin
   get diagnostics changed = row_count;
   return changed = 1;
 end;
-$;
+$$;
 create or replace function public.kp_release_variant_stock(target_variant uuid, requested_quantity integer)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
@@ -348,7 +348,7 @@ begin
   get diagnostics changed = row_count;
   return changed = 1;
 end;
-$;
+$$;
 revoke all on function public.kp_reserve_variant_stock(uuid,integer) from public, anon, authenticated;
 revoke all on function public.kp_release_variant_stock(uuid,integer) from public, anon, authenticated;
 grant execute on function public.kp_reserve_variant_stock(uuid,integer) to service_role;
@@ -379,7 +379,7 @@ begin
   on conflict (user_id) do nothing;
   return new;
 end;
-$;
+$$;
 drop trigger if exists kp_on_auth_user_created on auth.users;
 create trigger kp_on_auth_user_created after insert on auth.users
 for each row execute function public.kp_handle_new_user();
