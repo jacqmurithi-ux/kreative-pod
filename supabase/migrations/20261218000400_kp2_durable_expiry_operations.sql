@@ -162,6 +162,8 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_last_success timestamptz;
+  v_last_activity timestamptz;
+  v_dead_alerts integer;
   v_backlog integer;
   v_oldest timestamptz;
   v_now timestamptz := now();
@@ -169,13 +171,21 @@ declare
 begin
   if p_batch_limit not between 1 and 1000 then raise exception 'Invalid batch limit'; end if;
   select max(finished_at) into v_last_success from public.kp_expiry_scheduler_runs where status='succeeded';
+  select coalesce(v_last_success,max(started_at)) into v_last_activity from public.kp_expiry_scheduler_runs;
+  select count(*)::integer into v_dead_alerts from public.kp_ops_alert_outbox where status='dead' and created_at > v_now-interval '1 day';
   select count(*)::integer,min(expires_at) into v_backlog,v_oldest
     from public.kp_payment_attempts where status in ('initiated','pending') and expires_at <= v_now;
-  if v_last_success is not null and v_last_success < v_now-interval '3 minutes' then
+  if v_last_activity is not null and v_last_activity < v_now-interval '3 minutes' then
     perform public.kp_enqueue_ops_alert('expiry_scheduler_overdue:'||v_hour,
       'expiry_scheduler_overdue','high',left(coalesce(p_environment,'UNLABELLED'),40),
       'Expiry scheduler has missed its expected successful-run window.',
-      jsonb_build_object('minutes_since_success',floor(extract(epoch from (v_now-v_last_success))/60)));
+      jsonb_build_object('minutes_since_success',floor(extract(epoch from (v_now-v_last_activity))/60)));
+  end if;
+  if v_dead_alerts > 0 then
+    perform public.kp_enqueue_ops_alert('alert_delivery_failed:'||v_hour,
+      'alert_delivery_failed','critical',left(coalesce(p_environment,'UNLABELLED'),40),
+      'One or more operational alerts exhausted delivery retries and entered the dead-letter state.',
+      jsonb_build_object('dead_alert_count',v_dead_alerts));
   end if;
   if v_backlog > 0 and (v_backlog >= p_batch_limit or v_oldest < v_now-interval '3 minutes') then
     perform public.kp_enqueue_ops_alert('expiry_backlog_growing:'||v_hour,
@@ -183,7 +193,8 @@ begin
       'Expired unpaid checkouts are accumulating beyond the expected processing window.',
       jsonb_build_object('backlog_count',v_backlog,'oldest_age_minutes',floor(extract(epoch from (v_now-v_oldest))/60)));
   end if;
-  return jsonb_build_object('last_success_at',v_last_success,'backlog_count',v_backlog,'oldest_expired_at',v_oldest);
+  return jsonb_build_object('last_success_at',v_last_success,'last_scheduler_activity_at',v_last_activity,
+    'dead_alert_count',v_dead_alerts,'backlog_count',v_backlog,'oldest_expired_at',v_oldest);
 end;
 $$;
 
