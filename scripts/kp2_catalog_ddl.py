@@ -660,6 +660,10 @@ def render(records: list[dict]) -> str:
         value = normalize_identity(value)
         return value[len("extension "):] if value.startswith("extension ") else value
 
+    access_method_records_by_name = {
+        item.get("name"): item for item in by_kind["access_method"]
+        if isinstance(item.get("name"), str) and item.get("name")
+    }
     extension_rank_by_name = {}
     for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
         if edge["referenced_type"] == "extension":
@@ -692,6 +696,17 @@ def render(records: list[dict]) -> str:
                 extension_rank_by_name[dependent] = min(
                     extension_rank_by_name.get(dependent, rank), rank
                 )
+        if edge["object_type"] == "access method":
+            method_name = edge.get("object_name")
+            method = access_method_records_by_name.get(method_name)
+            if method is not None:
+                method_identity = normalize_identity(edge["object_identity"])
+                if method_identity.startswith("access method "):
+                    method_identity = method_identity[len("access method "):]
+                if method_identity != method_name:
+                    raise UnsupportedCatalog(
+                        f"extension-owned access method {method_name!r}: identity/name mismatch"
+                    )
     rendered_extension_names = set()
     for ext in sorted(
         by_kind["extension"],
