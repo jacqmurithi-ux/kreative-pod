@@ -84,7 +84,7 @@ jobs:
             WHERE gr.rolname='kp2_test_reader' AND mb.rolname='kp2_test_grantor'
           " > /tmp/kp2-role-membership-grantor-precondition.actual
           test "$(wc -l < /tmp/kp2-role-membership-grantor-precondition.actual)" -eq 1
-          awk -F'|' 'NF==9 && $1=="kp2_test_reader" && $2 ~ /^[0-9]+$/ && $3=="kp2_test_grantor" && $4 ~ /^[0-9]+$/ && $5=="supabase_admin" && $6 ~ /^[0-9]+$/ && $7=="t" && $8=="t" && $9=="t" {ok=1} END {exit !ok}' /tmp/kp2-role-membership-grantor-precondition.actual
+          awk -F'|' 'NF==9 && $1=="kp2_test_reader" && $2 ~ /^[0-9]+$/ && $3=="kp2_test_grantor" && $4 ~ /^[0-9]+$/ && $5=="supabase_admin" && $6 ~ /^[0-9]+$/ && $7=="t" && $8=="f" && $9=="t" {ok=1} END {exit !ok}' /tmp/kp2-role-membership-grantor-precondition.actual
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
           docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
