@@ -180,12 +180,12 @@ with tempfile.TemporaryDirectory() as tmp:
             + partial_event_sql
         )
     incomplete_manifest_records = event_records[:-1] + [
-        {"kind":"snapshot_manifest","format_version":1,"complete_families":["event_trigger"]}
+        {"kind":"snapshot_manifest","format_version":1,"complete_families":["schema","relation","column","constraint","index","routine","trigger","policy","extension","type","sequence","role","role_membership","privilege","default_acl","database_acl","event_trigger","dependency"]}
     ]
     incomplete_manifest_input = tmp / "event-trigger-manifest-without-inventory.jsonl"
     incomplete_manifest_output = tmp / "event-trigger-manifest-without-inventory.sql"
     incomplete_manifest_input.write_text(
-        "\\n".join(json.dumps(x) for x in incomplete_manifest_records) + "\\n"
+        "\n".join(json.dumps(x) for x in incomplete_manifest_records) + "\n"
     )
     incomplete_manifest_run = subprocess.run([
         sys.executable, str(renderer), "--input", str(incomplete_manifest_input),
