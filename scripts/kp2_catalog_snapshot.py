@@ -27,7 +27,7 @@ schemas AS (
 relations AS (
   SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
     'relkind',c.relkind,'persistence',c.relpersistence,'owner',pg_get_userbyid(c.relowner),
-    'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
+    'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,\n    'is_partition',c.relispartition,'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,\n    'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
     'partition_key',CASE WHEN c.relkind='p' THEN pg_get_partkeydef(c.oid) END,
     'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
     'acl',coalesce(c.relacl::text,'{}')) AS item
@@ -42,7 +42,7 @@ columns AS (
     'not_null',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid,true),
     'identity',a.attidentity,'generated',a.attgenerated,'collation',
     CASE WHEN a.attcollation=0 THEN NULL ELSE a.attcollation::regcollation::text END,
-    'comment',col_description(c.oid,a.attnum)) AS item
+    'comment',col_description(c.oid,a.attnum),'acl',coalesce(a.attacl::text,'{}')) AS item
   FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
   JOIN pg_namespace n ON n.oid=c.relnamespace
   LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
@@ -152,6 +152,13 @@ database_acl AS (
   SELECT jsonb_build_object('kind','database_acl','name',datname,
     'owner',pg_get_userbyid(datdba),'acl',coalesce(datacl::text,'{}')) AS item
   FROM pg_database WHERE datname=current_database()
+),
+event_triggers AS (
+  SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
+    'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,
+    'owner',pg_get_userbyid(e.evtowner),'function_oid_identity',
+    pg_get_function_identity_arguments(e.evtfoid)) AS item
+  FROM pg_event_trigger e
 ),
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
