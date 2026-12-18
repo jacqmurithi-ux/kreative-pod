@@ -76,7 +76,7 @@ jobs:
             WHERE gr.rolname='kp2_test_reader'
             ORDER BY mb.rolname
           " > /tmp/kp2-role-membership.actual
-          printf '%s\\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|kp2_test_grantor|t|t|t' | sort > /tmp/kp2-role-membership.expected
+          printf '%s\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|kp2_test_grantor|t|t|t' | sort > /tmp/kp2-role-membership.expected
           sort -o /tmp/kp2-role-membership.actual /tmp/kp2-role-membership.actual
           diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
           sha256sum /tmp/kp2-role-membership.sql /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
