@@ -50,3 +50,16 @@ Deno.test("operational alert reports receiver failure without throwing", async (
   });
   if (delivered) throw new Error("A failed receiver was reported as delivered");
 });
+
+Deno.test("operational alert aborts a receiver that exceeds the configured timeout", async () => {
+  const delivered = await sendOperationalAlert(base, {
+    url: "http://localhost/alerts",
+    timeoutMs: 5,
+    fetcher: (_input, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      if (signal?.aborted) reject(new DOMException("Aborted", "AbortError"));
+      else signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+  });
+  if (delivered) throw new Error("A timed-out receiver was reported as delivered");
+});
