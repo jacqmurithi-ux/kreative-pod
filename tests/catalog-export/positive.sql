@@ -30,6 +30,7 @@ ALTER VIEW kp_positive.a_live_items_summary OWNER TO kp_fixture_owner;
 ALTER FUNCTION kp_positive.item_count() OWNER TO kp_fixture_owner;
 ALTER SCHEMA kp_positive OWNER TO kp_fixture_owner;
 SET ROLE kp_fixture_owner;
+GRANT USAGE ON SCHEMA kp_positive TO kp_fixture_reader;
 GRANT SELECT ON TABLE kp_positive.items TO kp_fixture_reader WITH GRANT OPTION;
 RESET ROLE;
 SET ROLE kp_fixture_reader;
