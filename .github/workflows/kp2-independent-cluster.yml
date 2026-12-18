@@ -9,6 +9,7 @@ on:
       - "tests/catalog-export/positive.sql"
       - "tests/catalog-export/positive-snapshot.jsonl"
       - "scripts/kp2_catalog_ddl.py"
+      - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   workflow_dispatch:
 permissions:
@@ -62,6 +63,7 @@ jobs:
           {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
           JSONL
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
           docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
             SELECT gr.rolname || '|' || mb.rolname || '|' || go.rolname || '|' ||
@@ -145,8 +147,9 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
-          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --output /tmp/kp2-independent-source.jsonl
-          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --output /tmp/kp2-independent-target.jsonl
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-source.jsonl
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-target.jsonl
+          python -c "import json; p='/tmp/kp2-independent-source.jsonl'; r=[json.loads(x) for x in open(p)]; m={x['name']:x['managed'] for x in r if x['kind']=='role'}; assert all(m[x] is True for x in ['kp_inventory_owner','kp_inventory_reader','kp_inventory_member','kp_inventory_snapshot']); assert m['postgres'] is False; print('managed_role_classification=passed')"
           python tests/catalog-export/test-catalog-inventory.py /tmp/kp2-independent-source.jsonl /tmp/kp2-independent-target.jsonl /tmp/KP2-INDEPENDENT-CANONICAL.sha256
           (cd /tmp && sha256sum kp2-cluster-roles.sql kp2-independent-schema.dump kp2-independent-source.jsonl kp2-independent-target.jsonl KP2-INDEPENDENT-CANONICAL.sha256 > KP2-INDEPENDENT-SHA256SUMS && sha256sum -c KP2-INDEPENDENT-SHA256SUMS)
       - name: Upload independent-cluster evidence
