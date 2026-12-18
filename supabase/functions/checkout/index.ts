@@ -11,6 +11,7 @@ const url = Deno.env.get("SUPABASE_URL")!;
 const secretKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY")!;
 const paystackKey = Deno.env.get("PAYSTACK_SECRET_KEY")!;
 const paystackWebhookSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET") ?? "";
+const paystackApiBase = (Deno.env.get("PAYSTACK_API_BASE_URL") ?? "https://api.paystack.co").replace(/\/$/, "");
 const admin = createClient(url, secretKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 function hex(bytes: ArrayBuffer) {
@@ -71,15 +72,24 @@ async function initialize(req: Request) {
     return json({ error: orderError?.message ?? "Could not create order" }, 409);
   }
   const callbackUrl = Deno.env.get("KP_CHECKOUT_CALLBACK_URL") ?? "https://pod.timauunionfc.co.ke/checkout-return.html";
-  const response = await fetch("https://api.paystack.co/transaction/initialize", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + paystackKey, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: order.email, amount: order.amount_kes * 100, currency: "KES",
-      reference: order.reference, callback_url: callbackUrl,
-      metadata: { order_id: order.order_id, order_number: order.order_number, custom_fields: [] },
-    }),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${paystackApiBase}/transaction/initialize`, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + paystackKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: order.email, amount: order.amount_kes * 100, currency: "KES",
+        reference: order.reference, callback_url: callbackUrl,
+        metadata: { order_id: order.order_id, order_number: order.order_number, custom_fields: [] },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    console.error("Paystack initialize request failed", error);
+    const { error: releaseError } = await admin.rpc("kp_cancel_unpaid_checkout", { p_reference: order.reference });
+    if (releaseError) console.error("Could not release checkout reservation after Paystack network failure", releaseError.message);
+    return json({ error: "Payment provider unavailable. Your reserved stock has been released." }, 502);
+  }
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.status || !result.data?.authorization_url) {
     console.error("Paystack initialize failed", result.message ?? response.status);
@@ -95,9 +105,16 @@ async function webhook(req: Request) {
   try { event = JSON.parse(new TextDecoder().decode(raw)); } catch { return json({ error: "Invalid JSON" }, 400); }
   if (event.event !== "charge.success" || !event.data?.reference) return json({ received: true });
   const reference = String(event.data.reference);
-  const verify = await fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(reference), {
-    headers: { Authorization: "Bearer " + paystackKey },
-  });
+  let verify: Response;
+  try {
+    verify = await fetch(`${paystackApiBase}/transaction/verify/${encodeURIComponent(reference)}`, {
+      headers: { Authorization: "Bearer " + paystackKey },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    console.error("Paystack verification request failed", error);
+    return json({ error: "Payment verification temporarily unavailable" }, 503);
+  }
   const verified = await verify.json().catch(() => ({}));
   if (!verify.ok || !verified.status || verified.data?.status !== "success" || verified.data?.reference !== reference) return json({ error: "Payment verification failed" }, 409);
   const amountMinor = Number(verified.data.amount);
@@ -111,7 +128,7 @@ async function webhook(req: Request) {
   if (error || data !== true) return json({ error: "Order payment finalization failed" }, 500);
   return json({ received: true });
 }
-Deno.serve(async req => {
+export async function handleCheckoutRequest(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!paystackKey || !secretKey) return json({ error: "Checkout service is not configured" }, 503);
@@ -123,4 +140,6 @@ Deno.serve(async req => {
     console.error("checkout request failed", error);
     return json({ error: "Checkout service error" }, 500);
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleCheckoutRequest);
