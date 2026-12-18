@@ -109,8 +109,18 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"role {name}: role boolean attributes must be JSON booleans")
         if type(role["connection_limit"]) is not int:
             raise UnsupportedCatalog(f"role {name}: connection_limit must be an integer")
-        if role.get("settings") not in (None, []):
-            raise UnsupportedCatalog(f"role {name}: role settings are not yet reconstructable")
+        settings = role.get("settings", [])
+        if not isinstance(settings, list) or any(not isinstance(x, str) or "=" not in x for x in settings):
+            raise UnsupportedCatalog(f"role {name}: settings must be key=value strings")
+        setting_names = set()
+        for setting in settings:
+            parameter, value = setting.split("=", 1)
+            if not parameter or parameter in setting_names:
+                raise UnsupportedCatalog(f"role {name}: empty or duplicate setting name")
+            setting_names.add(parameter)
+            statements.append(
+                f"ALTER ROLE {ident(name)} SET {ident(parameter)} TO {literal(value)};"
+            )
         attrs = [
             "SUPERUSER" if role["superuser"] else "NOSUPERUSER",
             "INHERIT" if role["inherit"] else "NOINHERIT",
