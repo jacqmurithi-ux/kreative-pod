@@ -15,9 +15,6 @@ on:
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
       - "tests/catalog-export/test-object-privilege-renderer.py"
       - "tests/catalog-export/test-advanced-object-renderer.py"
-      - "tests/catalog-export/test-event-trigger-extension-renderer.py"
-      - "tests/catalog-export/test-object-privilege-renderer.py"
-      - "tests/catalog-export/test-advanced-object-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
@@ -31,6 +28,9 @@ on:
       - "scripts/kp2_dependency_contract.py"
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
+      - "tests/catalog-export/test-event-trigger-extension-renderer.py"
+      - "tests/catalog-export/test-object-privilege-renderer.py"
+      - "tests/catalog-export/test-advanced-object-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   workflow_dispatch:
 permissions:
