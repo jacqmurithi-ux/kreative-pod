@@ -6,6 +6,7 @@ on:
       - "scripts/kp2_catalog_ddl.py"
       - "tests/catalog-export/positive*"
       - "tests/catalog-export/role-restoration-plan.sql"
+      - "tests/catalog-export/role-restoration-plan.sql"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
   pull_request:
@@ -33,37 +34,80 @@ jobs:
       - name: Start isolated Supabase PostgreSQL 17.11
         shell: bash
         run: |
-          set -euo pipefail
-          docker pull "$IMAGE"
-          for cluster in source restore; do
-            docker run -d --name "kp2-positive-$cluster" -e POSTGRES_PASSWORD=local_positive_password \
-              -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
-              postgres -c config_file=/etc/postgresql/postgresql.conf
-          done
-          for cluster in source restore; do
+          set -Eeuo pipefail
+
+          diagnose_cluster() {
+            local cluster="$1"
+            local name="kp2-positive-$cluster"
+            echo "===== FAILURE DIAGNOSTICS: $name ====="
+            docker inspect --format='name={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}' "$name" 2>&1 || true
+            echo "----- docker logs: $name -----"
+            docker logs --timestamps "$name" 2>&1 || true
+          }
+          on_error() {
+            local status="$?"
+            trap - ERR
+            echo "fixture_startup_or_role_plan_failed_exit=$status"
+            diagnose_cluster source
+            diagnose_cluster restore
+            exit "$status"
+          }
+          trap on_error ERR
+
+          wait_and_validate() {
+            local cluster="$1"
+            local name="kp2-positive-$cluster"
+            local ready=0
             for attempt in $(seq 1 90); do
-              docker exec "kp2-positive-$cluster" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1 && break
+              if docker exec "$name" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
               sleep 2
             done
-            test "$(docker exec "kp2-positive-$cluster" psql -U supabase_admin -d postgres -Atc "show server_version_num")" = "170011"
-          done
-          echo "independent_postgresql_clusters=2"
-          # Apply the explicit, least-privilege role plan independently to both clusters.
+            test "$ready" = "1"
+            local version
+            version="$(docker exec "$name" psql -X -U supabase_admin -d postgres -Atv ON_ERROR_STOP=1 -c "SHOW server_version_num")"
+            echo "$cluster server_version_num=$version"
+            test "$version" = "170011"
+          }
+
+          apply_role_plan() {
+            local cluster="$1"
+            echo "===== applying role plan to $cluster (psql statement echo enabled) ====="
+            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres < tests/catalog-export/role-restoration-plan.sql
+            echo "role_plan_applied=$cluster"
+          }
+
+          docker pull "$IMAGE"
+
+          # Start, validate, and configure source completely before starting restore.
+          docker run -d --name kp2-positive-source -e POSTGRES_PASSWORD=local_positive_password \
+            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
+            postgres -c config_file=/etc/postgresql/postgresql.conf
+          wait_and_validate source
+          apply_role_plan source
+
+          # Only after source role setup succeeds, start and configure the independent restore cluster.
+          docker run -d --name kp2-positive-restore -e POSTGRES_PASSWORD=local_positive_password \
+            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
+            postgres -c config_file=/etc/postgresql/postgresql.conf
+          wait_and_validate restore
+          apply_role_plan restore
+
           for cluster in source restore; do
-            docker exec -i "kp2-positive-$cluster" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < tests/catalog-export/role-restoration-plan.sql
-          done
-          for cluster in source restore; do
-            docker exec "kp2-positive-$cluster" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
+            docker exec "kp2-positive-$cluster" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -Atc \
               "SELECT rolname || ':' || rolsuper || ':' || rolcreatedb || ':' || rolcreaterole || ':' || rolcanlogin || ':' || rolreplication || ':' || rolbypassrls FROM pg_roles WHERE rolname LIKE 'kp_fixture_%' ORDER BY rolname" \
               > "/tmp/$cluster.roles"
           done
           diff -u /tmp/source.roles /tmp/restore.roles
           for cluster in source restore; do
-            docker exec "kp2-positive-$cluster" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
+            docker exec "kp2-positive-$cluster" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -Atc \
               "SELECT gr.rolname || ':' || mb.rolname || ':' || m.admin_option || ':' || m.inherit_option || ':' || m.set_option || ':' || go.rolname FROM pg_auth_members m JOIN pg_roles gr ON gr.oid=m.roleid JOIN pg_roles mb ON mb.oid=m.member JOIN pg_roles go ON go.oid=m.grantor WHERE gr.rolname LIKE 'kp_fixture_%' ORDER BY 1" \
               > "/tmp/$cluster.memberships"
           done
           diff -u /tmp/source.memberships /tmp/restore.memberships
+          echo "independent_postgresql_clusters=2"
           echo "independent_role_catalog_plan=matched"
           echo "role_membership_options_and_grantors=matched"
       - name: Verify positive generation and negative refusal cases
@@ -124,7 +168,7 @@ jobs:
           ORDER BY 1;
           SQL
           for db in kp_positive_source kp_positive_restored; do
-            docker exec -i "kp2-positive-$([ "$db" = "kp_positive_source" ] && echo source || echo restore)" psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > "/tmp/$db.inventory"
+            docker exec -i "kp2-positive-$([ "$db" = "kp_positive_source" ] && echo source || echo restore)" psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > "/tmp/${db//kp_positive_/kp2_positive_}.inventory"
           done
           diff -u /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory
           sha256sum /tmp/kp2-positive.sql /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
