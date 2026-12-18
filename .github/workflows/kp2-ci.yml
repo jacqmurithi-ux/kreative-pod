@@ -5,6 +5,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'admin/**'
       - 'assets/**'
       - 'catalogue.html'
       - 'creator/**'
