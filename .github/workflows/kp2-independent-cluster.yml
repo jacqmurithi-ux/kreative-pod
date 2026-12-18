@@ -28,15 +28,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Start two independent PostgreSQL 17.11 clusters
+      - name: Start independent inventory and isolated membership PostgreSQL 17.11 clusters
         shell: bash
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
           docker run -d --name kp2-cluster-source -e POSTGRES_PASSWORD=local_cluster_password -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55451:5432 "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
-          docker run -d --name kp2-cluster-membership -e POSTGRES_PASSWORD=local_cluster_password -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55452:5432 "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
+          docker run -d --name kp2-cluster-target -e POSTGRES_PASSWORD=local_cluster_password -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55452:5432 "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
           docker run -d --name kp2-cluster-membership -e POSTGRES_PASSWORD=local_cluster_password -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55453:5432 "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
-          for container in kp2-cluster-source kp2-cluster-membership kp2-cluster-membership; do
+          for container in kp2-cluster-source kp2-cluster-target kp2-cluster-membership; do
             complete=false
             for attempt in $(seq 1 90); do
               if docker logs "$container" 2>&1 | grep -q "PostgreSQL init process complete"; then complete=true; break; fi
