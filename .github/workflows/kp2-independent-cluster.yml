@@ -58,10 +58,11 @@ jobs:
           {"kind":"role","name":"kp2_test_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_reader","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_member","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
-          {"kind":"role","name":"postgres","managed":false,"superuser":true,"inherit":true,"create_role":true,"create_database":true,"can_login":true,"replication":true,"bypass_rls":true,"connection_limit":-1,"settings":[]}
-          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"postgres","admin_option":true,"inherit_option":true,"set_option":true}
+          {"kind":"role","name":"kp2_test_grantor","managed":false,"superuser":true,"inherit":false,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":true,"connection_limit":-1,"settings":[]}
+          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"kp2_test_grantor","admin_option":true,"inherit_option":true,"set_option":true}
           {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
           JSONL
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_test_grantor WITH SUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION BYPASSRLS CONNECTION LIMIT -1"
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
           docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
@@ -75,7 +76,7 @@ jobs:
             WHERE gr.rolname='kp2_test_reader'
             ORDER BY mb.rolname
           " > /tmp/kp2-role-membership.actual
-          printf '%s\\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|postgres|t|t|t' | sort > /tmp/kp2-role-membership.expected
+          printf '%s\\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|kp2_test_grantor|t|t|t' | sort > /tmp/kp2-role-membership.expected
           sort -o /tmp/kp2-role-membership.actual /tmp/kp2-role-membership.actual
           diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
           sha256sum /tmp/kp2-role-membership.sql /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
