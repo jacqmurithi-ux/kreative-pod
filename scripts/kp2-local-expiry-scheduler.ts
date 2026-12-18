@@ -24,7 +24,7 @@ try {
 if (!["localhost", "127.0.0.1", "::1"].includes(endpoint.hostname) ||
     !["http:", "https:"].includes(endpoint.protocol) || !workerSecret || !watchdogSecret ||
     workerSecret === watchdogSecret || !Number.isInteger(cycles) || cycles < 1 || cycles > 20 ||
-    !Number.isInteger(intervalMs) || intervalMs < 1000 || intervalMs > 3_600_000) {
+    !Number.isInteger(intervalMs) || intervalMs < 60_000 || intervalMs > 3_600_000) {
   throw new Error("Refusing scheduler rehearsal: use loopback Supabase, two distinct local secrets, and bounded cycle settings");
 }
 
@@ -46,7 +46,7 @@ async function invoke(mode: "worker" | "watchdog", secret: string, body: Record<
 }
 
 for (let cycle = 0; cycle < cycles; cycle++) {
-  const slot = new Date(Math.floor(Date.now() / 60_000) * 60_000 - cycle * 60_000).toISOString();
+  const slot = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString();
   await invoke("worker", workerSecret, { limit: 100, scheduled_for: slot });
   await invoke("watchdog", watchdogSecret, { mode: "watchdog", limit: 100 });
   if (cycle + 1 < cycles) await wait(intervalMs);
