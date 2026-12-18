@@ -32,6 +32,16 @@ begin
   if to_regprocedure('public.kp_expire_unpaid_checkouts(integer)') is null then
     raise exception 'Payment expiry worker missing';
   end if;
+  if to_regclass('public.kp_payment_reconciliation_events') is null then
+    raise exception 'Reconciliation audit event table missing';
+  end if;
+  if to_regprocedure('public.kp_list_payment_reconciliations(text)') is null or
+     to_regprocedure('public.kp_reconcile_payment_case(uuid,text,text,text)') is null then
+    raise exception 'Audited reconciliation RPCs missing';
+  end if;
+  if not exists(select 1 from pg_trigger where tgname='kp_payment_reconciliation_events_immutable' and not tgisinternal) then
+    raise exception 'Append-only reconciliation audit trigger missing';
+  end if;
 end $$;
 
 -- Exercise atomic stock reservation and release against fixture rows.
