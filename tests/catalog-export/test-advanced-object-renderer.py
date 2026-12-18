@@ -122,6 +122,10 @@ with tempfile.TemporaryDirectory() as temp:
             raise AssertionError(f"advanced renderer output missing {token!r}")
     if 'CREATE SEQUENCE "kp_adv"."owners_id_seq"' in sql:
         raise AssertionError("identity-owned sequence was independently created")
+    parent_ddl = 'CREATE TABLE "kp_adv"."events"'
+    partition_ddl = 'CREATE TABLE "kp_adv"."events_2026" PARTITION OF'
+    if sql.index(parent_ddl) > sql.index(partition_ddl):
+        raise AssertionError("partition statement scheduler emitted child before its parent")
     if sql.index('ADD CONSTRAINT "owners_pkey"') > sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"'):
         raise AssertionError("foreign key was emitted before its referenced primary-key index")
 
