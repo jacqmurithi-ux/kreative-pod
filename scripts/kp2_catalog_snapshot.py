@@ -153,7 +153,6 @@ roles AS (
     'bypass_rls',r.rolbypassrls,'connection_limit',r.rolconnlimit,
     'settings',coalesce(to_jsonb(r.rolconfig),'[]'::jsonb)) AS item
   FROM pg_roles r
-  WHERE r.rolname !~ '^pg_'
 ),
 privileges AS (
   -- Expand ACL arrays into OID-independent grant records. NULL grantee means PUBLIC.
