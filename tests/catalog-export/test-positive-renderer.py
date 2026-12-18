@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     database_input = tmp / "database-acl.jsonl"
     database_output = tmp / "database-acl.sql"
-    database_input.write_text("\\n".join(json.dumps(x) for x in database_records) + "\\n")
+    database_input.write_text("\n".join(json.dumps(x) for x in database_records) + "\n")
     database_run = subprocess.run([sys.executable, str(renderer), "--input", str(database_input),
                                    "--output", str(database_output)], text=True, capture_output=True)
     if database_run.returncode != 0:
@@ -68,7 +68,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_database = tmp / "database-missing-grantor.jsonl"
     bad_database.write_text(json.dumps({"kind":"privilege","object_type":"database",
         "object_name":"source_database_name","grantee":"kp_db_reader",
-        "privilege":"CONNECT","grantable":False}) + "\\n")
+        "privilege":"CONNECT","grantable":False}) + "\n")
     bad_database_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_database),
         "--output", str(tmp / "database-missing-grantor.sql")], text=True, capture_output=True)
     if bad_database_run.returncode != 2:
