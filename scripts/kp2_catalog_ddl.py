@@ -668,16 +668,28 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
         append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {obj['schema']}.{obj['name']}")
 
+    constraint_rank_by_key = {}
+    index_rank_by_key = {}
+    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
+        if edge["object_type"] == "table constraint":
+            key = (edge.get("object_schema"), edge.get("object_name"))
+            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
+            if all(isinstance(part, str) and part for part in key) and rank is not None:
+                constraint_rank_by_key[key] = min(constraint_rank_by_key.get(key, rank), rank)
+        if edge["object_type"] == "index":
+            key = (edge.get("object_schema"), edge.get("object_name"))
+            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
+            if all(isinstance(part, str) and part for part in key) and rank is not None:
+                index_rank_by_key[key] = min(index_rank_by_key.get(key, rank), rank)
+        if edge["referenced_type"] == "index":
+            key = (edge.get("referenced_schema"), edge.get("referenced_name"))
+            rank = topological_rank.get(normalize_identity(edge["referenced_identity"]))
+            if all(isinstance(part, str) and part for part in key) and rank is not None:
+                index_rank_by_key[key] = min(index_rank_by_key.get(key, rank), rank)
+
     def constraint_rank(obj: dict) -> tuple[int, str, str, str]:
-        # PK/UNIQUE constraints create their backing index atomically; a
-        # referencing FK depends on that index identity in pg_depend.
-        index_identity = normalize_identity(f"{obj['schema']}.{obj['name']}")
-        constraint_identity = normalize_identity(
-            f"{obj['name']} on {obj['schema']}.{obj['relation']}"
-        )
-        candidates = [topological_rank[key] for key in (index_identity, constraint_identity)
-                      if key in topological_rank]
-        return (min(candidates, default=10**9), obj["schema"], obj["relation"], obj["name"])
+        rank = constraint_rank_by_key.get((obj["schema"], obj["name"]), 10**9)
+        return (rank, obj["schema"], obj["relation"], obj["name"])
 
     for obj in sorted(by_kind["constraint"], key=constraint_rank):
         if obj.get("type") not in ("p", "u", "f", "c"):
@@ -700,7 +712,13 @@ def render(records: list[dict]) -> str:
     for obj in sorted(
         by_kind["relation"],
         key=lambda x: (
-            topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9),
+            topological_rank.get(
+                normalize_identity(
+                    f"{'view' if x.get('relkind') == 'v' else 'materialized view' if x.get('relkind') == 'm' else 'table'} "
+                    f"{x['schema']}.{x['name']}"
+                ),
+                10**9,
+            ),
             x["schema"], x["name"]
         ),
     ):
@@ -727,7 +745,8 @@ def render(records: list[dict]) -> str:
     for obj in sorted(
         by_kind["index"],
         key=lambda x: (
-            topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9),
+            index_rank_by_key.get((x["schema"], x["name"]), 10**9),
+            topological_rank.get(normalize_identity(f"index {x['schema']}.{x['name']}"), 10**9),
             x["schema"], x["name"]
         ),
     ):
