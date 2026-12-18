@@ -1,0 +1,52 @@
+name: KREATIVE POD 2.0 CI
+on:
+  push:
+    branches: [rebuild/kreative-pod-v2]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'assets/**'
+      - 'catalogue.html'
+      - 'creator/**'
+      - 'supabase/**'
+      - 'tests/**'
+      - '.github/workflows/kp2-ci.yml'
+jobs:
+  static-and-schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kreativepod_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreativepod_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check browser JavaScript syntax
+        run: |
+          node --check assets/js/catalogue.js
+          node --check creator/supabase-client.js
+          node --check creator/apply.js
+          node --check creator/dashboard.js
+      - name: Bootstrap disposable Supabase Auth-compatible test roles
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f tests/kp2-bootstrap.sql
+      - name: Apply KREATIVE POD 2.0 schema to disposable PostgreSQL 17
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_kp2_marketplace_foundation.sql
+      - name: Assert schema and RLS coverage
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f tests/kp2-assertions.sql
