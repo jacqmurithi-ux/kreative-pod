@@ -18,7 +18,7 @@ class DependencyContractError(ValueError):
 KNOWN_ENDPOINT_TYPES = {
     "schema", "extension", "language", "type", "composite type",
     "domain constraint", "function", "procedure", "table", "table column",
-    "table constraint", "index", "sequence", "view", "view column",
+    "table constraint", "index", "sequence", "view", "view column", "event trigger",
     "materialized view", "materialized view column",
 }
 
@@ -28,6 +28,7 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("composite type", "type", "i"),
     ("domain constraint", "type", "a"),
     ("function", "extension", "e"),
+    ("event trigger", "function", "n"),
     ("function", "language", "n"),
     ("function", "schema", "n"),
     ("index", "table column", "a"),
