@@ -76,7 +76,7 @@ jobs:
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
           python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-positive.sql
           test -s /tmp/kp2-positive.sql
-      - name: Execute source fixture and generated DDL in separate databases
+      - name: Execute source fixture and generated DDL in independent PostgreSQL clusters
         shell: bash
         run: |
           set -euo pipefail
@@ -139,6 +139,19 @@ jobs:
           docker exec kp2-positive-source createdb -U supabase_admin kp_inventory_source
           docker exec kp2-positive-target createdb -U supabase_admin kp_inventory_restored
           docker exec -i kp2-positive-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
+          # Roles and memberships are cluster-wide; bootstrap the target cluster
+          # independently with the same fixture identities before pg_restore.
+          docker exec -i kp2-positive-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE kp_inventory_owner NOLOGIN;
+          CREATE ROLE kp_inventory_reader NOLOGIN;
+          CREATE ROLE kp_inventory_member NOLOGIN;
+          CREATE ROLE kp_inventory_snapshot LOGIN PASSWORD 'fixture_snapshot_password'
+            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+          GRANT kp_inventory_reader TO kp_inventory_owner WITH ADMIN OPTION;
+          SET ROLE kp_inventory_owner;
+          GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
+          RESET ROLE;
+          SQL
           docker exec kp2-positive-source pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp-inventory.dump 2> /tmp/kp-inventory-pg_dump.log
           docker exec -i kp2-positive-target pg_restore -U supabase_admin -d kp_inventory_restored --exit-on-error < /tmp/kp-inventory.dump
           docker exec kp2-positive-target psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
