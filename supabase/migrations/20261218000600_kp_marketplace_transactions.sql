@@ -360,7 +360,7 @@ end $$;
 
 
 create or replace function public.kp_expiry_check_health(p_stale_minutes integer default 20,p_environment text default 'UNLABELLED')
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare last_ok timestamptz; last_activity timestamptz; backlog integer; oldest timestamptz;
 begin
  if p_stale_minutes not between 5 and 1440 then raise exception 'invalid stale threshold'; end if;
@@ -380,7 +380,7 @@ begin
    jsonb_build_object('backlog_count',backlog,'oldest_expired_at',oldest));
  end if;
  return jsonb_build_object('last_success_at',last_ok,'last_activity_at',last_activity,'backlog_count',backlog,'oldest_expired_at',oldest);
-end $;
+end $$;
 revoke all on function public.kp_expiry_check_health(integer,text) from public,anon,authenticated;
 grant execute on function public.kp_expiry_check_health(integer,text) to service_role;
 
