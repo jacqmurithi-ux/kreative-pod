@@ -711,6 +711,32 @@ def render(records: list[dict]) -> str:
         )
         statements.append(check)
 
+    # Access methods are prerequisites supplied by PostgreSQL or an extension.
+    # KP2 validates the exact target handler/type and never invents CREATE ACCESS METHOD DDL.
+    access_method_names = set()
+    for access_method in sorted(by_kind["access_method"], key=lambda x: x.get("name", "")):
+        name = access_method.get("name")
+        am_type = access_method.get("type")
+        handler = access_method.get("handler")
+        if not isinstance(name, str) or not name or name in access_method_names:
+            raise UnsupportedCatalog("access method: missing or duplicate name")
+        access_method_names.add(name)
+        if am_type not in {"i", "t"}:
+            raise UnsupportedCatalog(f"access method {name}: invalid access-method type {am_type!r}")
+        if handler is not None and (not isinstance(handler, str) or not handler):
+            raise UnsupportedCatalog(f"access method {name}: handler must be null or a non-empty identity")
+        expected_handler = literal(handler) if handler is not None else "NULL::text"
+        statements.append(
+            "DO $kp2am$ DECLARE actual_type text; actual_handler text; BEGIN "
+            "SELECT am.amtype::text, CASE WHEN am.amhandler=0 THEN NULL "
+            "ELSE am.amhandler::regprocedure::text END INTO actual_type,actual_handler "
+            "FROM pg_am am WHERE am.amname=" + literal(name) + "; "
+            "IF NOT FOUND OR actual_type IS DISTINCT FROM " + literal(am_type) +
+            " OR actual_handler IS DISTINCT FROM " + expected_handler +
+            " THEN RAISE EXCEPTION 'access method " + name +
+            " missing or differs from captured type/handler'; END IF; END $kp2am$;"
+        )
+
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
