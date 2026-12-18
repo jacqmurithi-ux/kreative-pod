@@ -31,9 +31,9 @@ with tempfile.TemporaryDirectory() as tmp:
     for label, extra in [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("ACL", {"kind":"schema", "name":"kp_acl", "acl":"{kp_acl=UC/kp_acl}"}),
-        ("dependency", {"kind":"dependency", "object_type":"type", "object_schema":"kp_positive",
-                        "object_name":"item_state", "referenced_type":"schema",
-                        "referenced_schema":"kp_positive", "referenced_name":"kp_positive",
+        ("dependency", {"kind":"dependency", "object_type":"publication", "object_schema":"kp_positive",
+                        "object_identity":"kp_positive.publication", "referenced_type":"schema",
+                        "referenced_schema":"kp_positive", "referenced_identity":"kp_positive",
                         "dependency_type":"n"}),
         ("role_unsupported_settings", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False, "settings":["malformed-setting"]}),
         ("role_membership", {"kind":"role_membership", "granted_role":"kp_reader",
