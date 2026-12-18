@@ -357,12 +357,37 @@ jobs:
             -e POSTGRES_DB=postgres \
             -p 127.0.0.1:55440:5432 \
             "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
+          init_complete=false
           for attempt in $(seq 1 90); do
-            if docker exec kp2-catalog-fixture pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then break; fi
+            if docker logs kp2-catalog-fixture 2>&1 | grep -q "PostgreSQL init process complete"; then
+              init_complete=true
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' kp2-catalog-fixture)" != "true" ]]; then
+              docker logs kp2-catalog-fixture
+              echo "::error::Disposable PostgreSQL container exited before initialization completed."
+              exit 1
+            fi
             sleep 2
           done
-          docker exec kp2-catalog-fixture psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
-            "select current_setting('server_version_num')" | grep -qx 170011
+          if [[ "$init_complete" != "true" ]]; then
+            docker logs kp2-catalog-fixture
+            echo "::error::Timed out waiting for PostgreSQL initialization to complete."
+            exit 1
+          fi
+          ready=false
+          for attempt in $(seq 1 45); do
+            if docker exec kp2-catalog-fixture pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+              version="$(docker exec kp2-catalog-fixture psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "select current_setting('server_version_num')" 2>/dev/null || true)"
+              if [[ "$version" == "170011" ]]; then ready=true; break; fi
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "true" ]]; then
+            docker logs kp2-catalog-fixture
+            echo "::error::PostgreSQL 17.11 did not become ready after initialization."
+            exit 1
+          fi
       - name: Install exporter dependency
         run: python -m pip install --disable-pip-version-check 'psycopg[binary]>=3.2,<4'
       - name: Create no-access exporter role and install synthetic schema
@@ -411,7 +436,7 @@ jobs:
           sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
       - name: Reject unsafe catalog extraction identities
         env:
-          ADMIN_DATABASE_URL: postgresql://supabase_admin:${PGPASSWORD}@127.0.0.1:55440/postgres
+          ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/postgres
           BYPASS_DATABASE_URL: postgresql://kp_fixture_bypass:fixture_bypass_password@127.0.0.1:55440/postgres
           WRITE_DATABASE_URL: postgresql://kp_fixture_writer:fixture_writer_password@127.0.0.1:55440/postgres
           PGSSLMODE: disable
@@ -454,6 +479,9 @@ jobs:
             /tmp/snapshot-b.txt
             /tmp/catalog-a.jsonl
             /tmp/ddl-refusal.log
+            /tmp/identity-negative-tests.txt
+            /tmp/unsafe-bypass.log
+            /tmp/unsafe-write.log
             /tmp/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
