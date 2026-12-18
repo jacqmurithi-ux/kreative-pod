@@ -312,7 +312,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # Partial role fixtures must not assert that their event-trigger
     # inventory is complete; only full snapshots carry that completeness marker.
     if "target has event triggers absent from source snapshot" in role_sql:
-        raise SystemExit("partial role-only fixture incorrectly asserted event-trigger completeness")
+        raise SystemExit(
+            "partial role-only fixture unexpectedly contains event-trigger guard; "
+            f"input={role_input.read_text()!r}\\noutput={role_sql!r}"
+        )
     for token in ('CREATE ROLE "kp2_test_owner"', 'GRANTED BY "kp2_test_grantor"',
                   'GRANTED BY "kp2_test_owner"', 'ADMIN OPTION', 'ADMIN FALSE', 'INHERIT TRUE', 'SET TRUE'):
         if token not in role_sql:
