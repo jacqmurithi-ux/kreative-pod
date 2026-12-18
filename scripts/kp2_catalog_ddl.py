@@ -211,6 +211,8 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: invalid grantee")
         if grantee != "PUBLIC" and grantee not in role_names:
             raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: grantee role {grantee!r} missing from snapshot")
+        if grantee == "PUBLIC" and p.get("grantable"):
+            raise UnsupportedCatalog("PostgreSQL does not support grant options for PUBLIC")
         if grantee == owner:
             continue
         to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
@@ -342,6 +344,8 @@ def render_default_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
             raise UnsupportedCatalog(f"default ACL object/privilege {objtype!r}.{privilege!r} unsupported")
         if grantee != "PUBLIC" and grantee not in role_names:
             raise UnsupportedCatalog(f"default ACL grantee role {grantee!r} missing from snapshot")
+        if grantee == "PUBLIC" and p.get("grantable"):
+            raise UnsupportedCatalog("PostgreSQL does not support default grant options for PUBLIC")
         if grantee == owner:
             continue
         if objtype == "SCHEMAS" and schema is not None:
