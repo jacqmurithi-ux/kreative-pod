@@ -41,7 +41,7 @@ required = {
     "schema", "relation", "column", "constraint", "index", "routine",
     "trigger", "policy", "extension", "type", "sequence", "role",
     "role_membership", "privilege", "default_acl", "database_acl",
-    "event_trigger", "dependency",
+    "event_trigger", "dependency", "access_method",
 }
 missing = sorted(required - set(counts))
 if missing:
@@ -57,6 +57,7 @@ one("schema", name="kp_inventory", owner="kp_inventory_owner")
 one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner",
     rls_enabled=True, rls_forced=True)
 one("extension", name="pgcrypto", schema="extensions", owner="supabase_admin")
+one("access_method", name="heap", type="t")
 one("type", schema="kp_inventory", name="job_label", type_kind="c")
 one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member",
     grantor="kp_inventory_owner", admin_option=False, inherit_option=True, set_option=True)
