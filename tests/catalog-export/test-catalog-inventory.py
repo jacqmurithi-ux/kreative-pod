@@ -46,7 +46,7 @@ def one(kind, **matches):
     raise SystemExit(f"missing {kind} record matching {matches}")
 one("schema", name="kp_inventory", owner="kp_inventory_owner")
 one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner", rls_enabled=True, rls_forced=True)
-one("extension", name="pgcrypto")
+one("extension", name="pgcrypto")\none("type", schema="kp_inventory", name="job_label", type_kind="c")
 one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member")
 one("privilege", object_type="relation", schema="kp_inventory", object_name="active_jobs",
     grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT")
