@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ])
     chain_input = tmp / "membership-chain.jsonl"
     chain_output = tmp / "membership-chain.sql"
-    chain_input.write_text("".join(json.dumps(x) + "\\n" for x in chain_records))
+    chain_input.write_text("".join(json.dumps(x) + "\n" for x in chain_records))
     chain_run = subprocess.run([sys.executable, str(renderer), "--input", str(chain_input),
                                 "--output", str(chain_output)], text=True, capture_output=True)
     if chain_run.returncode != 0:
