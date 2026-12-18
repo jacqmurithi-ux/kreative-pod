@@ -17,12 +17,12 @@ def row(signature, suffix="x"):
     return {
         "kind": "dependency",
         "object_type": obj,
-        "object_schema": None if obj in {"event trigger", "extension"} else "fixture",
+        "object_schema": None if obj in {"event trigger", "extension", "access method"} else "fixture",
         "object_name": "object_" + suffix,
         "object_identity": "fixture.object_" + suffix,
         "object_sub_id": 0,
         "referenced_type": ref,
-        "referenced_schema": None if ref in {"schema", "extension"} else "fixture",
+        "referenced_schema": None if ref in {"schema", "extension", "access method"} else "fixture",
         "referenced_name": "referenced_" + suffix,
         "referenced_identity": "fixture.referenced_" + suffix,
         "referenced_sub_id": 0,
@@ -63,6 +63,19 @@ observed = (
 observed_plan = validate_dependencies(observed)
 assert sum(observed_plan.edge_counts.values()) == 126
 assert observed_plan.edge_counts == {"a": 10, "e": 36, "i": 21, "n": 59}
+# Supabase PostgreSQL 17.11 extension membership includes functions, tables,
+# views and types; custom table access methods are explicit prerequisites.
+extension_families = [
+    row(("function", "extension", "e"), "function"),
+    row(("table", "extension", "e"), "table"),
+    row(("view", "extension", "e"), "view"),
+    row(("type", "extension", "e"), "type"),
+    row(("table", "access method", "n"), "am"),
+]
+for item, expected in zip(extension_families, ("function", "table", "view", "type", "access method")):
+    assert item["object_type"] == "table" if expected == "access method" else item["object_type"] == expected
+extension_family_plan = validate_dependencies(extension_families)
+assert extension_family_plan.edge_counts == {"e": 4, "n": 1}
 
 def rejects(records, phrase):
     try:
