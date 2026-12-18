@@ -657,7 +657,7 @@ def render(records: list[dict]) -> str:
             x["schema"], x["name"], x["identity_args"],
         ),
     ):
-        identity = f"{obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
+        identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
         definition = obj.get("definition")
@@ -743,7 +743,7 @@ def render(records: list[dict]) -> str:
         by_kind["index"],
         key=lambda x: (
             index_rank_by_key.get((x["schema"], x["name"]), 10**9),
-            topological_rank.get(normalize_identity(f"index {x['schema']}.{x['name']}"), 10**9),
+            topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9),
             x["schema"], x["name"]
         ),
     ):
