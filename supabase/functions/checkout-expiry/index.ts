@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { sendOperationalAlert } from "../_shared/ops-alerts.ts";
 
 const cors = {
   "Access-Control-Allow-Origin": Deno.env.get("KP_ALLOWED_ORIGIN") ?? "https://pod.timauunionfc.co.ke",
@@ -34,8 +35,18 @@ export async function handleExpiryRequest(req: Request) {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data, error } = await admin.rpc("kp_expire_unpaid_checkouts", { p_limit: limit });
   if (error) {
-    console.error("checkout expiry worker failed", error.message);
-    return json({ error: "Expiry worker failed" }, 500);
+    const correlationId = crypto.randomUUID();
+    console.error("checkout expiry worker failed", { correlation_id: correlationId, error_code: error.code ?? "unknown" });
+    await sendOperationalAlert({
+      event: "expiry_invocation_failed",
+      severity: "critical",
+      environment: Deno.env.get("KP_ENVIRONMENT") ?? "UNLABELLED",
+      occurred_at: new Date().toISOString(),
+      correlation_id: correlationId,
+      summary: "Unpaid checkout expiry worker failed; scheduler retry is required.",
+      attributes: { error_code: /^[A-Z0-9_]{1,20}$/.test(error.code ?? "") ? error.code! : "unknown" },
+    });
+    return json({ error: "Expiry worker failed", correlation_id: correlationId }, 500);
   }
   return json({ expired_count: data, batch_limit: limit });
 }
