@@ -530,7 +530,7 @@ captured_objects AS (
   FROM pg_am am
   WHERE EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE c.relam=am.oid AND c.relkind IN ('r','p')
+    WHERE c.relam=am.oid AND c.relkind IN ('r','p','i','I')
       AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
       AND n.nspname NOT IN ('auth','storage')
   )
