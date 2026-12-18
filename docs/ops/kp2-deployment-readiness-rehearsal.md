@@ -55,13 +55,13 @@ Expected checks:
 6. An injected database/RPC failure returns 500; the scheduler marks the run failed and retries on the next interval without treating it as success.
 7. A Paystack success arriving after expiry creates one reconciliation case; it does not reopen the cancelled order or consume released stock.
 
-A one-minute cadence is the proposed operational target, not proof of a configured scheduler. Do not claim scheduler readiness until two or more scheduled invocations are observed in the isolated environment and the failure/retry case is demonstrated.
+A one-minute cadence is the proposed operational target, not proof of a configured scheduler. The repository CI workflow currently tests the local expiry handler and the alert adapter; it does not provide a persistent scheduler or a real alert receiver. Do not claim scheduler readiness until two or more scheduled invocations are observed in the isolated environment and the failure/retry case is demonstrated.
 
 ## 4. Operational alerting rehearsal
 
-**Current implementation gap:** the expiry handler logs a worker failure and returns 500, but this branch does not yet provide a verified alert delivery pipeline, alert ownership, acknowledgement workflow or escalation timer. CI success does not close this gap.
+**Implementation status:** a server-side webhook adapter now exists at `supabase/functions/_shared/ops-alerts.ts`. The expiry handler emits a redacted `expiry_invocation_failed` event when its database worker fails. The adapter supports a bearer-protected receiver, bounded request time, safe attribute filtering and failure reporting. CI includes adapter tests for accepted delivery, redaction, unsafe receiver rejection and receiver failure. These are adapter-level tests using an injected fetch stub, not proof of delivery to a deployed alert service. Scheduler-overdue and backlog detection, alert ownership, acknowledgement and escalation remain unimplemented/unverified.
 
-Before an isolated deployment rehearsal can pass, implement or configure an alert adapter for the test environment and prove delivery to a test sink. The adapter must not expose secrets or customer data. Minimum event contract:
+Before an isolated deployment rehearsal can pass, configure the adapter against a dedicated test receiver and prove actual delivery and acknowledgement. Set `KP_ALERT_WEBHOOK_URL`, `KP_ALERT_WEBHOOK_SECRET` and `KP_ENVIRONMENT` only in the isolated test environment. The adapter must not expose secrets or customer data. The following events remain required; only `expiry_invocation_failed` is currently emitted by application code:
 
 | Alert | Trigger | Severity | Required evidence |
 |---|---|---|---|
