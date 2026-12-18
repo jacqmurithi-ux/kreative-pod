@@ -432,6 +432,12 @@ def render(records: list[dict]) -> str:
                 "-- KP2-DEPENDENCY " + phase + " "
                 + json.dumps(edge, sort_keys=True, separators=(",", ":"))
             )
+    for position, identity in enumerate(dependency_plan.topological_order, 1):
+        dependency_evidence.append(
+            "-- KP2-DEPENDENCY-ORDER "
+            + str(position) + " "
+            + json.dumps(identity, ensure_ascii=False)
+        )
     header = "-- Generated fail-closed DDL; review before execution.\n"
     body = "\n\n".join(statements)
     evidence = "\n".join(dependency_evidence)
