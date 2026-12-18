@@ -166,7 +166,9 @@ jobs:
                   selected.append(row)
               elif kind == "role_membership" and row.get("granted_role") == "kp_fixture_reader" and row.get("member") == "kp_fixture_member":
                   selected.append(row)
-              elif kind in {"type", "sequence", "relation", "column", "constraint", "index",
+              elif kind == "relation" and row.get("schema") == "kp_positive" and row.get("relkind") != "S":
+                  selected.append(row)
+              elif kind in {"type", "sequence", "column", "constraint", "index",
                             "routine", "trigger", "policy", "privilege"} and row.get("schema") == "kp_positive":
                   selected.append(row)
           views = {(r.get("schema"), r.get("name")): r for r in selected
@@ -183,7 +185,7 @@ jobs:
               if not deps.issubset(actual):
                   raise SystemExit(f"snapshotter dependency mismatch for {key}: expected {deps}, got {actual}")
           Path("/tmp/kp2-live-positive-snapshot.jsonl").write_text(
-              "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\\n" for r in selected)
+              "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n" for r in selected)
           )
           print(f"live_snapshot_records={len(records)}")
           print(f"filtered_positive_records={len(selected)}")
