@@ -31,6 +31,7 @@ jobs:
       PGSSLMODE: require
       PGCONNECT_TIMEOUT: "15"
       PGAPPNAME: kp2-schema-export-readonly
+      PGOPTIONS: "-c default_transaction_read_only=on"
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
