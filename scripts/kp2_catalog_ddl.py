@@ -82,7 +82,7 @@ def render(records: list[dict]) -> str:
 
     # Roles and memberships are supported in this increment. Other catalog
     # families remain explicitly unsupported.
-    for kind in ("default_acl", "event_trigger", "extension"):
+    for kind in ("event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
     for privilege in by_kind.get("privilege", []):
@@ -370,6 +370,45 @@ def render(records: list[dict]) -> str:
             + literal(grant) + ", current_database(), " + literal(grantor)
             + "); END $kp2dbgrant$;"
         )
+
+    # ALTER DEFAULT PRIVILEGES has no GRANTED BY clause. Preserve exact
+    # grantors by supporting only ACL entries granted by the default owner.
+    default_privilege_names = {
+        "r": ("TABLES", {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"}),
+        "S": ("SEQUENCES", {"USAGE", "SELECT", "UPDATE"}),
+        "f": ("FUNCTIONS", {"EXECUTE"}),
+        "T": ("TYPES", {"USAGE"}),
+    }
+    for item in by_kind.get("default_acl", []):
+        owner, grantor = item.get("owner"), item.get("grantor")
+        schema, grantee = item.get("schema"), item.get("grantee")
+        objtype, privilege = item.get("object_type"), item.get("privilege")
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog("default ACL: missing owner identity")
+        if grantor != owner:
+            raise UnsupportedCatalog(
+                f"default ACL for role {owner}: exact grantor {grantor!r} cannot be replayed; "
+                "ALTER DEFAULT PRIVILEGES has no GRANTED BY clause"
+            )
+        if objtype not in default_privilege_names:
+            raise UnsupportedCatalog(f"default ACL: unsupported object type {objtype!r}")
+        target, allowed = default_privilege_names[objtype]
+        if privilege not in allowed:
+            raise UnsupportedCatalog(f"default ACL: unsupported {target.lower()} privilege {privilege!r}")
+        if not isinstance(grantee, str) or not grantee:
+            raise UnsupportedCatalog("default ACL: missing grantee identity")
+        if type(item.get("grantable")) is not bool:
+            raise UnsupportedCatalog("default ACL: grantable must be a JSON boolean")
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        sql = f"ALTER DEFAULT PRIVILEGES FOR ROLE {ident(owner)}"
+        if schema is not None:
+            if not isinstance(schema, str) or not schema:
+                raise UnsupportedCatalog("default ACL: schema must be null or a non-empty identifier")
+            sql += f" IN SCHEMA {ident(schema)}"
+        sql += f" GRANT {privilege} ON {target} TO {recipient}"
+        if item["grantable"]:
+            sql += " WITH GRANT OPTION"
+        statements.append(f"SET ROLE {ident(owner)};\n{sql};\nRESET ROLE;")
 
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
