@@ -95,9 +95,9 @@ jobs:
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output "$membership_sql" >"$membership_render_log" 2>&1
           render_status=$?
           set -e
-          printf '%s\\n' "$render_status" > "$membership_render_status"
+          printf "%s" "$render_status" > "$membership_render_status"; printf "\n" >> "$membership_render_status"
           cat "$membership_render_log"
-          printf 'membership_renderer_exit_status=%s\\n' "$render_status"
+          printf "membership_renderer_exit_status=%s" "$render_status"; printf "\n"
           if [ "$render_status" -ne 0 ]; then
             echo "membership renderer failed; diagnostic output archived" >&2
             exit "$render_status"
