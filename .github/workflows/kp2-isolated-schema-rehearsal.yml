@@ -1,0 +1,77 @@
+name: KP2 isolated PostgreSQL 17.11 schema rehearsal
+
+on:
+  push:
+    branches:
+      - rebuild/kreative-pod-v2
+    paths:
+      - '.github/workflows/kp2-isolated-schema-rehearsal.yml'
+      - 'scripts/ops/kp2-synthetic-schema-restore.sh'
+      - 'docs/ops/kp2-isolated-schema-rehearsal.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kp2-isolated-schema-rehearsal
+  cancel-in-progress: false
+
+jobs:
+  synthetic-export-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      source-db:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic_source_password
+          POSTGRES_DB: kp2_fixture
+        ports:
+          - 55431:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kp2_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      restore-db:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic_target_password
+          POSTGRES_DB: kp2_restore
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kp2_restore"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out exact pushed commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run synthetic export, isolated restore and integrity checks
+        env:
+          SOURCE_DATABASE_URL: postgresql://postgres:synthetic_source_password@127.0.0.1:55431/kp2_fixture
+          TARGET_DATABASE_URL: postgresql://postgres:synthetic_target_password@127.0.0.1:55432/kp2_restore
+        run: |
+          mkdir -p artifacts
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE:/workspace" \
+            -w /workspace \
+            -e SOURCE_DATABASE_URL \
+            -e TARGET_DATABASE_URL \
+            postgres:17.11 \
+            bash scripts/ops/kp2-synthetic-schema-restore.sh
+
+      - name: Upload synthetic rehearsal evidence
+        if: always() && hashFiles('artifacts/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-isolated-schema-rehearsal-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
