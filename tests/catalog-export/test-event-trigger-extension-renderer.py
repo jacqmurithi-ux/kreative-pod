@@ -87,7 +87,9 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("event trigger was emitted before its function")
     if not sql.startswith("-- Generated fail-closed DDL; review before execution.\nBEGIN;"):
         raise AssertionError("generated restore DDL is not transaction-wrapped")
-    if "\nCOMMIT;\n-- KP2-DEPENDENCY-PHASE-CHECK passed" not in sql:
+    phase_marker = "-- KP2-DEPENDENCY-PHASE-CHECK passed"
+    commit_index = sql.rindex("\nCOMMIT;")
+    if phase_marker not in sql or sql.rindex(phase_marker) > commit_index:
         raise AssertionError("generated restore DDL does not commit after all object phases")
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
