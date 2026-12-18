@@ -45,3 +45,6 @@ verify_jwt = false
 
 [functions.checkout-expiry]
 verify_jwt = false
+
+[functions.reconciliation]
+verify_jwt = false
