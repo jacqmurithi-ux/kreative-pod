@@ -207,11 +207,19 @@ def render(records: list[dict]) -> str:
         value = re.sub(r"\s*\)\s*", ")", value)
         return value
 
+    def routine_identity(value: str) -> str:
+        value = normalize_identity(value)
+        for prefix in ("function ", "procedure "):
+            if value.startswith(prefix):
+                return value[len(prefix):]
+        return value
+
     constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
-    topological_rank = {
-        normalize_identity(identity): position
-        for position, identity in enumerate(dependency_plan.topological_order)
-    }
+    topological_rank = {}
+    for position, identity in enumerate(dependency_plan.topological_order):
+        normalized = normalize_identity(identity)
+        topological_rank[normalized] = position
+        topological_rank[routine_identity(normalized)] = position
 
     def endpoint_phase(kind: str, schema: str | None, name: str | None) -> int:
         if kind == "language":
@@ -317,7 +325,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog("extension prerequisites: missing or duplicate extension identity")
         extensions_by_name[extension_name] = extension
     routines_by_identity = {
-        normalize_identity(f"function {routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"): routine
+        routine_identity(f"{routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"): routine
         for routine in by_kind["routine"]
         if routine.get("routine_kind") == "f"
     }
@@ -332,7 +340,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(
                 f"extension prerequisite references uncaptured extension {extension_name!r}"
             )
-        object_identity = normalize_identity(edge.get("object_identity", ""))
+        object_identity = routine_identity(edge.get("object_identity", ""))
         routine = routines_by_identity.get(object_identity)
         if routine is None or routine.get("routine_kind") != "f":
             raise UnsupportedCatalog(
@@ -926,7 +934,7 @@ def render(records: list[dict]) -> str:
         if function is None:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
         expected_event_identity = normalize_identity(f"event trigger {name}")
-        expected_function_identity = normalize_identity(f"{function_schema}.{function_name}()")
+        expected_function_identity = routine_identity(f"{function_schema}.{function_name}()")
         event_edges = [
             edge for edge in dependency_plan.ordering_edges
             if edge["object_type"] == "event trigger"
@@ -936,7 +944,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(
                 f"event trigger {name}: exactly one captured function dependency is required"
             )
-        dependency_function_identity = normalize_identity(event_edges[0]["referenced_identity"])
+        dependency_function_identity = routine_identity(event_edges[0]["referenced_identity"])
         if dependency_function_identity.startswith("function "):
             dependency_function_identity = dependency_function_identity[len("function "):]
         if (event_edges[0]["referenced_type"] != "function"
