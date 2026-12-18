@@ -211,11 +211,21 @@ role_memberships AS (
   JOIN pg_roles go ON go.oid=m.grantor
 ),
 default_acls AS (
-  SELECT jsonb_build_object('kind','default_acl','schema',
-    CASE WHEN d.defaclnamespace=0 THEN NULL ELSE n.nspname END,
-    'owner',pg_get_userbyid(d.defaclrole),'object_type',d.defaclobjtype,
-    'acl',d.defaclacl::text) AS item
-  FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+  -- One OID-independent record per explicit default-privilege ACL grant.
+  -- The ACL owner is retained separately from the exact recorded grantor.
+  SELECT jsonb_build_object('kind','default_acl',
+    'schema',CASE WHEN d.defaclnamespace=0 THEN NULL ELSE n.nspname END,
+    'owner',pg_get_userbyid(d.defaclrole),
+    'object_type',d.defaclobjtype,
+    'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END,
+    'grantor',go.rolname,
+    'privilege',a.privilege_type,
+    'grantable',a.is_grantable) AS item
+  FROM pg_default_acl d
+  LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+  LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+  LEFT JOIN pg_roles go ON go.oid=a.grantor
 ),
 database_acl AS (
   SELECT jsonb_build_object('kind','database_acl','name',datname,
