@@ -38,7 +38,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("materialized_view", {"kind":"relation", "schema":"kp_positive", "name":"mat", "relkind":"m", "owner":None, "acl":"{}"}),
         ("composite_type", {"kind":"type", "schema":"kp_positive", "name":"composite", "type_kind":"c", "definition":{}, "acl":"{}"}),
     ]
-    for label, extra in unsupported_records:        candidate = tmp / f"{label}.jsonl"
+    for label, extra in unsupported_records:
+        candidate = tmp / f"{label}.jsonl"
         output = tmp / f"{label}.sql"
         candidate.write_text(source.read_text() + json.dumps(extra) + "\n")
         refused = subprocess.run([sys.executable, str(renderer), "--input", str(candidate),
