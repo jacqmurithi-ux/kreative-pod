@@ -52,9 +52,6 @@ extension_chain.update(
 extension_plan = validate_dependencies([extension_chain])
 assert extension_plan.ordering_edges == (extension_chain,)
 assert extension_plan.topological_order.index("base_ext") < extension_plan.topological_order.index("dependent_ext")
-bad_extension_edge = dict(extension_chain, referenced_name=None)
-rejects([bad_extension_edge], "referenced extension name is required")
-
 # The production fixture's observed distribution is represented exactly.
 observed = (
     [row(("function", "extension", "e"), f"ext{i}") for i in range(36)]
@@ -76,6 +73,8 @@ def rejects(records, phrase):
         raise AssertionError(f"expected rejection containing {phrase!r}")
 
 rejects([row(("operator", "type", "n"))], "unsupported object family")
+bad_extension_edge = dict(extension_chain, referenced_name=None)
+rejects([bad_extension_edge], "referenced extension name is required")
 bad = row(("function", "schema", "n"))
 bad["dependency_type"] = "z"
 rejects([bad], "unsupported dependency type")
