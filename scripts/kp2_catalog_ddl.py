@@ -134,8 +134,8 @@ def render(records: list[dict]) -> str:
         kind = rel.get("relkind")
         if kind in ("v",):
             continue
-        if kind not in ("r", "p"):
-            raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}")
+        if kind != "r":
+            raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}; partitioned tables require explicit partition-bound reconstruction")
         require_default_acl(rel, f"relation {schema}.{name}")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
         if not cols:
@@ -147,8 +147,7 @@ def render(records: list[dict]) -> str:
             if col.get("generated"):
                 raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
             if col.get("identity"):
-                mode = "ALWAYS" if col["identity"] == "a" else "BY DEFAULT"
-                part += f" GENERATED {mode} AS IDENTITY"
+                raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: identity sequence ownership is not yet reconstructed")
             elif col.get("default") is not None:
                 part += f" DEFAULT {col['default']}"
             if col.get("not_null"):
