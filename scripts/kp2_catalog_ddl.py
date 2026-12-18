@@ -156,10 +156,10 @@ def render(records: list[dict]) -> str:
         statements.append(f"SET ROLE {ident(owner)};\\n{sql.rstrip(';')};\\nRESET ROLE;")
 
     def normalize_identity(value: str) -> str:
-        value = re.sub(r"\\bpg_catalog\\.", "", value)
-        value = re.sub(r"\\s*,\\s*", ",", value)
-        value = re.sub(r"\\s*\\(\\s*", "(", value)
-        value = re.sub(r"\\s*\\)\\s*", ")", value)
+        value = re.sub(r"\bpg_catalog\.", "", value)
+        value = re.sub(r"\s*,\s*", ",", value)
+        value = re.sub(r"\s*\(\s*", "(", value)
+        value = re.sub(r"\s*\)\s*", ")", value)
         return value
 
     extension_member_identities = {
