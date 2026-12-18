@@ -234,6 +234,42 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
     return statements
 
 
+def ordered_views(relations: list[dict]) -> list[dict]:
+    relation_map = {(x.get("schema"), x.get("name")): x for x in relations}
+    views = {key: obj for key, obj in relation_map.items() if obj.get("relkind") == "v"}
+    state: dict[tuple[str,str], int] = {}
+    ordered: list[dict] = []
+
+    def visit(key: tuple[str,str]) -> None:
+        mark = state.get(key, 0)
+        if mark == 1:
+            raise UnsupportedCatalog(f"view dependency cycle detected at {key[0]}.{key[1]}")
+        if mark == 2:
+            return
+        obj = views[key]
+        deps = obj.get("view_dependencies")
+        if not isinstance(deps, list):
+            raise UnsupportedCatalog(f"view {key[0]}.{key[1]}: dependency list missing from snapshot")
+        state[key] = 1
+        for dep in sorted(deps, key=lambda x:(x.get("schema",""),x.get("name",""))):
+            if not isinstance(dep, dict) or not isinstance(dep.get("schema"),str) or not isinstance(dep.get("name"),str):
+                raise UnsupportedCatalog(f"view {key[0]}.{key[1]}: malformed dependency record")
+            dep_key = (dep["schema"], dep["name"])
+            target = relation_map.get(dep_key)
+            if target is None:
+                raise UnsupportedCatalog(f"view {key[0]}.{key[1]}: referenced relation {dep_key[0]}.{dep_key[1]} missing from snapshot")
+            if target.get("relkind") == "v":
+                visit(dep_key)
+            elif target.get("relkind") not in ("r", "p"):
+                raise UnsupportedCatalog(f"view {key[0]}.{key[1]}: referenced relkind {target.get('relkind')!r} unsupported")
+        state[key] = 2
+        ordered.append(obj)
+
+    for key in sorted(views):
+        visit(key)
+    return ordered
+
+
 def render(records: list[dict]) -> str:
     by_kind: dict[str, list[dict]] = defaultdict(list)
     for item in records:
@@ -383,12 +419,11 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: missing CREATE definition")
         statements.append(definition + ";")
 
-    for obj in sorted(by_kind["relation"], key=lambda x: (x["schema"], x["name"])):
-        if obj.get("relkind") == "v":
-            definition = obj.get("view_definition")
-            if not definition:
-                raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
-            statements.append(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition};")
+    for obj in ordered_views(by_kind["relation"]):
+        definition = obj.get("view_definition")
+        if not definition:
+            raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
+        statements.append(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition};")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
         definition = obj.get("definition")
