@@ -58,6 +58,15 @@ base = [
      "data_type": "bigint", "start": 1, "increment": 1, "min": 1,
      "max": 9223372036854775807, "cache": 1, "cycle": False,
      "owned_by": {"schema": "kp_adv", "table": "audit", "column": "id", "dependency_type": "a"}, "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "generated_values", "owner": "kp_adv_owner",
+     "relkind": "r", "access_method": "heap", "is_partition": False,
+     "rls_enabled": False, "rls_forced": False, "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "generated_values", "ordinal": 1,
+     "name": "base", "type": "integer", "not_null": False, "default": None,
+     "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "column", "schema": "kp_adv", "relation": "generated_values", "ordinal": 2,
+     "name": "doubled", "type": "integer", "not_null": False, "default": "base * 2",
+     "identity": "", "generated": "s", "acl": "{}"},
 ]
 # A foreign key's referenced unique/primary-key index is a prerequisite.
 # The renderer must map that index identity back to its atomic constraint DDL.
@@ -106,6 +115,7 @@ with tempfile.TemporaryDirectory() as temp:
         "pg_get_serial_sequence",
         'CREATE SEQUENCE "kp_adv"."audit_seq"',
         'OWNED BY "kp_adv"."audit"."id"',
+        'GENERATED ALWAYS AS (base * 2) STORED',
     ]
     for token in required:
         if token not in sql:
@@ -127,6 +137,12 @@ with tempfile.TemporaryDirectory() as temp:
     bad = [dict(x) for x in base]
     bad = [dict(x, materialized_view_populated=None) if x.get("kind") == "relation" and x.get("relkind") == "m" else x for x in bad]
     run_case(root, "materialized-view-missing-state", bad, expected=2)
+    bad = [dict(x) for x in base]
+    bad = [dict(x, default=None) if x.get("kind") == "column" and x.get("name") == "doubled" else x for x in bad]
+    run_case(root, "generated-column-missing-expression", bad, expected=2)
+    bad = [dict(x) for x in base]
+    bad = [dict(x, generated="v") if x.get("kind") == "column" and x.get("name") == "doubled" else x for x in bad]
+    run_case(root, "generated-column-unsupported-mode", bad, expected=2)
 
-print("composite_partition_materialized_view_identity_sequence_rendering=passed")
+print("composite_partition_materialized_view_identity_sequence_generated_column_rendering=passed")
 print("partition_identity_composite_materialized_negative_cases=passed")
