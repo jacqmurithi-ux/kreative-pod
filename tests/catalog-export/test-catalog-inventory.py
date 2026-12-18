@@ -66,7 +66,7 @@ one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_typ
     grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT", grantable=False)
 one("database_acl", owner="supabase_admin")
 one("privilege", object_type="database", object_name="kp_inventory_source",
-    grantee="kp_inventory_snapshot", grantor="supabase_admin",
+    grantee="PUBLIC", grantor="supabase_admin",
     privilege="CONNECT", grantable=False)
 one("event_trigger", name="kp_inventory_ddl_start")
 one("dependency", object_schema="extensions", referenced_type="extension",
