@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Deterministic PostgreSQL catalog snapshot; deliberately not a DDL exporter yet.
+
+Uses catalog visibility and pg_get_* definition functions only. It never selects
+application rows, locks application tables, or reads sequence values.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+import psycopg
+
+SQL = r"""
+WITH
+schemas AS (
+  SELECT jsonb_build_object('kind','schema','name',nspname,
+    'owner',pg_get_userbyid(nspowner),'acl',coalesce(nspacl::text,'{}')) AS item
+  FROM pg_namespace
+  WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
+    AND nspname NOT IN ('auth','storage')
+),
+relations AS (
+  SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
+    'relkind',c.relkind,'persistence',c.relpersistence,'owner',pg_get_userbyid(c.relowner),
+    'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
+    'partition_key',CASE WHEN c.relkind='p' THEN pg_get_partkeydef(c.oid) END,
+    'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
+    'acl',coalesce(c.relacl::text,'{}')) AS item
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND c.relkind IN ('r','p','v','m','S','f')
+),
+columns AS (
+  SELECT jsonb_build_object('kind','column','schema',n.nspname,'relation',c.relname,
+    'ordinal',a.attnum,'name',a.attname,'type',format_type(a.atttypid,a.atttypmod),
+    'not_null',a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid,true),
+    'identity',a.attidentity,'generated',a.attgenerated,'collation',
+    CASE WHEN a.attcollation=0 THEN NULL ELSE a.attcollation::regcollation::text END,
+    'comment',col_description(c.oid,a.attnum)) AS item
+  FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+  WHERE a.attnum>0 AND NOT a.attisdropped
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+),
+constraints AS (
+  SELECT jsonb_build_object('kind','constraint','schema',n.nspname,
+    'relation',c.relname,'name',con.conname,'type',con.contype,
+    'definition',pg_get_constraintdef(con.oid,true),'validated',con.convalidated,
+    'deferrable',con.condeferrable,'initially_deferred',con.condeferred) AS item
+  FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+),
+indexes AS (
+  SELECT jsonb_build_object('kind','index','schema',n.nspname,
+    'table',t.relname,'name',i.relname,'definition',pg_get_indexdef(i.oid),
+    'valid',x.indisvalid,'ready',x.indisready) AS item
+  FROM pg_index x JOIN pg_class t ON t.oid=x.indrelid
+  JOIN pg_class i ON i.oid=x.indexrelid
+  JOIN pg_namespace n ON n.oid=t.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+),
+routines AS (
+  SELECT jsonb_build_object('kind','routine','schema',n.nspname,
+    'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),
+    'definition',pg_get_functiondef(p.oid),'language',l.lanname,
+    'owner',pg_get_userbyid(p.proowner),'security_definer',p.prosecdef,
+    'volatility',p.provolatile,'parallel',p.proparallel,'config',p.proconfig,
+    'acl',coalesce(p.proacl::text,'{}')) AS item
+  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  JOIN pg_language l ON l.oid=p.prolang
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND p.prokind IN ('f','p')
+),
+triggers AS (
+  SELECT jsonb_build_object('kind','trigger','schema',n.nspname,
+    'table',c.relname,'name',t.tgname,'definition',pg_get_triggerdef(t.oid,true),
+    'enabled',t.tgenabled,'internal',t.tgisinternal) AS item
+  FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE NOT t.tgisinternal AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+),
+policies AS (
+  SELECT jsonb_build_object('kind','policy','schema',n.nspname,
+    'table',c.relname,'name',p.polname,'command',p.polcmd,
+    'permissive',p.polpermissive,'roles',p.polroles,
+    'using',pg_get_expr(p.polqual,p.polrelid,true),
+    'check',pg_get_expr(p.polwithcheck,p.polrelid,true)) AS item
+  FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+),
+extensions AS (
+  SELECT jsonb_build_object('kind','extension','name',e.extname,
+    'version',e.extversion,'schema',n.nspname,'relocatable',e.extrelocatable) AS item
+  FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+),
+types AS (
+  SELECT jsonb_build_object('kind','type','schema',n.nspname,'name',t.typname,
+    'type_kind',t.typtype,'definition',CASE
+      WHEN t.typtype='e' THEN (SELECT jsonb_agg(en.enumlabel ORDER BY en.enumsortorder)
+                               FROM pg_enum en WHERE en.enumtypid=t.oid)
+      WHEN t.typtype='d' THEN jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
+          'not_null',t.typnotnull,'default',t.typdefault,
+          'constraint',t.typcheck)
+      ELSE jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
+          'category',t.typcategory) END) AS item
+  FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND t.typtype IN ('e','d')
+),
+dependencies AS (
+  SELECT jsonb_build_object('kind','dependency','classid',d.classid::regclass::text,
+    'objid',d.objid,'objsubid',d.objsubid,'refclassid',d.refclassid::regclass::text,
+    'refobjid',d.refobjid,'refobjsubid',d.refobjsubid,'deptype',d.deptype) AS item
+  FROM pg_depend d
+  WHERE d.deptype IN ('n','a','i','e')
+)
+SELECT item FROM (
+  SELECT item FROM schemas UNION ALL SELECT item FROM relations
+  UNION ALL SELECT item FROM columns UNION ALL SELECT item FROM constraints
+  UNION ALL SELECT item FROM indexes UNION ALL SELECT item FROM routines
+  UNION ALL SELECT item FROM triggers UNION ALL SELECT item FROM policies
+  UNION ALL SELECT item FROM extensions UNION ALL SELECT item FROM types
+  UNION ALL SELECT item FROM dependencies
+) s
+ORDER BY item->>'kind', item::text;
+"""
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--exclude-schema", action="append", default=[])
+    args = parser.parse_args()
+    dsn = os.environ.get("DATABASE_URL")
+    if not dsn:
+        parser.error("DATABASE_URL must be supplied through the environment")
+    with psycopg.connect(dsn, autocommit=True, connect_timeout=15,
+                         options="-c default_transaction_read_only=on") as conn:
+        with conn.cursor() as cur:
+            cur.execute("SHOW server_version_num")
+            version = cur.fetchone()[0]
+            if not str(version).startswith("170"):
+                raise RuntimeError(f"expected PostgreSQL 17.x, got server_version_num={version}")
+            cur.execute("BEGIN READ ONLY")
+            cur.execute(SQL)
+            rows = [row[0] for row in cur.fetchall()]
+            cur.execute("ROLLBACK")
+    excluded = set(args.exclude_schema)
+    if excluded:
+        rows = [r for r in rows if r.get("schema") not in excluded]
+    payload = b"".join((json.dumps(r, sort_keys=True, separators=(",", ":"))+"\n").encode() for r in rows)
+    Path(args.output).write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    print(f"server_version_num={version}")
+    print(f"catalog_records={len(rows)}")
+    print(f"sha256={digest}")
+    return 0
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as exc:
+        print(f"catalog snapshot failed: {exc}", file=sys.stderr)
+        raise
