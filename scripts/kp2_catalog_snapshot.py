@@ -108,7 +108,8 @@ policies AS (
 ),
 extensions AS (
   SELECT jsonb_build_object('kind','extension','name',e.extname,
-    'version',e.extversion,'schema',n.nspname,'relocatable',e.extrelocatable) AS item
+    'version',e.extversion,'schema',n.nspname,'owner',pg_get_userbyid(e.extowner),
+    'relocatable',e.extrelocatable) AS item
   FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
 ),
 types AS (
