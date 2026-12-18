@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "snapshot_manifest",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -86,6 +86,23 @@ def render(records: list[dict]) -> str:
                 "explicit ownership is not yet reconstructable"
             )
         by_kind[kind].append(item)
+
+    if len(by_kind["snapshot_manifest"]) > 1:
+        raise UnsupportedCatalog("snapshot manifest is duplicated")
+    if by_kind["snapshot_manifest"]:
+        manifest = by_kind["snapshot_manifest"][0]
+        complete = manifest.get("complete_families")
+        if manifest.get("format_version") != 1 or not isinstance(complete, list):
+            raise UnsupportedCatalog("snapshot manifest is incomplete or unsupported")
+        required_families = {
+            "schema", "relation", "column", "constraint", "index", "routine",
+            "trigger", "policy", "extension", "type", "sequence", "role",
+            "role_membership", "privilege", "default_acl", "database_acl",
+            "event_trigger", "dependency",
+        }
+        if not required_families.issubset(set(complete)):
+            missing = sorted(required_families - set(complete))
+            raise UnsupportedCatalog(f"snapshot manifest omits required catalog families: {missing!r}")
 
     if len(by_kind["event_trigger_inventory"]) > 1:
         raise UnsupportedCatalog("event-trigger inventory manifest is duplicated")
