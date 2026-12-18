@@ -94,15 +94,19 @@ def render(records: list[dict]) -> str:
         complete = manifest.get("complete_families")
         if manifest.get("format_version") != 1 or not isinstance(complete, list):
             raise UnsupportedCatalog("snapshot manifest is incomplete or unsupported")
-        required_families = {
-            "schema", "relation", "column", "constraint", "index", "routine",
-            "trigger", "policy", "extension", "type", "sequence", "role",
-            "role_membership", "privilege", "default_acl", "database_acl",
-            "event_trigger", "dependency",
-        }
-        if not required_families.issubset(set(complete)):
-            missing = sorted(required_families - set(complete))
-            raise UnsupportedCatalog(f"snapshot manifest omits required catalog families: {missing!r}")
+        scope = manifest.get("scope")
+        if scope not in (None, "full_catalog"):
+            raise UnsupportedCatalog(f"snapshot manifest has unsupported scope {scope!r}")
+        if scope == "full_catalog":
+            required_families = {
+                "schema", "relation", "column", "constraint", "index", "routine",
+                "trigger", "policy", "extension", "type", "sequence", "role",
+                "role_membership", "privilege", "default_acl", "database_acl",
+                "event_trigger", "dependency",
+            }
+            if not required_families.issubset(set(complete)):
+                missing = sorted(required_families - set(complete))
+                raise UnsupportedCatalog(f"snapshot manifest omits required catalog families: {missing!r}")
 
     if len(by_kind["event_trigger_inventory"]) > 1:
         raise UnsupportedCatalog("event-trigger inventory manifest is duplicated")
