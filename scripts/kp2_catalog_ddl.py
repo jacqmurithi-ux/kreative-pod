@@ -140,9 +140,17 @@ def render_owners(by_kind: dict[str, list[dict]]) -> list[str]:
                 out.append(f"ALTER TABLE {qname(schema,name)} OWNER TO {ident(owner)};")
             else:
                 raise UnsupportedCatalog(f"relation {schema}.{name}: owner transfer for relkind {obj.get('relkind')!r} unsupported")
-    for obj in by_kind.get("routine",[]):
-        if obj.get("owner") is not None:
-            raise UnsupportedCatalog(f"routine {obj.get('schema')}.{obj.get('name')}: routine ownership awaits captured routine_kind")
+    for obj in sorted(by_kind.get("routine",[]), key=lambda x:(x.get("schema",""),x.get("name",""),x.get("identity_args",""))):
+        owner = obj.get("owner")
+        if owner is None:
+            continue
+        if owner not in roles:
+            raise UnsupportedCatalog(f"routine {obj.get('schema')}.{obj.get('name')}: owner role {owner!r} missing from snapshot")
+        routine_kind = obj.get("routine_kind")
+        if routine_kind not in ("f","p") or not isinstance(obj.get("identity_args"),str):
+            raise UnsupportedCatalog(f"routine {obj.get('schema')}.{obj.get('name')}: missing routine kind or identity arguments")
+        keyword = "FUNCTION" if routine_kind == "f" else "PROCEDURE"
+        out.append(f"ALTER {keyword} {qname(obj['schema'],obj['name'])}({obj['identity_args']}) OWNER TO {ident(owner)};")
     return out
 
 
