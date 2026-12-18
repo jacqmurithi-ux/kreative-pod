@@ -29,7 +29,7 @@ with tempfile.TemporaryDirectory() as tmp:
         print("generated_positive_ddl_begin", file=sys.stderr)
         print(sql, file=sys.stderr)
         print("generated_positive_ddl_end", file=sys.stderr)
-        raise SystemExit(f"generated DDL missing expected statements: {missing}")
+        raise SystemExit(f"generated DDL missing expected statements: {missing}\\n--- generated SQL ---\\n{sql}")
     unsupported_records = [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("object_privilege_grantor", {"kind":"privilege", "object_type":"schema", "schema":"kp_positive", "object_name":"kp_positive", "grantee":"PUBLIC", "grantor":"postgres", "privilege":"USAGE", "grantable":False}),
