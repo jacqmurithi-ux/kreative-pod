@@ -35,7 +35,7 @@ with tempfile.TemporaryDirectory() as tmp:
                         "object_name":"item_state", "referenced_type":"schema",
                         "referenced_schema":"kp_positive", "referenced_name":"kp_positive",
                         "dependency_type":"n"}),
-        ("role_unsupported_settings", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False, "connection_limit":5}),
+        ("role_unsupported_settings", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False, "settings":["malformed-setting"]}),
         ("role_membership", {"kind":"role_membership", "granted_role":"kp_reader",
                              "member":"kp_member", "grantor":"postgres", "admin_option":False}),
         ("privilege", {"kind":"privilege", "object_type":"relation", "schema":"kp_positive",
