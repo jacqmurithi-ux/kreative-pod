@@ -112,7 +112,7 @@ extensions AS (
 ),
 types AS (
   SELECT jsonb_build_object('kind','type','schema',n.nspname,'name',t.typname,
-    'type_kind',t.typtype,'acl',coalesce(t.typacl::text,'{}'),'definition',CASE
+    'owner',pg_get_userbyid(t.typowner),'type_kind',t.typtype,'acl',coalesce(t.typacl::text,'{}'),'definition',CASE
       WHEN t.typtype='e' THEN (SELECT jsonb_agg(en.enumlabel ORDER BY en.enumsortorder)
                                FROM pg_enum en WHERE en.enumtypid=t.oid)
       WHEN t.typtype='d' THEN jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
@@ -127,7 +127,7 @@ types AS (
 ),
 sequences AS (
   SELECT jsonb_build_object('kind','sequence','schema',n.nspname,'name',c.relname,
-    'data_type',format_type(q.seqtypid,NULL),'start',q.seqstart,'increment',q.seqincrement,
+    'owner',pg_get_userbyid(c.relowner),'acl',coalesce(c.relacl::text,'{}'),'data_type',format_type(q.seqtypid,NULL),'start',q.seqstart,'increment',q.seqincrement,
     'min',q.seqmin,'max',q.seqmax,'cache',q.seqcache,'cycle',q.seqcycle) AS item
   FROM pg_sequence q JOIN pg_class c ON c.oid=q.seqrelid
   JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -145,6 +145,46 @@ roles AS (
     'settings',coalesce(to_jsonb(r.rolconfig),'[]'::jsonb)) AS item
   FROM pg_roles r
   WHERE r.rolname !~ '^pg_'
+),
+privileges AS (
+  -- Expand ACL arrays into OID-independent grant records. NULL grantee means PUBLIC.
+  SELECT jsonb_build_object('kind','privilege','object_type',x.objtype,
+    'schema',x.schema_name,'object_name',x.object_name,'subobject',x.subobject,
+    'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END,
+    'grantor',grantor.rolname,'privilege',a.privilege_type,
+    'grantable',a.is_grantable) AS item
+  FROM (
+    SELECT 'schema'::text AS objtype,n.nspname AS schema_name,n.nspname AS object_name,
+      NULL::text AS subobject,n.nspacl AS acl FROM pg_namespace n
+      WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+        AND n.nspname NOT IN ('auth','storage')
+    UNION ALL
+    SELECT CASE c.relkind WHEN 'S' THEN 'sequence' ELSE 'relation' END,
+      n.nspname,c.relname,NULL::text,c.relacl
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+      AND n.nspname NOT IN ('auth','storage') AND c.relkind IN ('r','p','v','m','S','f')
+    UNION ALL
+    SELECT 'column',n.nspname,c.relname,a.attname,a.attacl
+    FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE a.attnum>0 AND NOT a.attisdropped AND a.attacl IS NOT NULL
+      AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+      AND n.nspname NOT IN ('auth','storage')
+    UNION ALL
+    SELECT 'type',n.nspname,t.typname,NULL::text,t.typacl
+    FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+    WHERE t.typacl IS NOT NULL AND n.nspname !~ '^pg_'
+      AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+    UNION ALL
+    SELECT 'routine',n.nspname,p.proname,pg_get_function_identity_arguments(p.oid),p.proacl
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE p.proacl IS NOT NULL AND n.nspname !~ '^pg_'
+      AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+  ) x
+  CROSS JOIN LATERAL aclexplode(coalesce(x.acl, '{}'::aclitem[])) a
+  LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+  LEFT JOIN pg_roles grantor ON grantor.oid=a.grantor
 ),
 role_memberships AS (
   SELECT jsonb_build_object('kind','role_membership','granted_role',gr.rolname,
@@ -200,6 +240,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM extensions UNION ALL SELECT item FROM types
   UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM roles
   UNION ALL SELECT item FROM role_memberships
+  UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
 ) s
