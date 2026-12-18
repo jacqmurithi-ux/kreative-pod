@@ -35,14 +35,17 @@ create table public.kp_creator_orders (
 
 create table public.kp_order_items (
   id uuid primary key default gen_random_uuid(),
-  creator_order_id uuid not null references public.kp_creator_orders(id) on delete restrict,
-  product_id uuid not null references public.kp_products(id) on delete restrict,
-  variant_id uuid not null references public.kp_product_variants(id) on delete restrict,
+  creator_order_id uuid not null,
+  creator_id uuid not null references public.kp_creators(id) on delete restrict,
+  product_id uuid not null,
+  variant_id uuid not null,
   product_title_snapshot text not null,
   variant_snapshot jsonb not null default '{}'::jsonb,
   quantity integer not null check(quantity between 1 and 100),
   unit_price_kes bigint not null check(unit_price_kes>=0),
-  line_total_kes bigint generated always as (quantity::bigint*unit_price_kes) stored
+  line_total_kes bigint generated always as (quantity::bigint*unit_price_kes) stored,
+  foreign key (creator_order_id,creator_id) references public.kp_creator_orders(id,creator_id) on delete restrict,
+  foreign key (variant_id,product_id,creator_id) references public.kp_product_variants(id,product_id,creator_id) on delete restrict
 );
 
 create table public.kp_payment_attempts (
@@ -199,8 +202,8 @@ begin
      v_creator_order:=gen_random_uuid();
      insert into public.kp_creator_orders(id,order_id,creator_id) values(v_creator_order,v_order,v_creator);
    end if;
-   insert into public.kp_order_items(creator_order_id,product_id,variant_id,product_title_snapshot,variant_snapshot,quantity,unit_price_kes)
-   values(v_creator_order,v_product,v_variant,v_title,coalesce(v_snapshot,'{}'::jsonb),v_qty,v_price);
+   insert into public.kp_order_items(creator_order_id,creator_id,product_id,variant_id,product_title_snapshot,variant_snapshot,quantity,unit_price_kes)
+   values(v_creator_order,v_creator,v_product,v_variant,v_title,coalesce(v_snapshot,'{}'::jsonb),v_qty,v_price);
  end loop;
  insert into public.kp_payment_attempts(order_id,provider_reference,amount_kes,status)
  values(v_order,v_ref,v_subtotal+p_delivery_kes,'initiated');
