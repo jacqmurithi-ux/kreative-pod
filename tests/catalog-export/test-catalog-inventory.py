@@ -11,8 +11,24 @@ a = [json.loads(x) for x in left.read_text().splitlines() if x.strip()]
 b = [json.loads(x) for x in right.read_text().splitlines() if x.strip()]
 if not a or not b:
     raise SystemExit("empty source or restored catalog inventory")
-if left.read_bytes() != right.read_bytes():
-    raise SystemExit("full catalog inventory differs between source and restored database")
+def canonical(records):
+    normalized = []
+    for item in records:
+        item = dict(item)
+        # Database names differ by design; compare the database ACL definition,
+        # owner and grants while canonicalizing only that identifier.
+        if item.get("kind") == "database_acl":
+            item["name"] = "<fixture_database>"
+        normalized.append(item)
+    return sorted((json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized))
+
+if canonical(a) != canonical(b):
+    left_set, right_set = set(canonical(a)), set(canonical(b))
+    raise SystemExit(
+        "full catalog inventory differs: "
+        f"source_only={sorted(left_set-right_set)[:5]} "
+        f"restored_only={sorted(right_set-left_set)[:5]}"
+    )
 counts = Counter(x["kind"] for x in a)
 required = {
     "schema", "relation", "column", "constraint", "index", "routine",
@@ -39,7 +55,10 @@ one("event_trigger", name="kp_inventory_ddl_start")
 one("dependency", object_schema="kp_inventory", object_name="jobs")
 if counts["relation"] < 6 or counts["dependency"] < 10:
     raise SystemExit(f"fixture inventory unexpectedly shallow: {dict(counts)}")
+import hashlib
+digest = hashlib.sha256("\\n".join(canonical(a)).encode()).hexdigest()
 print("full_catalog_inventory_source_target_equal=passed")
+print("canonical_inventory_sha256=" + digest)
 print("ownership_acl_grantor_membership_default_acl=passed")
 print("extension_event_trigger_partition_dependency=passed")
 print("catalog_record_counts=" + json.dumps(dict(sorted(counts.items())), sort_keys=True))
