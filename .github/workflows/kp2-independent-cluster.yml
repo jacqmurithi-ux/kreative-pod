@@ -85,9 +85,16 @@ jobs:
           " > /tmp/kp2-role-membership-grantor-precondition.actual
           test "$(wc -l < /tmp/kp2-role-membership-grantor-precondition.actual)" -eq 1
           awk -F'|' 'NF==9 && $1=="kp2_test_reader" && $2 ~ /^[0-9]+$/ && $3=="kp2_test_grantor" && $4 ~ /^[0-9]+$/ && $5=="supabase_admin" && $6 ~ /^[0-9]+$/ && $7=="t" && $8=="f" && $9=="t" {ok=1} END {exit !ok}' /tmp/kp2-role-membership-grantor-precondition.actual
-          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
+          membership_sql=/tmp/kp2-role-membership.sql
+          membership_render_log=/tmp/kp2-role-membership-render.log
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output "$membership_sql" | tee "$membership_render_log"
+          test -s "$membership_sql"
+          grep -Fx "output=$membership_sql" "$membership_render_log"
+          sha256sum "$membership_sql" > /tmp/kp2-role-membership-before-execution.sha256
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
-          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
+          test -s "$membership_sql"
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < "$membership_sql"
+          sha256sum -c /tmp/kp2-role-membership-before-execution.sha256
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
             SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
                    go.rolname || '|' || go.oid || '|' || m.admin_option || '|' ||
