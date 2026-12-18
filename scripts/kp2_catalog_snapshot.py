@@ -27,7 +27,9 @@ schemas AS (
 relations AS (
   SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
     'relkind',c.relkind,'persistence',c.relpersistence,'owner',pg_get_userbyid(c.relowner),
-    'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,\n    'is_partition',c.relispartition,'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,\n    'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
+    'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
+    'is_partition',c.relispartition,'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,
+    'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
     'partition_key',CASE WHEN c.relkind='p' THEN pg_get_partkeydef(c.oid) END,
     'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
     'acl',coalesce(c.relacl::text,'{}')) AS item
@@ -181,7 +183,9 @@ SELECT item FROM (
   UNION ALL SELECT item FROM indexes UNION ALL SELECT item FROM routines
   UNION ALL SELECT item FROM triggers UNION ALL SELECT item FROM policies
   UNION ALL SELECT item FROM extensions UNION ALL SELECT item FROM types
-  UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM role_memberships\n  UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl\n  UNION ALL SELECT item FROM dependencies
+  UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM role_memberships
+  UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
+  UNION ALL SELECT item FROM dependencies
 ) s
 ORDER BY item->>'kind', item::text;
 """
