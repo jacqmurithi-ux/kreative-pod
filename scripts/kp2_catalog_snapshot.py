@@ -362,7 +362,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM event_trigger_inventory
   UNION ALL SELECT item FROM dependencies
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
-    'complete_families',ARRAY['schema','relation','column','constraint','index',
+    'scope','full_catalog','complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
       'role_membership','privilege','default_acl','database_acl','event_trigger',
       'dependency']::text[]) AS item
