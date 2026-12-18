@@ -691,7 +691,7 @@ def render(records: list[dict]) -> str:
         if not all(isinstance(v, str) and v for v in (name, version, schema, owner)):
             raise UnsupportedCatalog("extension: name, version, schema and owner are required")
         if name in extension_names:
-            raise UnsupportedCatalog(f"extension {name}: duplicate record")
+            raise UnsupportedCatalog(f"extension {name}: duplicate record; already_seen={sorted(extension_names)!r}; snapshot_names={[x.get('name') for x in by_kind['extension']]!r}")
         extension_names.add(name)
         if type(ext.get("relocatable")) is not bool:
             raise UnsupportedCatalog(f"extension {name}: relocatable must be a JSON boolean")
