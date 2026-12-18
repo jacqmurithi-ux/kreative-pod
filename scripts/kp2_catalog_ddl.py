@@ -379,14 +379,6 @@ def render_database_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
             continue
         to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
         grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
-        if grantor != owner and grantor not in superusers:
-            parent = next((x for x in expanded if x.get("database") == database
-                           and x.get("privilege") == privilege and x.get("grantee") == grantor
-                           and x.get("grantable") is True), None)
-            if parent is None:
-                raise UnsupportedCatalog(
-                    f"database privilege {privilege}: grantor {grantor!r} lacks a matching grant-option predecessor"
-                )
         command = f"GRANT {privilege} ON DATABASE %I TO {to_sql}{grant_option} GRANTED BY {ident(grantor)}"
         statements = (
             f"SET ROLE {ident(grantor)}; "
@@ -394,7 +386,31 @@ def render_database_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
             "RESET ROLE;"
         )
         grants.append((p, statements))
-    return [sql for _, sql in sorted(grants, key=lambda item:(item[0].get("privilege",""),item[0].get("grantee","")))]
+    pending = list(grants)
+    ordered = []
+    while pending:
+        ready = []
+        for p, sql in pending:
+            grantor = p["grantor"]
+            if grantor == owner or grantor in superusers:
+                ready.append((p, sql))
+                continue
+            parent = next((x for x, _ in grants if x.get("database") == database
+                           and x.get("privilege") == p.get("privilege")
+                           and x.get("grantee") == grantor and x.get("grantable") is True), None)
+            if parent is None:
+                raise UnsupportedCatalog(
+                    f"database privilege {p.get('privilege')}: grantor {grantor!r} lacks a matching grant-option predecessor"
+                )
+            if parent not in [candidate for candidate, _ in pending]:
+                ready.append((p, sql))
+        if not ready:
+            raise UnsupportedCatalog("database ACL grantor chain contains a cycle or unresolved predecessor")
+        for item in ready:
+            if item in pending:
+                pending.remove(item)
+                ordered.append(item[1])
+    return ordered
 
 
 def render_default_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
