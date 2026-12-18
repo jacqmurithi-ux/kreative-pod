@@ -16,6 +16,7 @@ role = lambda name, superuser=False: {
 roles = [role("kp_acl_owner"), role("kp_acl_reader"), role("kp_acl_grantor", True)]
 base = [
     *roles,
+    {"kind": "access_method", "name": "heap", "type": "t", "handler": "heap_tableam_handler(internal)"},
     {"kind": "schema", "name": "kp_acl", "owner": "kp_acl_owner", "acl": "{}"},
     {"kind": "type", "schema": "kp_acl", "name": "status", "owner": "kp_acl_owner",
      "type_kind": "e", "definition": ["ready", "done"], "acl": "{}"},
