@@ -297,6 +297,22 @@ def render(records: list[dict]) -> str:
             for constraint in definition.get("domain_constraints") or []:
                 sql += f" CONSTRAINT {ident(constraint['name'])} {constraint['definition']}"
             append_owned(sql, obj.get("owner"), f"domain {name}")
+        elif obj.get("type_kind") == "c":
+            attributes = obj.get("definition")
+            if not isinstance(attributes, list) or not attributes:
+                raise UnsupportedCatalog(f"composite type {name}: missing attributes")
+            definitions = []
+            for attribute in attributes:
+                if not isinstance(attribute, dict) or not isinstance(attribute.get("name"), str) or not attribute.get("type"):
+                    raise UnsupportedCatalog(f"composite type {name}: incomplete attribute definition")
+                part = f"{ident(attribute['name'])} {attribute['type']}"
+                if attribute.get("collation") is not None:
+                    if not isinstance(attribute["collation"], str) or not attribute["collation"]:
+                        raise UnsupportedCatalog(f"composite type {name}: invalid collation")
+                    part += f" COLLATE {attribute['collation']}"
+                definitions.append(part)
+            append_owned(f"CREATE TYPE {name} AS (" + ", ".join(definitions) + ")",
+                         obj.get("owner"), f"composite type {name}")
         else:
             raise UnsupportedCatalog(f"type {name}: unsupported type_kind {obj.get('type_kind')!r}")
 
@@ -319,19 +335,36 @@ def render(records: list[dict]) -> str:
 
     # Tables first, with column defaults/identity and nullability. Constraints
     # are emitted later so foreign keys can refer to any table in the snapshot.
-    for key, rel in sorted(relations.items()):
+    for key, rel in sorted(relations.items(), key=lambda pair: (bool(pair[1].get("is_partition")), pair[0])):
         schema, name = key
         kind = rel.get("relkind")
-        if kind in ("v",):
+        if kind in ("v", "m"):
             continue
-        if kind != "r":
-            raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}; partitioned tables require explicit partition-bound reconstruction")
-        if rel.get("access_method") != "heap":
+        require_default_acl(rel, f"relation {schema}.{name}")
+        if rel.get("is_partition"):
+            parent = rel.get("partition_parent")
+            bound = rel.get("partition_bound")
+            if not isinstance(parent, dict) or not isinstance(parent.get("schema"), str) or not isinstance(parent.get("name"), str):
+                raise UnsupportedCatalog(f"partition {schema}.{name}: parent identity is missing")
+            parent_rel = relations.get((parent["schema"], parent["name"]))
+            if parent_rel is None or parent_rel.get("relkind") != "p":
+                raise UnsupportedCatalog(f"partition {schema}.{name}: parent is absent or not a partitioned table")
+            if not isinstance(bound, str) or not bound.startswith(("FOR VALUES", "DEFAULT")):
+                raise UnsupportedCatalog(f"partition {schema}.{name}: partition bound is missing or unsupported")
+            append_owned(
+                f"CREATE TABLE {qname(schema, name)} PARTITION OF {qname(parent['schema'], parent['name'])} {bound}",
+                rel.get("owner"), f"partition {schema}.{name}"
+            )
+            continue
+        if kind not in ("r", "p"):
+            raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}")
+        if kind == "r" and rel.get("access_method") != "heap":
             raise UnsupportedCatalog(
                 f"relation {schema}.{name}: access method {rel.get('access_method')!r} "
                 "is unsupported; only explicitly captured heap tables can be rendered"
             )
-        require_default_acl(rel, f"relation {schema}.{name}")
+        if kind == "p" and not rel.get("partition_key"):
+            raise UnsupportedCatalog(f"partitioned table {schema}.{name}: partition key is missing")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
         if not cols:
             raise UnsupportedCatalog(f"table {schema}.{name}: no column records")
@@ -348,8 +381,9 @@ def render(records: list[dict]) -> str:
             if col.get("not_null"):
                 part += " NOT NULL"
             defs.append(part)
-        prefix = "CREATE TABLE" if kind == "r" else "CREATE TABLE"
-        append_owned(f"{prefix} {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n) USING heap", rel.get("owner"), f"relation {schema}.{name}")
+        suffix = ") USING heap" if kind == "r" else f") PARTITION BY {rel['partition_key']}"
+        append_owned(f"CREATE TABLE {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n" + suffix,
+                     rel.get("owner"), f"relation {schema}.{name}")
         if rel.get("rls_enabled"):
             statements.append(f"ALTER TABLE {qname(schema, name)} ENABLE ROW LEVEL SECURITY;")
         if rel.get("rls_forced"):
@@ -366,7 +400,21 @@ def render(records: list[dict]) -> str:
         rel_owner = relations.get((obj["schema"], obj["relation"]), {}).get("owner")
         append_owned(sql, rel_owner, f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}")
 
-    # Index records backed by constraints are already recreated by ADD CONSTRAINT.
+    for obj in sorted(by_kind["relation"], key=lambda x: (x["schema"], x["name"])):
+        if obj.get("relkind") == "v":
+            definition = obj.get("view_definition")
+            if not definition:
+                raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
+            append_owned(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}", obj.get("owner"), f"view {obj['schema']}.{obj['name']}")
+        elif obj.get("relkind") == "m":
+            definition = obj.get("view_definition")
+            if not definition or type(obj.get("materialized_view_populated")) is not bool:
+                raise UnsupportedCatalog(f"materialized view {obj['schema']}.{obj['name']}: definition/populated state missing")
+            population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
+            append_owned(f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}\n{population}",
+                         obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}")
+
+    # Indexes are created after base relations and materialized views exist.
     constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
     for obj in sorted(by_kind["index"], key=lambda x: (x["schema"], x["name"])):
         if (obj["schema"], obj["name"]) in constraint_names:
@@ -378,13 +426,6 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: missing CREATE definition")
         table_owner = relations.get((obj["schema"], obj.get("table")), {}).get("owner")
         append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
-
-    for obj in sorted(by_kind["relation"], key=lambda x: (x["schema"], x["name"])):
-        if obj.get("relkind") == "v":
-            definition = obj.get("view_definition")
-            if not definition:
-                raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
-            append_owned(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}", obj.get("owner"), f"view {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
         require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
