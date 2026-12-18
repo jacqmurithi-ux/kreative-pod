@@ -43,3 +43,7 @@ GRANT USAGE ON SEQUENCE kp_positive.item_id_seq TO kp_fixture_reader;
 GRANT UPDATE (label) ON TABLE kp_positive.items TO kp_fixture_reader;
 GRANT EXECUTE ON FUNCTION kp_positive.item_count() TO kp_fixture_reader;
 RESET ROLE;
+
+SET ROLE kp_fixture_owner;
+ALTER DEFAULT PRIVILEGES IN SCHEMA kp_positive GRANT SELECT ON TABLES TO kp_fixture_reader;
+RESET ROLE;
