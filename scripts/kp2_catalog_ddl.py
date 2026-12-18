@@ -570,19 +570,50 @@ def render(records: list[dict]) -> str:
             statements.append(render_object_privilege(item))
 
     # Install extension prerequisites before extension-dependent objects.
-    extension_names = set()
+    extension_records = by_kind["extension"]
+    extension_names = {
+        ext.get("name") for ext in extension_records
+        if isinstance(ext.get("name"), str) and ext.get("name")
+    }
+    if len(extension_names) != len(extension_records):
+        raise UnsupportedCatalog("extension inventory contains a missing or duplicate name")
+
+    def extension_identity(value: str) -> str:
+        value = normalize_identity(value)
+        return value[len("extension "):] if value.startswith("extension ") else value
+
     extension_rank_by_name = {}
     for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
-        if edge["object_type"] == "extension":
-            name = edge.get("object_name")
-            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
-            if isinstance(name, str) and rank is not None:
-                extension_rank_by_name[name] = min(extension_rank_by_name.get(name, rank), rank)
         if edge["referenced_type"] == "extension":
-            name = edge.get("referenced_name")
+            prerequisite = edge.get("referenced_name")
+            if prerequisite not in extension_names:
+                raise UnsupportedCatalog(
+                    f"uncaptured extension prerequisite {prerequisite!r}"
+                )
+            if extension_identity(edge["referenced_identity"]) != prerequisite:
+                raise UnsupportedCatalog(
+                    f"extension prerequisite identity/name mismatch for {prerequisite!r}"
+                )
             rank = topological_rank.get(normalize_identity(edge["referenced_identity"]))
-            if isinstance(name, str) and rank is not None:
-                extension_rank_by_name[name] = min(extension_rank_by_name.get(name, rank), rank)
+            if rank is not None:
+                extension_rank_by_name[prerequisite] = min(
+                    extension_rank_by_name.get(prerequisite, rank), rank
+                )
+        if edge["object_type"] == "extension":
+            dependent = edge.get("object_name")
+            if dependent not in extension_names:
+                raise UnsupportedCatalog(
+                    f"uncaptured dependent extension {dependent!r}"
+                )
+            if extension_identity(edge["object_identity"]) != dependent:
+                raise UnsupportedCatalog(
+                    f"dependent extension identity/name mismatch for {dependent!r}"
+                )
+            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
+            if rank is not None:
+                extension_rank_by_name[dependent] = min(
+                    extension_rank_by_name.get(dependent, rank), rank
+                )
     for ext in sorted(
         by_kind["extension"],
         key=lambda x: (extension_rank_by_name.get(x.get("name"), 10**9), x.get("name", "")),
