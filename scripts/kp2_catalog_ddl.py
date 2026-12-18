@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy",
+    "index", "routine", "trigger", "policy", "role", "role_membership",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -56,12 +56,87 @@ def load_snapshot(path: Path) -> list[dict]:
     return records
 
 
-def require_default_acl(item: dict, label: str) -> None:
-    acl = item.get("acl")
-    # NULL/default ACLs are represented by '{}' in this snapshotter. Any
-    # explicit ACL is rejected until grantor/grantee semantics are reconstructed.
-    if acl not in (None, "{}", []):
-        raise UnsupportedCatalog(f"{label}: explicit ACL is not yet reconstructable")
+def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
+    statements: list[str] = []
+    known = {r.get("name") for r in roles}
+    if None in known or "" in known:
+        raise UnsupportedCatalog("role record has an empty name")
+    for role in sorted(roles, key=lambda x: x["name"]):
+        name = role["name"]
+        if role.get("connection_limit", -1) != -1 or role.get("settings") not in (None, []):
+            raise UnsupportedCatalog(f"role {name}: connection limits or role settings are unsupported")
+        attrs = {
+            "rolsuper": bool(role.get("superuser")),
+            "rolinherit": bool(role.get("inherit", True)),
+            "rolcreaterole": bool(role.get("create_role")),
+            "rolcreatedb": bool(role.get("create_database")),
+            "rolcanlogin": bool(role.get("can_login")),
+            "rolreplication": bool(role.get("replication")),
+            "rolbypassrls": bool(role.get("bypass_rls")),
+        }
+        safe_create = not any(attrs[k] for k in ("rolsuper","rolcreaterole","rolcreatedb","rolcanlogin","rolreplication","rolbypassrls"))
+        options = " ".join([
+            "SUPERUSER" if attrs["rolsuper"] else "NOSUPERUSER",
+            "INHERIT" if attrs["rolinherit"] else "NOINHERIT",
+            "CREATEROLE" if attrs["rolcreaterole"] else "NOCREATEROLE",
+            "CREATEDB" if attrs["rolcreatedb"] else "NOCREATEDB",
+            "LOGIN" if attrs["rolcanlogin"] else "NOLOGIN",
+            "REPLICATION" if attrs["rolreplication"] else "NOREPLICATION",
+            "BYPASSRLS" if attrs["rolbypassrls"] else "NOBYPASSRLS",
+        ])
+        if safe_create:
+            statements.append(
+                "DO $kp_role$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="
+                + literal(name) + ") THEN CREATE ROLE " + ident(name) + " " + options
+                + "; END IF; END $kp_role$;"
+            )
+        checks = " AND ".join(f"{k} IS {'TRUE' if v else 'FALSE'}" for k,v in attrs.items())
+        statements.append(
+            "DO $kp_role_check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="
+            + literal(name) + " AND " + checks + ") THEN RAISE EXCEPTION "
+            + literal("required role or role attributes mismatch: " + name)
+            + "; END IF; END $kp_role_check$;"
+        )
+    for m in sorted(memberships, key=lambda x:(x.get("granted_role",""),x.get("member",""),x.get("grantor",""))):
+        granted, member, grantor = m.get("granted_role"), m.get("member"), m.get("grantor")
+        if not all(isinstance(x,str) and x for x in (granted,member,grantor)):
+            raise UnsupportedCatalog("role membership missing granted_role, member, or grantor")
+        if not {granted,member,grantor}.issubset(known):
+            raise UnsupportedCatalog(f"role membership {granted} -> {member}: referenced role missing")
+        opts = (["ADMIN OPTION"] if m.get("admin_option") else [])
+        opts += ["INHERIT " + ("TRUE" if m.get("inherit_option",True) else "FALSE"),
+                 "SET " + ("TRUE" if m.get("set_option",True) else "FALSE")]
+        statements.append(f"GRANT {ident(granted)} TO {ident(member)} WITH {', '.join(opts)} GRANTED BY {ident(grantor)};")
+    return statements
+
+
+def render_owners(by_kind: dict[str, list[dict]]) -> list[str]:
+    roles = {r.get("name") for r in by_kind.get("role", [])}
+    out = []
+    for kind in ("schema","type","sequence","relation"):
+        for obj in sorted(by_kind.get(kind,[]), key=lambda x:(x.get("schema",""),x.get("name",""))):
+            owner = obj.get("owner")
+            if owner is None:
+                continue
+            if owner not in roles:
+                raise UnsupportedCatalog(f"{kind} {obj.get('schema')}.{obj.get('name')}: owner role {owner!r} missing from snapshot")
+            schema,name = obj.get("schema"),obj.get("name")
+            if kind == "schema":
+                out.append(f"ALTER SCHEMA {ident(name)} OWNER TO {ident(owner)};")
+            elif kind == "type":
+                out.append(f"ALTER TYPE {qname(schema,name)} OWNER TO {ident(owner)};")
+            elif kind == "sequence":
+                out.append(f"ALTER SEQUENCE {qname(schema,name)} OWNER TO {ident(owner)};")
+            elif obj.get("relkind") == "v":
+                out.append(f"ALTER VIEW {qname(schema,name)} OWNER TO {ident(owner)};")
+            elif obj.get("relkind") in ("r","p"):
+                out.append(f"ALTER TABLE {qname(schema,name)} OWNER TO {ident(owner)};")
+            else:
+                raise UnsupportedCatalog(f"relation {schema}.{name}: owner transfer for relkind {obj.get('relkind')!r} unsupported")
+    for obj in by_kind.get("routine",[]):
+        if obj.get("owner") is not None:
+            raise UnsupportedCatalog(f"routine {obj.get('schema')}.{obj.get('name')}: routine ownership awaits captured routine_kind")
+    return out
 
 
 def render(records: list[dict]) -> str:
@@ -79,23 +154,19 @@ def render(records: list[dict]) -> str:
             )
         by_kind[kind].append(item)
 
-    # The current snapshot includes these records for inventory/reconciliation,
-    # not as DDL. Role creation, memberships, grants, extension management,
-    # event triggers and database/default ACLs must be implemented before use.
-    for kind in ("role", "role_membership", "default_acl", "database_acl",
-                 "event_trigger", "extension"):
+    # Default ACLs, database ACLs, event triggers, and extensions remain fail-closed.
+    for kind in ("default_acl", "database_acl", "event_trigger", "extension", "dependency", "privilege"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
     statements: list[str] = []
+    statements.extend(render_roles(by_kind.get("role", []), by_kind.get("role_membership", [])))
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
-        require_default_acl(obj, f"schema {obj['name']}")
         statements.append(f"CREATE SCHEMA {ident(obj['name'])};")
 
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (x["schema"], x["name"])):
-        require_default_acl(obj, f"type {obj['schema']}.{obj['name']}")
         name = qname(obj["schema"], obj["name"])
         if obj.get("type_kind") == "e":
             labels = obj.get("definition")
@@ -158,13 +229,11 @@ def render(records: list[dict]) -> str:
                 f"relation {schema}.{name}: access method {rel.get('access_method')!r} "
                 "is unsupported; only explicitly captured heap tables can be rendered"
             )
-        require_default_acl(rel, f"relation {schema}.{name}")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
         if not cols:
             raise UnsupportedCatalog(f"table {schema}.{name}: no column records")
         defs = []
         for col in cols:
-            require_default_acl(col, f"column {schema}.{name}.{col['name']}")
             part = f"{ident(col['name'])} {col['type']}"
             if col.get("generated"):
                 raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
@@ -233,7 +302,6 @@ def render(records: list[dict]) -> str:
             statements.append(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition};")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
-        require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
         definition = obj.get("definition")
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
@@ -265,6 +333,7 @@ def render(records: list[dict]) -> str:
             mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[obj["enabled"]]
             statements.append(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])};")
 
+    statements.extend(render_owners(by_kind))
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
 
