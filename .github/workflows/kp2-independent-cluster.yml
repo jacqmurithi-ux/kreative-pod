@@ -12,6 +12,7 @@ on:
       - "scripts/kp2_dependency_contract.py"
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
+      - "tests/catalog-export/test-event-trigger-extension-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
@@ -204,6 +205,11 @@ jobs:
         run: |
           set -euo pipefail
           python tests/catalog-export/test-dependency-contract.py
+      - name: Validate extension and event-trigger renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-event-trigger-extension-renderer.py
       - name: Render and execute KP2 inventory DDL on independent target
         shell: bash
         run: |
