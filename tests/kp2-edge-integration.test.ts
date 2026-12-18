@@ -107,6 +107,20 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     const { data: paidStock } = await db.from("kp_variant_inventory").select("reserved,on_hand").eq("variant_id", variant).single();
     if (paidStock?.reserved !== 0 || paidStock?.on_hand !== 2) throw new Error("Duplicate webhook changed stock more than once");
 
+    // Wrong amount, currency, reference, or transaction status must never finalize an order.
+    for (const mismatch of ["wrong-amount", "wrong-currency", "wrong-reference", "failed"]) {
+      const mismatchVariant = await makeVariant();
+      const mismatchInit = await checkout(mismatchVariant);
+      if (mismatchInit.status !== 200) throw new Error(`Could not initialize mismatch fixture: ${mismatchInit.status}`);
+      const mismatchRef = (await mismatchInit.json()).reference as string;
+      verifyMode = mismatch;
+      const rejected = await webhook(mismatchRef, await signedHeader(JSON.stringify({ event: "charge.success", data: { reference: mismatchRef } })));
+      if (rejected.status !== 409) throw new Error(`${mismatch} verification was not rejected: ${rejected.status}`);
+      const { data: unchanged } = await db.from("kp_variant_inventory").select("reserved,on_hand").eq("variant_id", mismatchVariant).single();
+      if (unchanged?.reserved !== 1 || unchanged?.on_hand !== 3) throw new Error(`${mismatch} payment altered inventory`);
+    }
+    verifyMode = "success";
+
     // A provider HTTP failure must also release reservations.
     mockMode = "http-failure";
     const httpFailVariant = await makeVariant();
