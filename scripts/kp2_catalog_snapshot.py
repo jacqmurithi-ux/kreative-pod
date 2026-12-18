@@ -95,7 +95,7 @@ triggers AS (
 policies AS (
   SELECT jsonb_build_object('kind','policy','schema',n.nspname,
     'table',c.relname,'name',p.polname,'command',p.polcmd,
-    'permissive',p.polpermissive,'roles',p.polroles,
+    'permissive',p.polpermissive,'roles',(SELECT jsonb_agg(r.rolname ORDER BY r.rolname) FROM unnest(p.polroles) pr(oid) JOIN pg_roles r ON r.oid=pr.oid),
     'using',pg_get_expr(p.polqual,p.polrelid,true),
     'check',pg_get_expr(p.polwithcheck,p.polrelid,true)) AS item
   FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
@@ -115,7 +115,7 @@ types AS (
                                FROM pg_enum en WHERE en.enumtypid=t.oid)
       WHEN t.typtype='d' THEN jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
           'not_null',t.typnotnull,'default',t.typdefault,
-          'constraint',t.typcheck)
+          'domain_constraints',(SELECT jsonb_agg(jsonb_build_object('name',dc.conname,'definition',pg_get_constraintdef(dc.oid,true)) ORDER BY dc.conname) FROM pg_constraint dc WHERE dc.contypid=t.oid))
       ELSE jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
           'category',t.typcategory) END) AS item
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
