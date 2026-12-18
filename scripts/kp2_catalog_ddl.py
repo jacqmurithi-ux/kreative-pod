@@ -316,11 +316,25 @@ def render(records: list[dict]) -> str:
         else:
             raise UnsupportedCatalog(f"type {name}: unsupported type_kind {obj.get('type_kind')!r}")
 
+    identity_sequences = {}
+    for seq in by_kind["sequence"]:
+        owned_by = seq.get("owned_by")
+        if owned_by and owned_by.get("dependency_type") == "i":
+            key = (owned_by.get("schema"), owned_by.get("table"), owned_by.get("column"))
+            if not all(isinstance(v, str) and v for v in key) or key in identity_sequences:
+                raise UnsupportedCatalog(f"identity sequence {seq.get('schema')}.{seq.get('name')}: invalid or duplicate owning column")
+            identity_sequences[key] = seq
+
     for obj in sorted(by_kind["sequence"], key=lambda x: (x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
         data_type = obj.get("data_type")
         if not data_type:
             raise UnsupportedCatalog(f"sequence {name}: missing data type")
+        owned_by = obj.get("owned_by")
+        if owned_by and owned_by.get("dependency_type") == "i":
+            continue
+        if owned_by and owned_by.get("dependency_type") not in ("a",):
+            raise UnsupportedCatalog(f"sequence {name}: unsupported ownership dependency {owned_by.get('dependency_type')!r}")
         append_owned(
             f"CREATE SEQUENCE {name} AS {data_type} INCREMENT BY {obj['increment']} "
             f"MINVALUE {obj['min']} MAXVALUE {obj['max']} START WITH {obj['start']} "
@@ -328,7 +342,7 @@ def render(records: list[dict]) -> str:
             obj.get("owner"), f"sequence {name}"
         )
 
-    relations = {(x["schema"], x["name"]): x for x in by_kind["relation"]}
+    relations = {(x["schema"], x["name"]): x for x in by_kind["relation"] if x.get("relkind") != "S"}
     columns: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for col in by_kind["column"]:
         columns[(col["schema"], col["relation"])].append(col)
