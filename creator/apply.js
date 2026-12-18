@@ -31,8 +31,8 @@
     submitButton.disabled = true;
 
     const { data: memberships, error: membershipError } = await client
-      .from("kp_creator_members")
-      .select("creator_id,membership_role,status,kp_creators(id,display_name,slug,status)")
+      .from("kp_creator_memberships")
+      .select("creator_id,membership_role,status")
       .eq("user_id", user.id)
       .eq("status", "active");
 
@@ -41,11 +41,14 @@
       return;
     }
 
-    const activeMembership = (memberships || []).find(
-      (membership) => membership.kp_creators && membership.kp_creators.status === "active"
-    );
+    const activeMembership = (memberships || []).find(membership => membership.status === "active");
 
     if (activeMembership) {
+      const { data: creator } = await client.from("kp_creators").select("status").eq("id", activeMembership.creator_id).maybeSingle();
+      if (creator?.status !== "active") {
+        applicationStatus.textContent = "Your creator membership is awaiting activation.";
+        return;
+      }
       applicationStatus.textContent = "Your creator membership is active. Opening Creator Studio…";
       location.replace("dashboard.html");
       return;
@@ -53,8 +56,8 @@
 
     const { data: existing, error: lookupError } = await client
       .from("kp_creator_applications")
-      .select("status,display_name,created_at")
-      .eq("applicant_user_id", user.id)
+      .select("status,display_name,submitted_at")
+      .eq("user_id", user.id)
       .maybeSingle();
 
     if (lookupError) {
@@ -151,13 +154,13 @@
     }
 
     const payload = {
-      applicant_user_id: user.id,
+      user_id: user.id,
       display_name: $("display-name").value.trim(),
       business_name: $("business-name").value.trim() || null,
       category: $("category").value,
       bio: $("bio").value.trim(),
       public_link: $("public-link").value.trim() || null,
-      location_label: $("location").value.trim() || null
+      location: $("location").value.trim() || null
     };
 
     submitButton.disabled = true;
