@@ -113,7 +113,16 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             raise DependencyContractError(
                 f"dependency record {index}: object_name must be null or non-empty"
             )
-        oschema = _required_text(row, "object_schema", index)
+        oschema = row.get("object_schema")
+        if ot == "event trigger":
+            if oschema is not None:
+                raise DependencyContractError(
+                    f"dependency record {index}: event trigger object_schema must be null"
+                )
+        elif not isinstance(oschema, str) or not oschema:
+            raise DependencyContractError(
+                f"dependency record {index}: object_schema must be non-empty"
+            )
         rt = _required_text(row, "referenced_type", index)
         ri = _required_text(row, "referenced_identity", index)
         rn = row.get("referenced_name")
