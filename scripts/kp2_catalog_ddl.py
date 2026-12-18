@@ -120,10 +120,16 @@ def render(records: list[dict]) -> str:
 
     for obj in sorted(by_kind["sequence"], key=lambda x: (x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
-        if obj.get("owned_by") is not None:
-            raise UnsupportedCatalog(
-                f"sequence {name}: OWNED BY dependency is captured but not yet reconstructable"
-            )
+        owned_by = obj.get("owned_by")
+        if owned_by is not None:
+            if not isinstance(owned_by, dict) or owned_by.get("dependency_type") != "a":
+                raise UnsupportedCatalog(
+                    f"sequence {name}: only ordinary serial-style OWNED BY dependencies are supported; "
+                    "identity/internal dependencies require identity-column reconstruction"
+                )
+            for field in ("schema", "table", "column"):
+                if not isinstance(owned_by.get(field), str) or not owned_by[field]:
+                    raise UnsupportedCatalog(f"sequence {name}: OWNED BY is missing {field}")
         data_type = obj.get("data_type")
         if not data_type:
             raise UnsupportedCatalog(f"sequence {name}: missing data type")
@@ -175,6 +181,27 @@ def render(records: list[dict]) -> str:
             statements.append(f"ALTER TABLE {qname(schema, name)} ENABLE ROW LEVEL SECURITY;")
         if rel.get("rls_forced"):
             statements.append(f"ALTER TABLE {qname(schema, name)} FORCE ROW LEVEL SECURITY;")
+
+    # Attach ordinary sequence ownership only after both the sequence and
+    # owning table/column exist. Identity-owned sequences remain fail-closed.
+    for obj in sorted(by_kind["sequence"], key=lambda x: (x["schema"], x["name"])):
+        owned_by = obj.get("owned_by")
+        if owned_by is not None:
+            table_key = (owned_by["schema"], owned_by["table"])
+            if table_key not in relations or table_key not in columns:
+                raise UnsupportedCatalog(
+                    f"sequence {obj['schema']}.{obj['name']}: OWNED BY target "
+                    f"{owned_by['schema']}.{owned_by['table']} is absent from snapshot"
+                )
+            if not any(c.get("name") == owned_by["column"] for c in columns[table_key]):
+                raise UnsupportedCatalog(
+                    f"sequence {obj['schema']}.{obj['name']}: OWNED BY column "
+                    f"{owned_by['schema']}.{owned_by['table']}.{owned_by['column']} is absent"
+                )
+            statements.append(
+                f"ALTER SEQUENCE {qname(obj['schema'], obj['name'])} OWNED BY "
+                f"{qname(owned_by['schema'], owned_by['table'])}.{ident(owned_by['column'])};"
+            )
 
     for obj in sorted(by_kind["constraint"], key=lambda x: (x["schema"], x["relation"], x["name"])):
         # Only table constraints are emitted; exclusion constraints and NOT VALID
