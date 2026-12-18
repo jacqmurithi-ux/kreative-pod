@@ -273,6 +273,10 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("unresolved extension prerequisite did not fail closed")
 
     complete_event_inventory = [
+        {"kind":"snapshot_manifest","format_version":1,"scope":"full_catalog",
+         "complete_families":["schema","relation","column","constraint","index","routine",
+             "trigger","policy","extension","type","sequence","role","role_membership",
+             "privilege","default_acl","database_acl","event_trigger","dependency"]},
         {"kind":"event_trigger_inventory","complete":True,"count":0},
     ]
     complete_input = tmp / "complete-empty-event-inventory.jsonl"
