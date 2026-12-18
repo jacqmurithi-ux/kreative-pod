@@ -299,8 +299,14 @@ create policy kp_inventory_creator_read on public.kp_variant_inventory for selec
 
 create policy kp_orders_customer_read on public.kp_orders for select to authenticated using (customer_user_id=auth.uid());
 create policy kp_creator_orders_creator_read on public.kp_creator_orders for select to authenticated using (public.kp_is_creator_member(creator_id));
+create policy kp_creator_orders_customer_read on public.kp_creator_orders for select to authenticated using (exists(select 1 from public.kp_orders o where o.id=order_id and o.customer_user_id=auth.uid()));
 create policy kp_order_items_creator_read on public.kp_order_items for select to authenticated using (exists(select 1 from public.kp_creator_orders co where co.id=creator_order_id and public.kp_is_creator_member(co.creator_id)));
+create policy kp_order_items_customer_read on public.kp_order_items for select to authenticated using (exists(select 1 from public.kp_creator_orders co join public.kp_orders o on o.id=co.order_id where co.id=creator_order_id and o.customer_user_id=auth.uid()));
 create policy kp_fulfilment_creator_read on public.kp_fulfilment_events for select to authenticated using (exists(select 1 from public.kp_creator_orders co where co.id=creator_order_id and public.kp_is_creator_member(co.creator_id)));
+create policy kp_fulfilment_customer_read on public.kp_fulfilment_events for select to authenticated using (exists(select 1 from public.kp_creator_orders co join public.kp_orders o on o.id=co.order_id where co.id=creator_order_id and o.customer_user_id=auth.uid()));
+create policy kp_ledger_creator_read on public.kp_financial_ledger for select to authenticated using (public.kp_is_creator_member(creator_id));
+create policy kp_payout_items_creator_read on public.kp_payout_items for select to authenticated using (public.kp_is_creator_member(creator_id));
+create policy kp_payout_batches_creator_read on public.kp_payout_batches for select to authenticated using (exists(select 1 from public.kp_payout_items pi where pi.batch_id=id and public.kp_is_creator_member(pi.creator_id)));
 create policy kp_reviews_public_read on public.kp_reviews for select to anon,authenticated using (status='published');
 create policy kp_reviews_customer_insert on public.kp_reviews for insert to authenticated with check (customer_user_id=auth.uid() and exists(select 1 from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id where oi.id=order_item_id and co.status in ('collected','delivered')));
 
@@ -314,7 +320,7 @@ grant select, insert, update on public.kp_profiles to authenticated;
 grant select, insert, update on public.kp_creator_applications to authenticated;
 grant select on public.kp_creator_memberships, public.kp_marketplace_admins to authenticated;
 grant select, insert, update on public.kp_products, public.kp_product_variants to authenticated;
-grant select on public.kp_creator_orders, public.kp_order_items, public.kp_fulfilment_events to authenticated;
+grant select on public.kp_creator_orders, public.kp_order_items, public.kp_fulfilment_events, public.kp_financial_ledger, public.kp_payout_items, public.kp_payout_batches to authenticated;
 grant select on public.kp_orders to authenticated;
 grant insert on public.kp_reviews to authenticated;
 
