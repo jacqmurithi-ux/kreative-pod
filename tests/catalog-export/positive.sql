@@ -17,6 +17,8 @@ ALTER TABLE kp_positive.items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kp_positive.items FORCE ROW LEVEL SECURITY;
 CREATE POLICY items_public_read ON kp_positive.items
   AS PERMISSIVE FOR SELECT TO PUBLIC USING (state = 'live'::kp_positive.item_state);
+CREATE VIEW kp_positive.a_live_items_summary AS
+  SELECT id, label FROM kp_positive.live_items;
 
 -- Explicit ownership restoration for the isolated role/owner fixture.
 ALTER TYPE kp_positive.item_state OWNER TO kp_fixture_owner;
