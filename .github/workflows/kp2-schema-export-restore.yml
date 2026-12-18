@@ -409,6 +409,41 @@ jobs:
           grep -q "DDL generation refused: unsupported catalog kind '" /tmp/ddl-refusal.log
           test ! -e /tmp/should-not-exist.sql
           sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
+      - name: Reject unsafe catalog extraction identities
+        env:
+          ADMIN_DATABASE_URL: postgresql://supabase_admin:${PGPASSWORD}@127.0.0.1:55440/postgres
+          BYPASS_DATABASE_URL: postgresql://kp_fixture_bypass:fixture_bypass_password@127.0.0.1:55440/postgres
+          WRITE_DATABASE_URL: postgresql://kp_fixture_writer:fixture_writer_password@127.0.0.1:55440/postgres
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE kp_fixture_bypass LOGIN BYPASSRLS PASSWORD 'fixture_bypass_password';"
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE kp_fixture_writer LOGIN PASSWORD 'fixture_writer_password';"
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "GRANT INSERT ON kp_fixture.orders TO kp_fixture_writer;"
+          if DATABASE_URL="$BYPASS_DATABASE_URL" python scripts/kp2_catalog_snapshot.py \
+              --output /tmp/unsafe-bypass.jsonl 2>/tmp/unsafe-bypass.log; then
+            echo "::error::Exporter accepted a BYPASSRLS identity."
+            exit 1
+          fi
+          grep -q "unsafe catalog extraction identity" /tmp/unsafe-bypass.log
+          grep -q "privileged role attribute" /tmp/unsafe-bypass.log
+          test ! -e /tmp/unsafe-bypass.jsonl
+          if DATABASE_URL="$WRITE_DATABASE_URL" python scripts/kp2_catalog_snapshot.py \
+              --output /tmp/unsafe-write.jsonl 2>/tmp/unsafe-write.log; then
+            echo "::error::Exporter accepted an identity with INSERT privilege."
+            exit 1
+          fi
+          grep -q "unsafe catalog extraction identity" /tmp/unsafe-write.log
+          grep -q "write-capable object privileges" /tmp/unsafe-write.log
+          test ! -e /tmp/unsafe-write.jsonl
+          printf '%s\\n' \
+            "bypassrls_identity=rejected" \
+            "write_capable_identity=rejected" \
+            "partial_output_absence=verified" \
+            > /tmp/identity-negative-tests.txt
       - name: Upload fixture-only evidence
         if: always()
         uses: actions/upload-artifact@v4
