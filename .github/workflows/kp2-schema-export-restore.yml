@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "
             select
-              current_setting('server_version_num')::int between 170000 and 170999,
+              current_setting('server_version_num')::int = 170011,
               r.rolsuper = false,
               r.rolcreatedb = false,
               r.rolcreaterole = false,
