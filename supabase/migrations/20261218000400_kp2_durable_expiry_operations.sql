@@ -2,6 +2,17 @@
 -- Isolated-development migration only. No hosted scheduler is configured here.
 begin;
 
+create table public.kp_expiry_scheduler_config (
+  singleton boolean primary key default true check (singleton),
+  activated_at timestamptz not null default now(),
+  expected_interval_seconds integer not null default 60 check (expected_interval_seconds between 30 and 3600),
+  updated_at timestamptz not null default now()
+);
+insert into public.kp_expiry_scheduler_config(singleton) values (true) on conflict(singleton) do nothing;
+alter table public.kp_expiry_scheduler_config enable row level security;
+revoke all on public.kp_expiry_scheduler_config from public, anon, authenticated;
+grant select on public.kp_expiry_scheduler_config to service_role;
+
 create table public.kp_expiry_scheduler_runs (
   id uuid primary key default gen_random_uuid(),
   schedule_slot timestamptz not null,
@@ -163,6 +174,8 @@ as $$
 declare
   v_last_success timestamptz;
   v_last_activity timestamptz;
+  v_activated_at timestamptz;
+  v_expected_interval integer;
   v_dead_alerts integer;
   v_backlog integer;
   v_oldest timestamptz;
@@ -171,11 +184,13 @@ declare
 begin
   if p_batch_limit not between 1 and 1000 then raise exception 'Invalid batch limit'; end if;
   select max(finished_at) into v_last_success from public.kp_expiry_scheduler_runs where status='succeeded';
-  select coalesce(v_last_success,max(started_at)) into v_last_activity from public.kp_expiry_scheduler_runs;
+  select activated_at,expected_interval_seconds into v_activated_at,v_expected_interval
+    from public.kp_expiry_scheduler_config where singleton=true;
+  select coalesce(v_last_success,max(started_at),v_activated_at) into v_last_activity from public.kp_expiry_scheduler_runs;
   select count(*)::integer into v_dead_alerts from public.kp_ops_alert_outbox where status='dead' and created_at > v_now-interval '1 day';
   select count(*)::integer,min(expires_at) into v_backlog,v_oldest
     from public.kp_payment_attempts where status in ('initiated','pending') and expires_at <= v_now;
-  if v_last_activity is not null and v_last_activity < v_now-interval '3 minutes' then
+  if v_last_activity is not null and v_last_activity < v_now-make_interval(secs=>v_expected_interval*3) then
     perform public.kp_enqueue_ops_alert('expiry_scheduler_overdue:'||v_hour,
       'expiry_scheduler_overdue','high',left(coalesce(p_environment,'UNLABELLED'),40),
       'Expiry scheduler has missed its expected successful-run window.',
