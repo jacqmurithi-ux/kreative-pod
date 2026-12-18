@@ -342,8 +342,27 @@ def render(records: list[dict]) -> str:
         return value
 
     constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
+    # Include supported automatic attachments in the executable graph.
+    # A partition child depends on its parent; an index/constraint depends on
+    # its table; domain constraints are part of the domain's own CREATE TYPE.
+    execution_edges = list(dependency_plan.prerequisite_edges + dependency_plan.ordering_edges)
+    for edge in dependency_plan.automatic_edges:
+        signature = (edge["object_type"], edge["referenced_type"], edge["dependency_type"])
+        if signature == ("domain constraint", "type", "a"):
+            continue
+        if signature not in {
+            ("index", "table column", "a"),
+            ("table", "table", "a"),
+            ("table constraint", "table column", "a"),
+        }:
+            raise UnsupportedCatalog(f"automatic dependency attachment {signature!r} has no executable ordering rule")
+        execution_edges.append(edge)
+    try:
+        execution_order = topological_order(execution_edges)
+    except DependencyContractError as exc:
+        raise UnsupportedCatalog(f"executable dependency graph is invalid: {exc}") from exc
     topological_rank = {}
-    for position, identity in enumerate(dependency_plan.topological_order):
+    for position, identity in enumerate(execution_order):
         normalized = normalize_identity(identity)
         topological_rank[normalized] = position
         topological_rank[routine_identity(normalized)] = position
@@ -375,33 +394,9 @@ def render(records: list[dict]) -> str:
             return 60
         raise UnsupportedCatalog(f"dependency endpoint {kind!r} has no executable restore phase")
 
-    # Validate every normal/extension edge against the actual fixed SQL phases.
-    # Same-phase dependencies use the validated DAG, except constraint/index
-    # pairs created atomically by ALTER TABLE ADD CONSTRAINT.
-    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
-        object_phase = endpoint_phase(edge["object_type"], edge.get("object_schema"), edge.get("object_name"))
-        referenced_phase = endpoint_phase(edge["referenced_type"], edge.get("referenced_schema"), edge.get("referenced_name"))
-        if referenced_phase > object_phase:
-            raise UnsupportedCatalog(
-                "fixed renderer phases violate dependency order: "
-                f"{edge['referenced_identity']} (phase {referenced_phase}) must precede "
-                f"{edge['object_identity']} (phase {object_phase})"
-            )
-        if referenced_phase == object_phase:
-            atomic_constraint_index = (
-                edge["object_type"] == "table constraint"
-                and edge["referenced_type"] == "index"
-                and (edge.get("referenced_schema"), edge.get("referenced_name")) in constraint_names
-            )
-            if not atomic_constraint_index:
-                ref_rank = topological_rank.get(normalize_identity(edge["referenced_identity"]))
-                obj_rank = topological_rank.get(normalize_identity(edge["object_identity"]))
-                if ref_rank is None or obj_rank is None or ref_rank >= obj_rank:
-                    raise UnsupportedCatalog(
-                        "same-phase dependency is not topologically ordered: "
-                        f"{edge['referenced_identity']} -> {edge['object_identity']}"
-                    )
-
+    # Normal and extension dependencies are scheduled globally from the validated
+    # catalog DAG. Family phases are only fallback tie-breakers for objects with
+    # no catalog dependency edges; they never override a known prerequisite.
     automatic_table_edges = [
         edge for edge in dependency_plan.automatic_edges
         if edge["object_type"] == "table" and edge["referenced_type"] == "table"
@@ -1260,10 +1255,9 @@ def render(records: list[dict]) -> str:
     # SQL phases; same-phase object families use the dependency DAG for ordering.
     # Automatic and internal edges are applied by their owning object statements.
     dependency_evidence = [
-        "-- KP2-DEPENDENCY-PHASE-CHECK passed",
-        "-- KP2-EXECUTION-PHASES roles=0 schemas=10 default_acl=15 extensions=20 "
-        "types=30 sequences=35 tables=40 routines=45 constraints=50 "
-        "views=60 indexes=65 policies_triggers=70 object_acl=90 event_triggers=100"
+        "-- KP2-DEPENDENCY-SCHEDULER global_graph_order=passed",
+        "-- KP2-EXECUTION-ENVELOPES roles=-3 memberships=-2 schemas=-1 default_acl=0 "
+        "catalog_objects=1 attachments=2 object_acl=3"
     ]
     for phase, edges in (
         ("extension_prerequisite", dependency_plan.prerequisite_edges),
@@ -1282,11 +1276,17 @@ def render(records: list[dict]) -> str:
             + str(position) + " "
             + json.dumps(identity, ensure_ascii=False)
         )
-    # Phase-constrained topological scheduler. DDL phases preserve PostgreSQL
-    # construction requirements, while the validated graph orders the actual
-    # statement blocks within each phase. The SQL order is therefore driven by
-    # the dependency DAG, not only by comments or per-loop sorting.
-    def scheduled_key(statement: str, original_index: int) -> tuple[int, int, int]:
+    for position, identity in enumerate(execution_order, 1):
+        dependency_evidence.append(
+            "-- KP2-EXECUTION-ORDER "
+            + str(position) + " "
+            + json.dumps(identity, ensure_ascii=False)
+        )
+    # Global graph-ranked statement scheduler. Bootstrap prerequisites are
+    # emitted first, executable catalog objects follow the combined dependency
+    # DAG across object families, attachment/state statements follow their
+    # owning objects, and ACLs are applied last.
+    def scheduled_key(statement: str, original_index: int) -> tuple[int, int, int, int]:
         label = None
         if statement.startswith("-- KP2-SCHEDULE "):
             marker, _, statement = statement.partition("\n")
@@ -1297,80 +1297,100 @@ def render(records: list[dict]) -> str:
 
         def rank(identity: str) -> int:
             normalized = normalize_identity(identity)
-            return topological_rank.get(normalized, topological_rank.get(routine_identity(normalized), 10**9))
+            candidates = [
+                topological_rank.get(normalized),
+                topological_rank.get(routine_identity(normalized)),
+                topological_rank.get("extension " + normalized),
+                topological_rank.get("access method " + normalized),
+                topological_rank.get("event trigger " + normalized),
+                topological_rank.get("schema " + normalized),
+            ]
+            # Relation DDL creates all its columns at once. Rank the relation
+            # after the latest prerequisite of any captured column.
+            for relation in by_kind["relation"]:
+                relation_identity = normalize_identity(f"{relation['schema']}.{relation['name']}")
+                if relation_identity == normalized:
+                    for column in by_kind["column"]:
+                        if column.get("schema") == relation["schema"] and column.get("relation") == relation["name"]:
+                            column_identity = normalize_identity(
+                                f"{column['schema']}.{column['relation']}.{column['name']}"
+                            )
+                            candidates.append(topological_rank.get(column_identity))
+            found = [value for value in candidates if value is not None]
+            return max(found) if found else 10**9
+
+        def key(group: int, identity_rank: int, fallback_phase: int) -> tuple[int, int, int, int]:
+            return (group, identity_rank, fallback_phase, original_index)
 
         if label is not None:
             if label.startswith("event trigger suspension "):
-                return (1, 0, original_index)
+                return key(-2, 0, 1)
             if label.startswith("schema "):
-                return (10, rank(label[len("schema "):]), original_index)
+                return key(-1, rank(label[len("schema "):]), 10)
+            if label.startswith("extension check "):
+                return key(1, rank(label[len("extension check "):]), 21)
             if label.startswith("extension "):
-                identity = label[len("extension "):]
-                return (20, min(rank(identity), rank("extension " + identity)), original_index)
+                return key(1, rank(label[len("extension "):]), 20)
             if label.startswith("access method "):
-                identity = label[len("access method "):]
-                return (25, min(rank(identity), rank("access method " + identity)), original_index)
+                return key(1, rank(label[len("access method "):]), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
-                return (30, rank(label.split(" ", 1)[1]), original_index)
+                return key(1, rank(label.split(" ", 1)[1]), 30)
             if label.startswith(("sequence ownership ", "identity sequence ")):
-                return (41, rank(label.split(" ", 2)[-1]), original_index)
+                return key(2, rank(label.split(" ", 2)[-1]), 41)
             if label.startswith("sequence "):
-                return (35, rank(label[len("sequence "):]), original_index)
+                return key(1, rank(label[len("sequence "):]), 35)
             if label.startswith("partition "):
-                identity = normalize_identity(label[len("partition "):])
-                return (40, partition_rank.get(identity, rank(identity)), original_index)
+                return key(1, rank(label[len("partition "):]), 40)
             if label.startswith("relation "):
-                return (40, rank(label[len("relation "):]), original_index)
+                return key(1, rank(label[len("relation "):]), 40)
             if label.startswith("routine "):
-                return (45, rank(label[len("routine "):]), original_index)
+                return key(1, rank(label[len("routine "):]), 45)
             if label.startswith("constraint "):
-                key = label[len("constraint "):]
+                constraint_key = label[len("constraint "):]
                 obj = next((x for x in by_kind["constraint"]
-                    if f"{x['schema']}.{x['relation']}.{x['name']}" == key), None)
+                    if f"{x['schema']}.{x['relation']}.{x['name']}" == constraint_key), None)
                 candidates = []
                 if obj is not None:
                     candidates.append(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
                     if obj.get("type") in ("p", "u"):
                         candidates.append(f"{obj['schema']}.{obj['name']}")
-                return (50, min((rank(x) for x in candidates), default=10**9), original_index)
+                return key(1, max((rank(x) for x in candidates), default=10**9), 50)
             if label.startswith("materialized view "):
-                return (60, rank(label[len("materialized view "):]), original_index)
+                return key(1, rank(label[len("materialized view "):]), 60)
             if label.startswith("view "):
-                return (60, rank(label[len("view "):]), original_index)
+                return key(1, rank(label[len("view "):]), 60)
             if label.startswith("index "):
-                return (65, rank(label[len("index "):]), original_index)
+                return key(1, rank(label[len("index "):]), 65)
             if label.startswith("policy "):
                 parts = label[len("policy "):].split(".")
-                return (70, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, original_index)
+                return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
             if label.startswith("trigger state "):
-                return (71, 10**9, original_index)
+                parts = label[len("trigger state "):].split(".")
+                return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 71)
             if label.startswith("trigger "):
                 parts = label[len("trigger "):].split(".")
-                return (70, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, original_index)
+                return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
             if label.startswith("event trigger state "):
-                identity = label[len("event trigger state "):]
-                return (100, min(rank(identity), rank("event trigger " + identity)), original_index)
+                return key(2, rank(label[len("event trigger state "):]), 100)
             if label.startswith("event trigger "):
-                identity = label[len("event trigger "):]
-                return (100, min(rank(identity), rank("event trigger " + identity)), original_index)
-            raise UnsupportedCatalog(f"unknown internal statement schedule label {label!r}")
+                return key(1, rank(label[len("event trigger "):]), 100)
 
         sql = statement.lstrip()
         if sql.startswith("DO $kp2eventset$") or sql.startswith("DO $kp2eventdisable$"):
-            return (1, 0, original_index)
-        if sql.startswith("CREATE ROLE ") or sql.startswith("ALTER ROLE ") or sql.startswith("DO $kp2$"):
-            return (0, 0, original_index)
+            return key(-2, 0, 1)
+        if sql.startswith(("CREATE ROLE ", "ALTER ROLE ", "DO $kp2$", "DO $kp2managedrole$")):
+            return key(-3, 0, 0)
         if sql.startswith("GRANT ") and " WITH ADMIN " in sql:
-            return (5, 0, original_index)
+            return key(-2, 0, 5)
         if "ALTER DEFAULT PRIVILEGES " in sql:
-            return (15, 0, original_index)
+            return key(0, 0, 15)
         if sql.startswith("DO $kp2ext$"):
-            return (20, 10**9, original_index)
+            return key(1, 10**9, 21)
         if sql.startswith("ALTER TABLE ") and (" ENABLE ROW LEVEL SECURITY" in sql or " FORCE ROW LEVEL SECURITY" in sql):
-            return (41, 10**9, original_index)
+            return key(2, 10**9, 41)
         if sql.startswith("SET ROLE ") and " GRANT " in sql:
-            return (90, 10**9, original_index)
-        return (85, 10**9, original_index)
+            return key(3, 10**9, 90)
+        return key(3, 10**9, 85)
 
     statements = [
         statement for _, statement in sorted(
