@@ -29,7 +29,7 @@ jobs:
     env:
       SOURCE_DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
       PGCONNECT_TIMEOUT: "15"
-      RESTORE_IMAGE: supabase/postgres:17.11.0.029
+      RESTORE_IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
     steps:
       - name: Check out exact workflow commit
         uses: actions/checkout@v4
