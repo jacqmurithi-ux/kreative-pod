@@ -172,9 +172,9 @@ begin
    v_variant:=(v_item->>'variant_id')::uuid; v_qty:=(v_item->>'quantity')::integer;
    if v_qty not between 1 and 20 then raise exception 'invalid item quantity' using errcode='22023'; end if;
    if exists(select 1 from jsonb_array_elements(p_items) x where x->>'variant_id'=v_variant::text group by x->>'variant_id' having count(*)>1) then raise exception 'duplicate variant lines are not allowed' using errcode='22023'; end if;
-   select v.product_id,v.creator_id,p.price_kes,coalesce(v.price_override_kes,p.price_kes),p.title,
+   select v.product_id,v.creator_id,coalesce(v.price_override_kes,p.price_kes),p.title,
           jsonb_build_object('size',v.size_label,'color',v.color_label,'attributes',v.attributes)
-     into v_product,v_creator,v_price,v_price,v_title,v_snapshot
+     into v_product,v_creator,v_price,v_title,v_snapshot
      from public.kp_product_variants v join public.kp_products p on p.id=v.product_id and p.creator_id=v.creator_id
      join public.kp_creators c on c.id=v.creator_id
     where v.id=v_variant and p.status='published' and c.status='active'
@@ -247,14 +247,22 @@ begin
   values(v_order.id,v_attempt.id,'late_payment','open',v_attempt.amount_kes,p_reference,jsonb_build_object('order_status',v_order.status));
   return false;
  end if;
+ if exists(
+   select 1 from (select oi.variant_id,sum(oi.quantity)::integer qty from public.kp_order_items oi
+     join public.kp_creator_orders co on co.id=oi.creator_order_id where co.order_id=v_order.id group by oi.variant_id) x
+   left join public.kp_variant_inventory i on i.variant_id=x.variant_id
+   where i.variant_id is null or i.quantity_reserved<x.qty or i.quantity_on_hand<x.qty
+ ) then
+   insert into public.kp_payment_reconciliations(order_id,payment_attempt_id,case_type,status,amount_kes,provider_reference,details)
+   values(v_order.id,v_attempt.id,'fulfilment_blocked','open',v_attempt.amount_kes,p_reference,'{"reason":"reservation_mismatch"}'::jsonb);
+   perform public.kp_enqueue_ops_alert('fulfilment_blocked:'||v_order.id::text,'fulfilment_blocked','high','production',
+     'Verified payment requires inventory reconciliation; automatic fulfilment was blocked.',
+     jsonb_build_object('order_id',v_order.id,'payment_reference',p_reference));
+   return false;
+ end if;
  for r in select oi.variant_id,sum(oi.quantity)::integer qty from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id where co.order_id=v_order.id group by oi.variant_id order by oi.variant_id loop
   update public.kp_variant_inventory set quantity_reserved=quantity_reserved-r.qty,quantity_on_hand=quantity_on_hand-r.qty,updated_at=now()
-   where variant_id=r.variant_id and quantity_reserved>=r.qty and quantity_on_hand>=r.qty;
-  if not found then
-   insert into public.kp_payment_reconciliations(order_id,payment_attempt_id,case_type,status,amount_kes,provider_reference,details)
-   values(v_order.id,v_attempt.id,'fulfilment_blocked','open',v_attempt.amount_kes,p_reference,jsonb_build_object('variant_id',r.variant_id));
-   raise exception 'inventory reservation mismatch';
-  end if;
+   where variant_id=r.variant_id;
   insert into private.kp_inventory_events(variant_id,event_type,quantity_delta,reference_type,reference_id,reason)
   values(r.variant_id,'sale',-r.qty,'marketplace_order',v_order.id,'verified Paystack payment');
  end loop;
@@ -346,8 +354,71 @@ begin
  return found;
 end $$;
 
+
+-- Admin reconciliation actions are bound to the existing private admin registry.
+-- Refund authorization and confirmation must be performed by different active admins.
+create or replace function public.kp_reconcile_payment_case(p_case_id uuid,p_action text,p_note text,p_provider_refund_reference text default null)
+returns jsonb language plpgsql security definer set search_path='' as $
+declare c public.kp_payment_reconciliations%rowtype; actor uuid:=auth.uid(); d jsonb;
+begin
+ if actor is null or not private.kp_is_marketplace_admin() then raise exception 'marketplace administrator access required' using errcode='42501'; end if;
+ if p_note is null or char_length(btrim(p_note))<4 or char_length(p_note)>1000 then raise exception 'a note of 4 to 1000 characters is required' using errcode='22023'; end if;
+ select * into c from public.kp_payment_reconciliations where id=p_case_id for update;
+ if not found then raise exception 'reconciliation case not found' using errcode='P0002'; end if;
+ d:=coalesce(c.details,'{}'::jsonb)||jsonb_build_object('last_action',p_action,'last_actor',actor,'last_note',btrim(p_note),'updated_at',now());
+ if p_action='review' and c.status='open' then
+   update public.kp_payment_reconciliations set status='under_review',details=d where id=c.id;
+ elsif p_action='authorize_refund' and c.status in ('open','under_review') then
+   update public.kp_payment_reconciliations set status='refund_required',details=d||jsonb_build_object('refund_authorized_by',actor) where id=c.id;
+ elsif p_action='confirm_refund' and c.status='refund_required' then
+   if c.details->>'refund_authorized_by'=actor::text then raise exception 'refund confirmation requires a different administrator' using errcode='42501'; end if;
+   if p_provider_refund_reference is null or char_length(btrim(p_provider_refund_reference))<4 or char_length(p_provider_refund_reference)>160 then raise exception 'provider refund reference required' using errcode='22023'; end if;
+   update public.kp_payment_reconciliations set status='refund_confirmed',resolved_at=now(),
+     details=d||jsonb_build_object('refund_confirmed_by',actor,'provider_refund_reference',btrim(p_provider_refund_reference)) where id=c.id;
+ elsif p_action='resolve' and c.status in ('under_review','refund_confirmed') then
+   update public.kp_payment_reconciliations set status='resolved',resolved_at=now(),details=d where id=c.id;
+ else
+   raise exception 'invalid reconciliation state transition' using errcode='22023';
+ end if;
+ insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+ values(actor,'payment_reconciliation_'||p_action,'payment_reconciliation',c.id,jsonb_build_object('note',btrim(p_note),'provider_refund_reference',p_provider_refund_reference));
+ return jsonb_build_object('case_id',c.id,'action',p_action);
+end $;
+
+create or replace function public.kp_reconciliation_alert_after_insert()
+returns trigger language plpgsql security definer set search_path='' as $
+begin
+ if new.status='open' then
+  perform public.kp_enqueue_ops_alert('payment_reconciliation:'||new.id::text,'payment_reconciliation_open','high','production',
+    'A marketplace payment requires manual reconciliation.',
+    jsonb_build_object('case_id',new.id,'case_type',new.case_type,'amount_kes',new.amount_kes));
+ end if;
+ return new;
+end $;
+
+create or replace function public.kp_reconciliation_alert_after_update()
+returns trigger language plpgsql security definer set search_path='' as $
+begin
+ if new.status='refund_required' and old.status is distinct from new.status then
+  perform public.kp_enqueue_ops_alert('refund_required:'||new.id::text,'refund_awaiting_confirmation','high','production',
+    'A refund is authorized and awaiting manual provider execution and independent confirmation.',
+    jsonb_build_object('case_id',new.id,'amount_kes',new.amount_kes));
+ end if;
+ return new;
+end $;
+
+create trigger kp_payment_reconciliation_alert_insert after insert on public.kp_payment_reconciliations
+for each row execute function public.kp_reconciliation_alert_after_insert();
+create trigger kp_payment_reconciliation_alert_update after update of status on public.kp_payment_reconciliations
+for each row execute function public.kp_reconciliation_alert_after_update();
+
+revoke all on function public.kp_reconcile_payment_case(uuid,text,text,text) from public,anon;
+grant execute on function public.kp_reconcile_payment_case(uuid,text,text,text) to authenticated,service_role;
+revoke all on function public.kp_reconciliation_alert_after_insert() from public,anon,authenticated;
+revoke all on function public.kp_reconciliation_alert_after_update() from public,anon,authenticated;
+
 -- Service-only execution; no client role can reserve stock, confirm money or claim jobs.
-revoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
+revoke all on function public.kp_reconcile_payment_case(uuid,text,text,text) from public,anon;\nrevoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
 revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
 revoke all on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.kp_expire_unpaid_checkouts(integer) from public,anon,authenticated;
