@@ -85,6 +85,16 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
         rn = _required_text(row, "referenced_name", index)
         code = _required_text(row, "dependency_type", index)
         rschema = row.get("referenced_schema")
+        object_sub_id = row.get("object_sub_id")
+        referenced_sub_id = row.get("referenced_sub_id")
+        if type(object_sub_id) is not int or object_sub_id < 0:
+            raise DependencyContractError(
+                f"dependency record {index}: object_sub_id must be a non-negative integer"
+            )
+        if type(referenced_sub_id) is not int or referenced_sub_id < 0:
+            raise DependencyContractError(
+                f"dependency record {index}: referenced_sub_id must be a non-negative integer"
+            )
 
         if ot not in KNOWN_ENDPOINT_TYPES:
             raise DependencyContractError(
@@ -109,7 +119,7 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
                 f"dependency record {index}: unsupported edge signature {signature!r}"
             )
 
-        key = (ot, oschema, oi, rt, rschema, ri, code)
+        key = (ot, oschema, oi, object_sub_id, rt, rschema, ri, referenced_sub_id, code)
         if key in seen:
             raise DependencyContractError(
                 f"dependency record {index}: duplicate dependency edge {key!r}"
