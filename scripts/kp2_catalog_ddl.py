@@ -445,24 +445,37 @@ def render(records: list[dict]) -> str:
         for routine in by_kind["routine"]
         if routine.get("routine_kind") == "f"
     }
-    for edge in dependency_plan.prerequisite_edges:
-        if edge.get("object_type") != "function":
-            raise UnsupportedCatalog(
-                f"extension-owned object family {edge.get('object_type')!r} "
-                "has no dedicated extension-member identity renderer"
-            )
-        extension_name = edge.get("referenced_name")
-        if not isinstance(extension_name, str) or extension_name not in extensions_by_name:
-            raise UnsupportedCatalog(
-                f"extension prerequisite references uncaptured extension {extension_name!r}"
-            )
-        object_identity = routine_identity(edge.get("object_identity", ""))
-        routine = routines_by_identity.get(object_identity)
-        if routine is None or routine.get("routine_kind") != "f":
-            raise UnsupportedCatalog(
-                f"extension member {edge.get('object_identity')!r} has no captured function definition"
-            )
-        extension_member_identities.add(object_identity)
+    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
+        if edge.get("referenced_type") == "extension":
+            extension_name = edge.get("referenced_name")
+            if not isinstance(extension_name, str) or extension_name not in extensions_by_name:
+                raise UnsupportedCatalog(
+                    f"extension prerequisite references uncaptured extension {extension_name!r}"
+                )
+        if edge.get("object_type") == "extension":
+            dependent_extension = edge.get("object_name")
+            if not isinstance(dependent_extension, str) or dependent_extension not in extensions_by_name:
+                raise UnsupportedCatalog(
+                    f"extension dependency has uncaptured dependent extension {dependent_extension!r}"
+                )
+        if edge.get("dependency_type") == "e":
+            if edge.get("object_type") != "function":
+                raise UnsupportedCatalog(
+                    f"extension-owned object family {edge.get('object_type')!r} "
+                    "has no dedicated extension-member identity renderer"
+                )
+            extension_name = edge.get("referenced_name")
+            if not isinstance(extension_name, str) or extension_name not in extensions_by_name:
+                raise UnsupportedCatalog(
+                    f"extension prerequisite references uncaptured extension {extension_name!r}"
+                )
+            object_identity = routine_identity(edge.get("object_identity", ""))
+            routine = routines_by_identity.get(object_identity)
+            if routine is None or routine.get("routine_kind") != "f":
+                raise UnsupportedCatalog(
+                    f"extension member {edge.get('object_identity')!r} has no captured function definition"
+                )
+            extension_member_identities.add(object_identity)
 
     for membership in by_kind["role_membership"]:
         required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
