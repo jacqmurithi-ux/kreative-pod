@@ -354,6 +354,32 @@ begin
  return true;
 end $$;
 
+
+create or replace function public.kp_expiry_check_health(p_stale_minutes integer default 20,p_environment text default 'UNLABELLED')
+returns jsonb language plpgsql security definer set search_path='' as $
+declare last_ok timestamptz; last_activity timestamptz; backlog integer; oldest timestamptz;
+begin
+ if p_stale_minutes not between 5 and 1440 then raise exception 'invalid stale threshold'; end if;
+ select max(finished_at) into last_ok from public.kp_expiry_scheduler_runs where status='succeeded';
+ select max(started_at) into last_activity from public.kp_expiry_scheduler_runs;
+ select count(*),min(expires_at) into backlog,oldest from public.kp_orders where status='awaiting_payment' and expires_at<=now();
+ if last_ok is null or last_ok<now()-make_interval(mins=>p_stale_minutes) then
+  perform public.kp_enqueue_ops_alert('expiry_scheduler_missed:'||to_char(now(),'YYYYMMDDHH24'),
+   'expiry_scheduler_missed','critical',left(p_environment,40),
+   'Marketplace checkout expiry scheduler has no recent successful run.',
+   jsonb_build_object('last_success_at',last_ok,'last_activity_at',last_activity,'threshold_minutes',p_stale_minutes));
+ end if;
+ if backlog>0 and oldest<now()-interval '30 minutes' then
+  perform public.kp_enqueue_ops_alert('expiry_backlog:'||to_char(now(),'YYYYMMDDHH24'),
+   'expiry_backlog','high',left(p_environment,40),
+   'Expired unpaid checkouts are accumulating beyond the recovery window.',
+   jsonb_build_object('backlog_count',backlog,'oldest_expired_at',oldest));
+ end if;
+ return jsonb_build_object('last_success_at',last_ok,'last_activity_at',last_activity,'backlog_count',backlog,'oldest_expired_at',oldest);
+end $;
+revoke all on function public.kp_expiry_check_health(integer,text) from public,anon,authenticated;
+grant execute on function public.kp_expiry_check_health(integer,text) to service_role;
+
 create or replace function public.kp_expiry_scheduler_begin(p_run_key text)
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare t uuid:=gen_random_uuid(); r public.kp_expiry_scheduler_runs%rowtype;
@@ -462,6 +488,7 @@ revoke all on function public.kp_enqueue_ops_alert(text,text,text,text,text,json
 revoke all on function public.kp_ops_alert_claim(integer) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_complete(uuid,uuid) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_retry(uuid,uuid,text) from public,anon,authenticated;
+revoke all on function public.kp_expiry_check_health(integer,text) from public,anon,authenticated;
 revoke all on function public.kp_expiry_scheduler_begin(text) from public,anon,authenticated;
 revoke all on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,text) from public,anon,authenticated;
 grant execute on function public.kp_create_checkout(jsonb,text,uuid,integer) to service_role;
@@ -473,6 +500,7 @@ grant execute on function public.kp_enqueue_ops_alert(text,text,text,text,text,j
 grant execute on function public.kp_ops_alert_claim(integer) to service_role;
 grant execute on function public.kp_ops_alert_complete(uuid,uuid) to service_role;
 grant execute on function public.kp_ops_alert_retry(uuid,uuid,text) to service_role;
+grant execute on function public.kp_expiry_check_health(integer,text) to service_role;
 grant execute on function public.kp_expiry_scheduler_begin(text) to service_role;
 grant execute on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,text) to service_role;
 
