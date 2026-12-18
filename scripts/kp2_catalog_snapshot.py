@@ -298,8 +298,11 @@ captured_objects AS (
   UNION ALL
   SELECT 'pg_proc'::regclass, p.oid, 0
   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-    AND n.nspname NOT IN ('auth','storage')
+  WHERE (
+    (n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+     AND n.nspname NOT IN ('auth','storage'))
+    OR EXISTS (SELECT 1 FROM pg_event_trigger et WHERE et.evtfoid=p.oid)
+  )
   UNION ALL
   SELECT 'pg_type'::regclass, t.oid, 0
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
@@ -343,7 +346,7 @@ dependencies AS (
     AND (obj.schema IS NULL OR (
       obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
       AND obj.schema NOT IN ('auth','storage')))
-    AND coalesce(ref.schema,'') NOT IN ('auth','storage')
+    AND (coalesce(ref.schema,'') NOT IN ('auth','storage') OR obj.type='event trigger')
 )
 SELECT item FROM (
   SELECT item FROM schemas UNION ALL SELECT item FROM relations
