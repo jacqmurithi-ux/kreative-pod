@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "event_trigger_inventory", "snapshot_manifest",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -86,6 +86,17 @@ def render(records: list[dict]) -> str:
                 "explicit ownership is not yet reconstructable"
             )
         by_kind[kind].append(item)
+
+    if len(by_kind["event_trigger_inventory"]) > 1:
+        raise UnsupportedCatalog("event-trigger inventory manifest is duplicated")
+    if by_kind["event_trigger_inventory"]:
+        inventory = by_kind["event_trigger_inventory"][0]
+        if inventory.get("complete") is not True or type(inventory.get("count")) is not int:
+            raise UnsupportedCatalog("event-trigger inventory manifest is incomplete")
+        if inventory["count"] != len(by_kind["event_trigger"]):
+            raise UnsupportedCatalog(
+                "event-trigger inventory count differs from captured event-trigger records"
+            )
 
     statements: list[str] = []
     role_names = set()
@@ -948,7 +959,7 @@ def render(records: list[dict]) -> str:
         function = routines_by_identity.get((function_schema, function_name, ""))
         if function is None:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
-        expected_event_identity = normalize_identity(f"event trigger {name}")
+        expected_event_identity = normalize_identity(name)
         expected_function_identity = routine_identity(f"{function_schema}.{function_name}()")
         event_edges = [
             edge for edge in dependency_plan.ordering_edges
