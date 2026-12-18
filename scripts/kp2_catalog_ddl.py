@@ -667,12 +667,21 @@ def render(records: list[dict]) -> str:
 
     constraint_rank_by_key = {}
     index_rank_by_key = {}
+    # pg_identify_object uses the backing-index identity for PK/UNIQUE
+    # prerequisites and the constraint identity for FK/CHECK dependencies.
+    # Resolve both forms to the actual ALTER TABLE ADD CONSTRAINT statement.
+    for obj in by_kind["constraint"]:
+        identities = [f"{obj['name']} on {obj['schema']}.{obj['relation']}"]
+        if obj.get("type") in ("p", "u"):
+            identities.append(f"{obj['schema']}.{obj['name']}")
+        ranks = [
+            topological_rank[normalize_identity(identity)]
+            for identity in identities
+            if normalize_identity(identity) in topological_rank
+        ]
+        if ranks:
+            constraint_rank_by_key[(obj["schema"], obj["name"])] = min(ranks)
     for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
-        if edge["object_type"] == "table constraint":
-            key = (edge.get("object_schema"), edge.get("object_name"))
-            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
-            if all(isinstance(part, str) and part for part in key) and rank is not None:
-                constraint_rank_by_key[key] = min(constraint_rank_by_key.get(key, rank), rank)
         if edge["object_type"] == "index":
             key = (edge.get("object_schema"), edge.get("object_name"))
             rank = topological_rank.get(normalize_identity(edge["object_identity"]))
@@ -710,10 +719,7 @@ def render(records: list[dict]) -> str:
         by_kind["relation"],
         key=lambda x: (
             topological_rank.get(
-                normalize_identity(
-                    f"{'view' if x.get('relkind') == 'v' else 'materialized view' if x.get('relkind') == 'm' else 'table'} "
-                    f"{x['schema']}.{x['name']}"
-                ),
+                normalize_identity(f"{x['schema']}.{x['name']}"),
                 10**9,
             ),
             x["schema"], x["name"]
@@ -908,6 +914,25 @@ def render(records: list[dict]) -> str:
         function = routines_by_identity.get((function_schema, function_name, ""))
         if function is None:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
+        expected_event_identity = normalize_identity(f"event trigger {name}")
+        expected_function_identity = normalize_identity(f"{function_schema}.{function_name}()")
+        event_edges = [
+            edge for edge in dependency_plan.ordering_edges
+            if edge["object_type"] == "event trigger"
+            and normalize_identity(edge["object_identity"]) == expected_event_identity
+        ]
+        if len(event_edges) != 1:
+            raise UnsupportedCatalog(
+                f"event trigger {name}: exactly one captured function dependency is required"
+            )
+        dependency_function_identity = normalize_identity(event_edges[0]["referenced_identity"])
+        if dependency_function_identity.startswith("function "):
+            dependency_function_identity = dependency_function_identity[len("function "):]
+        if (event_edges[0]["referenced_type"] != "function"
+                or dependency_function_identity != expected_function_identity):
+            raise UnsupportedCatalog(
+                f"event trigger {name}: captured pg_depend function edge differs from event trigger function"
+            )
         if function.get("return_type") != "event_trigger" or function.get("routine_kind") != "f":
             raise UnsupportedCatalog(f"event trigger {name}: referenced routine is not an event_trigger function")
         if enabled not in {"O", "D", "R", "A"}:
