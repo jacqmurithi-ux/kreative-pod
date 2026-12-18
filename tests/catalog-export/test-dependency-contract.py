@@ -19,11 +19,15 @@ def row(signature, suffix="x"):
         "object_schema": "fixture",
         "object_name": "object_" + suffix,
         "object_identity": "fixture.object_" + suffix,
+        "object_catalog": "pg_class",
+        "object_oid": 10001,
         "object_sub_id": 0,
         "referenced_type": ref,
         "referenced_schema": "fixture" if ref != "schema" else None,
         "referenced_name": "referenced_" + suffix,
         "referenced_identity": "fixture.referenced_" + suffix,
+        "referenced_catalog": "pg_class",
+        "referenced_oid": 10002,
         "referenced_sub_id": 0,
         "dependency_type": code,
     }
@@ -69,6 +73,12 @@ del bad["referenced_identity"]
 rejects([bad], "referenced_identity")
 duplicate = row(("function", "schema", "n"))
 rejects([duplicate, dict(duplicate)], "duplicate dependency edge")
+# Same human-readable endpoint may correspond to distinct pg_depend rows;
+# catalog OIDs distinguish rows while both are retained in the plan.
+parallel = row(("index", "table column", "a"))
+parallel2 = dict(parallel, object_oid=10003)
+parallel_plan = validate_dependencies([parallel, parallel2])
+assert len(parallel_plan.automatic_edges) == 2
 bad = row(("function", "schema", "n"))
 bad["referenced_schema"] = ""
 rejects([bad], "referenced_schema")
