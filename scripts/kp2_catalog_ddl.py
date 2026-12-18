@@ -394,7 +394,7 @@ def render(records: list[dict]) -> str:
         statements.append(check)
 
     # Enum and domain types are currently supported; all other type kinds fail.
-    for obj in sorted(by_kind["type"], key=lambda x: (topological_rank.get(normalize_identity(f"type {x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
+    for obj in sorted(by_kind["type"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
         if obj.get("type_kind") == "e":
             labels = obj.get("definition")
@@ -443,7 +443,7 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(f"identity sequence {seq.get('schema')}.{seq.get('name')}: invalid or duplicate owning column")
             identity_sequences[key] = seq
 
-    for obj in sorted(by_kind["sequence"], key=lambda x: (topological_rank.get(normalize_identity(f"sequence {x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
+    for obj in sorted(by_kind["sequence"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
         data_type = obj.get("data_type")
         if not data_type:
@@ -467,7 +467,7 @@ def render(records: list[dict]) -> str:
 
     # Tables first, with column defaults/identity and nullability. Constraints
     # are emitted later so foreign keys can refer to any table in the snapshot.
-    for key, rel in sorted(relations.items(), key=lambda pair: (bool(pair[1].get("is_partition")), topological_rank.get(normalize_identity(f"table {pair[0][0]}.{pair[0][1]}"), 10**9), pair[0])):
+    for key, rel in sorted(relations.items(), key=lambda pair: (bool(pair[1].get("is_partition")), topological_rank.get(normalize_identity(f"{pair[0][0]}.{pair[0][1]}"), 10**9), pair[0])):
         schema, name = key
         kind = rel.get("relkind")
         if kind in ("v", "m"):
@@ -575,7 +575,7 @@ def render(records: list[dict]) -> str:
             seq.get("owner"), f"sequence ownership {schema}.{name}"
         )
 
-    for obj in sorted(by_kind["routine"], key=lambda x: (topological_rank.get(normalize_identity(f"function {x['schema']}.{x['name']}({x.get('identity_args', '')})"), 10**9), x["schema"], x["name"], x["identity_args"])):
+    for obj in sorted(by_kind["routine"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"), 10**9), x["schema"], x["name"], x["identity_args"])):
         identity = f"{obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
@@ -583,6 +583,79 @@ def render(records: list[dict]) -> str:
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
         append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {obj['schema']}.{obj['name']}")
+
+    def constraint_rank(obj: dict) -> tuple[int, str, str, str]:
+        # PK/UNIQUE constraints create their backing index atomically; a
+        # referencing FK depends on that index identity in pg_depend.
+        index_identity = normalize_identity(f"{obj['schema']}.{obj['name']}")
+        constraint_identity = normalize_identity(
+            f"{obj['name']} on {obj['schema']}.{obj['relation']}"
+        )
+        candidates = [topological_rank[key] for key in (index_identity, constraint_identity)
+                      if key in topological_rank]
+        return (min(candidates, default=10**9), obj["schema"], obj["relation"], obj["name"])
+
+    for obj in sorted(by_kind["constraint"], key=constraint_rank):
+        if obj.get("type") not in ("p", "u", "f", "c"):
+            raise UnsupportedCatalog(
+                f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}: "
+                f"unsupported type {obj.get('type')!r}"
+            )
+        sql = (
+            f"ALTER TABLE {qname(obj['schema'], obj['relation'])} "
+            f"ADD CONSTRAINT {ident(obj['name'])} {obj['definition']}"
+        )
+        if not obj.get("validated", True):
+            sql += " NOT VALID"
+        rel_owner = relations.get((obj["schema"], obj["relation"]), {}).get("owner")
+        append_owned(
+            sql, rel_owner,
+            f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}"
+        )
+
+    for obj in sorted(
+        by_kind["relation"],
+        key=lambda x: (
+            topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9),
+            x["schema"], x["name"]
+        ),
+    ):
+        if obj.get("relkind") == "v":
+            definition = obj.get("view_definition")
+            if not definition:
+                raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
+            append_owned(
+                f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\\n{definition}",
+                obj.get("owner"), f"view {obj['schema']}.{obj['name']}"
+            )
+        elif obj.get("relkind") == "m":
+            definition = obj.get("view_definition")
+            if not definition or type(obj.get("materialized_view_populated")) is not bool:
+                raise UnsupportedCatalog(
+                    f"materialized view {obj['schema']}.{obj['name']}: definition/populated state missing"
+                )
+            population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
+            append_owned(
+                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\\n{definition}\\n{population}",
+                obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}"
+            )
+
+    for obj in sorted(
+        by_kind["index"],
+        key=lambda x: (
+            topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9),
+            x["schema"], x["name"]
+        ),
+    ):
+        if (obj["schema"], obj["name"]) in constraint_names:
+            continue
+        if not obj.get("valid") or not obj.get("ready"):
+            raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: invalid or not ready")
+        definition = obj.get("definition")
+        if not definition or not definition.upper().startswith("CREATE "):
+            raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: missing CREATE definition")
+        table_owner = relations.get((obj["schema"], obj.get("table")), {}).get("owner")
+        append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["policy"], key=lambda x: (x["schema"], x["table"], x["name"])):
         cmd = {"r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE", "*": "ALL"}.get(obj.get("command"))
