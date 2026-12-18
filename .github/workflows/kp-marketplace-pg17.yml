@@ -45,7 +45,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Type-check marketplace Edge Functions
-        run: deno check supabase/functions/checkout/index.ts supabase/functions/checkout-expiry/index.ts supabase/functions/ops-alert-delivery/index.ts supabase/functions/reconciliation/index.ts
+        run: deno check supabase/functions/checkout/index.ts supabase/functions/checkout-expiry/index.ts supabase/functions/checkout-expiry-watchdog/index.ts supabase/functions/ops-alert-delivery/index.ts supabase/functions/reconciliation/index.ts
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
