@@ -108,7 +108,7 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
         granted, member, grantor = m.get("granted_role"), m.get("member"), m.get("grantor")
         if not all(isinstance(x,str) and x for x in (granted,member,grantor)):
             raise UnsupportedCatalog("role membership missing granted_role, member, or grantor")
-        if not {granted,member,grantor}.issubset(known):
+        if not {granted,member}.issubset(known) or (grantor not in known and grantor != "postgres"):
             raise UnsupportedCatalog(f"role membership {granted} -> {member}: referenced role missing")
         opts = (["ADMIN OPTION"] if m.get("admin_option") else [])
         opts += ["INHERIT " + ("TRUE" if m.get("inherit_option",True) else "FALSE"),
