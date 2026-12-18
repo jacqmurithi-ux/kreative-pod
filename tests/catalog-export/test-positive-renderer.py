@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sql = positive.read_text()
     required = ["CREATE SCHEMA", "CREATE TYPE", "CREATE SEQUENCE", "CREATE TABLE",
                 "ADD CONSTRAINT", "CREATE INDEX", "CREATE VIEW",
-                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY", "CREATE ROLE", "GRANT \"kp_fixture_reader\" TO \"kp_fixture_member\"", "ALTER SCHEMA \"kp_positive\" OWNER TO \"kp_fixture_owner\"", "ALTER TABLE \"kp_positive\".\"items\" OWNER TO \"kp_fixture_owner\"", "GRANT SELECT ON TABLE \"kp_positive\".\"items\" TO \"kp_fixture_reader\" WITH GRANT OPTION"]
+                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY", "CREATE ROLE", "GRANT \"kp_fixture_reader\" TO \"kp_fixture_member\"", "ALTER SCHEMA \"kp_positive\" OWNER TO \"kp_fixture_owner\"", "ALTER TABLE \"kp_positive\".\"items\" OWNER TO \"kp_fixture_owner\"", "GRANT SELECT ON TABLE \"kp_positive\".\"items\" TO \"kp_fixture_reader\" WITH GRANT OPTION", "GRANT USAGE ON SCHEMA \"kp_positive\" TO \"kp_fixture_reader\"", "GRANT USAGE ON TYPE \"kp_positive\".\"item_state\" TO \"kp_fixture_reader\"", "GRANT USAGE ON SEQUENCE \"kp_positive\".\"item_id_seq\" TO \"kp_fixture_reader\"", "GRANT UPDATE (\"label\") ON TABLE \"kp_positive\".\"items\" TO \"kp_fixture_reader\"", "GRANT EXECUTE ON FUNCTION \"kp_positive\".\"item_count\"() TO \"kp_fixture_reader\""]
     missing = [token for token in required if token not in sql]
     if missing:
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
