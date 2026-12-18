@@ -87,7 +87,21 @@ jobs:
           awk -F'|' 'NF==9 && $1=="kp2_test_reader" && $2 ~ /^[0-9]+$/ && $3=="kp2_test_grantor" && $4 ~ /^[0-9]+$/ && $5=="supabase_admin" && $6 ~ /^[0-9]+$/ && $7=="t" && $8=="f" && $9=="t" {ok=1} END {exit !ok}' /tmp/kp2-role-membership-grantor-precondition.actual
           membership_sql=/tmp/kp2-role-membership.sql
           membership_render_log=/tmp/kp2-role-membership-render.log
-          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output "$membership_sql" | tee "$membership_render_log"
+          membership_render_status=/tmp/kp2-role-membership-render.exit-status
+          # Remove stale output first: only this invocation may satisfy the checks.
+          rm -f "$membership_sql" "$membership_render_log" "$membership_render_status" /tmp/kp2-role-membership-before-execution.sha256
+          # Preserve both output streams and the real process status, including failures.
+          set +e
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output "$membership_sql" >"$membership_render_log" 2>&1
+          render_status=$?
+          set -e
+          printf '%s\\n' "$render_status" > "$membership_render_status"
+          cat "$membership_render_log"
+          printf 'membership_renderer_exit_status=%s\\n' "$render_status"
+          if [ "$render_status" -ne 0 ]; then
+            echo "membership renderer failed; diagnostic output archived" >&2
+            exit "$render_status"
+          fi
           test -s "$membership_sql"
           grep -Fx "output=$membership_sql" "$membership_render_log"
           sha256sum "$membership_sql" > /tmp/kp2-role-membership-before-execution.sha256
@@ -202,6 +216,8 @@ jobs:
             /tmp/kp2-role-bootstrap.jsonl
             /tmp/kp2-role-bootstrap.sql
             /tmp/kp2-role-membership.jsonl
+            /tmp/kp2-role-membership-render.log
+            /tmp/kp2-role-membership-render.exit-status
             /tmp/kp2-role-membership.sql
             /tmp/kp2-role-membership-grantor-precondition.actual
             /tmp/kp2-role-membership.expected
