@@ -58,5 +58,5 @@ perform public.kp_reconcile_payment_case(oid,'resolve','Independent confirmation
 if (select count(*) from private.kp_marketplace_audit where entity_type='payment_reconciliation' and entity_id=oid)<4 then
  raise exception 'admin actions were not fully audited';
 end if;
-end $;
+end $$;
 select 'PG17 marketplace transaction assertions passed' as result;
