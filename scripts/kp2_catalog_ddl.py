@@ -739,6 +739,8 @@ def render(records: list[dict]) -> str:
 
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
+        if (obj["schema"], obj["name"]) in extension_member_types:
+            continue
         name = qname(obj["schema"], obj["name"])
         if obj.get("type_kind") == "e":
             labels = obj.get("definition")
@@ -822,6 +824,8 @@ def render(records: list[dict]) -> str:
     ):
         schema, name = key
         kind = rel.get("relkind")
+        if (schema, name) in extension_member_relations:
+            continue
         if kind in ("v", "m"):
             continue
         if rel.get("is_partition"):
@@ -841,11 +845,12 @@ def render(records: list[dict]) -> str:
             continue
         if kind not in ("r", "p"):
             raise UnsupportedCatalog(f"relation {schema}.{name}: unsupported relkind {kind!r}")
-        if kind == "r" and rel.get("access_method") != "heap":
-            raise UnsupportedCatalog(
-                f"relation {schema}.{name}: access method {rel.get('access_method')!r} "
-                "is unsupported; only explicitly captured heap tables can be rendered"
-            )
+        if kind == "r":
+            access_method = rel.get("access_method")
+            if not isinstance(access_method, str) or access_method not in access_method_names:
+                raise UnsupportedCatalog(
+                    f"relation {schema}.{name}: access method {access_method!r} is not captured"
+                )
         if kind == "p" and not rel.get("partition_key"):
             raise UnsupportedCatalog(f"partitioned table {schema}.{name}: partition key is missing")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
@@ -885,7 +890,7 @@ def render(records: list[dict]) -> str:
             if col.get("not_null"):
                 part += " NOT NULL"
             defs.append(part)
-        suffix = ") USING heap" if kind == "r" else f") PARTITION BY {rel['partition_key']}"
+        suffix = f") USING {ident(rel['access_method'])}" if kind == "r" else f") PARTITION BY {rel['partition_key']}"
         append_owned(f"CREATE TABLE {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n" + suffix,
                      rel.get("owner"), f"relation {schema}.{name}")
         if rel.get("rls_enabled"):
@@ -984,6 +989,8 @@ def render(records: list[dict]) -> str:
         return (rank, obj["schema"], obj["relation"], obj["name"])
 
     for obj in sorted(by_kind["constraint"], key=constraint_rank):
+        if (obj["schema"], obj["relation"]) in extension_member_relations:
+            continue
         if obj.get("type") not in ("p", "u", "f", "c"):
             raise UnsupportedCatalog(
                 f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}: "
@@ -1011,6 +1018,8 @@ def render(records: list[dict]) -> str:
             x["schema"], x["name"]
         ),
     ):
+        if (obj["schema"], obj["name"]) in extension_member_relations:
+            continue
         if obj.get("relkind") == "v":
             definition = obj.get("view_definition")
             if not definition:
@@ -1039,6 +1048,8 @@ def render(records: list[dict]) -> str:
             x["schema"], x["name"]
         ),
     ):
+        if (obj["schema"], obj.get("table")) in extension_member_relations:
+            continue
         if (obj["schema"], obj["name"]) in constraint_names:
             continue
         if not obj.get("valid") or not obj.get("ready"):
@@ -1050,6 +1061,8 @@ def render(records: list[dict]) -> str:
         append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["policy"], key=lambda x: (x["schema"], x["table"], x["name"])):
+        if (obj["schema"], obj["table"]) in extension_member_relations:
+            continue
         cmd = {"r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE", "*": "ALL"}.get(obj.get("command"))
         if not cmd:
             raise UnsupportedCatalog(f"policy {obj['schema']}.{obj['table']}.{obj['name']}: unknown command")
@@ -1066,6 +1079,8 @@ def render(records: list[dict]) -> str:
         append_owned(sql, table_owner, f"policy {obj['schema']}.{obj['table']}.{obj['name']}")
 
     for obj in sorted(by_kind["trigger"], key=lambda x: (x["schema"], x["table"], x["name"])):
+        if (obj["schema"], obj["table"]) in extension_member_relations:
+            continue
         if obj.get("internal"):
             raise UnsupportedCatalog(f"trigger {obj['schema']}.{obj['table']}.{obj['name']}: internal trigger unexpectedly present")
         definition = obj.get("definition")
