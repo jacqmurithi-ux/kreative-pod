@@ -96,7 +96,7 @@ jobs:
           apply_role_plan() {
             local cluster="$1"
             echo "===== applying role plan to $cluster (psql statement echo enabled) ====="
-            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/catalog-export/role-restoration-plan.sql 2>&1 | tee "/tmp/$cluster-role-plan.log"
+            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres < tests/catalog-export/role-restoration-plan.sql 2>&1 | tee "/tmp/$cluster-role-plan.log"
             echo "role_plan_applied=$cluster"
           }
 
@@ -118,7 +118,7 @@ jobs:
 
           for cluster in source restore; do
             docker exec "kp2-positive-$cluster" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -Atc \
-              "SELECT rolname || ':' || rolsuper || ':' || rolcreatedb || ':' || rolcreaterole || ':' || rolcanlogin || ':' || rolreplication || ':' || rolbypassrls FROM pg_roles WHERE rolname LIKE 'kp_fixture_%' OR rolname='postgres' ORDER BY rolname" \
+              "SELECT rolname || ':' || rolsuper || ':' || rolcreatedb || ':' || rolcreaterole || ':' || rolcanlogin || ':' || rolreplication || ':' || rolbypassrls FROM pg_roles WHERE rolname LIKE 'kp_fixture_%' OR rolname='supabase_admin' ORDER BY rolname" \
               > "/tmp/$cluster.roles"
           done
           diff -u /tmp/source.roles /tmp/restore.roles
@@ -142,9 +142,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker exec kp2-positive-source createdb -U postgres kp_positive_source
-          docker exec kp2-positive-restore createdb -U postgres kp_positive_restored
-          if ! docker exec -i kp2-positive-source psql -U postgres -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1; then
+          docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
+          docker exec kp2-positive-restore createdb -U supabase_admin kp_positive_restored
+          if ! docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1; then
             echo "source_fixture_restore_failed"
             cat /tmp/kp2-source-fixture-restore.log
             exit 1
@@ -160,7 +160,7 @@ jobs:
           from pathlib import Path
 
           records = [json.loads(line) for line in Path("/tmp/kp2-live-catalog-snapshot.jsonl").read_text().splitlines()]
-          wanted_roles = {"kp_fixture_owner", "kp_fixture_reader", "kp_fixture_member", "postgres"}
+          wanted_roles = {"kp_fixture_owner", "kp_fixture_reader", "kp_fixture_member", "supabase_admin"}
           selected = []
           for row in records:
               kind = row["kind"]
@@ -202,7 +202,7 @@ jobs:
           print("snapshotter_view_dependency_capture=passed")
           PY
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-live-positive-snapshot.jsonl --output /tmp/kp2-positive.sql 2>&1 | tee /tmp/kp2-ddl-generation.log
-          if ! docker exec -i kp2-positive-restore psql -U postgres -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1; then
+          if ! docker exec -i kp2-positive-restore psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1; then
             echo "generated_ddl_restore_failed"
             cat /tmp/kp2-generated-ddl-restore.log
             exit 1
