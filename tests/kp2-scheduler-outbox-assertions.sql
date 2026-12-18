@@ -13,8 +13,10 @@ declare
   v_retried boolean;
   v_status text;
   v_attempts integer;
+  v_health jsonb;
 begin
-  if to_regclass('public.kp_expiry_scheduler_runs') is null
+  if to_regclass('public.kp_expiry_scheduler_config') is null
+    or to_regclass('public.kp_expiry_scheduler_runs') is null
     or to_regclass('public.kp_ops_alert_outbox') is null then
     raise exception 'Durable scheduler/outbox tables are missing';
   end if;
@@ -92,4 +94,22 @@ begin
   end if;
   select status into v_status from public.kp_ops_alert_outbox where id=v_alert_id;
   if v_status <> 'delivered' then raise exception 'Alert was not marked delivered'; end if;
-end $$;
+
+  -- Force the local scheduler heartbeat beyond its configured threshold and verify watchdog detection.
+  update public.kp_expiry_scheduler_config
+    set activated_at=now()-interval '5 minutes',expected_interval_seconds=60
+    where singleton=true;
+  update public.kp_expiry_scheduler_runs
+    set started_at=now()-interval '5 minutes',finished_at=now()-interval '5 minutes'
+    where schedule_slot in (v_slot,v_second_slot);
+  v_health := public.kp_expiry_check_health(100,'LOCAL-CI');
+  if v_health->>'last_scheduler_activity_at' is null
+    or not exists (
+      select 1 from public.kp_ops_alert_outbox
+      where dedupe_key like 'expiry_scheduler_overdue:%'
+        and event='expiry_scheduler_overdue'
+        and environment='LOCAL-CI'
+    ) then
+    raise exception 'Watchdog did not persist an overdue-scheduler alert: %',v_health;
+  end if;
+end $;
