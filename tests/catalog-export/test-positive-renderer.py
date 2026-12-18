@@ -24,6 +24,10 @@ with tempfile.TemporaryDirectory() as tmp:
     missing = [token for token in required if token not in sql]
     if missing:
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
+    live_pos = sql.index('CREATE VIEW "kp_positive"."live_items" AS')
+    summary_pos = sql.index('CREATE VIEW "kp_positive"."a_live_items_summary" AS')
+    if live_pos >= summary_pos:
+        raise SystemExit("view dependency order was not topologically reconstructed")
     for label, extra in [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("ACL", {"kind":"schema", "name":"kp_acl", "acl":"{kp_acl=UC/kp_acl}"}),
@@ -43,6 +47,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                "cycle":False, "acl":"{}",
                                "owned_by":{"schema":"kp_positive", "table":"items",
                                            "column":"id", "dependency_type":"i"}}),
+        ("missing_view_dependency", {"kind":"relation", "schema":"kp_positive", "name":"orphan_view",
+                               "relkind":"v", "view_definition":"SELECT 1",
+                               "view_dependencies":[{"schema":"kp_missing","name":"not_present"}]}),
     ]:
         candidate = tmp / f"{label}.jsonl"
         output = tmp / f"{label}.sql"
@@ -58,5 +65,6 @@ with tempfile.TemporaryDirectory() as tmp:
     print("role_membership_and_object_owner_reconstruction=passed")
     print("explicit_acl_fail_closed=passed")
     print("owner_granted_acl_reconstruction=passed")
+    print("view_dependency_topological_order=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
