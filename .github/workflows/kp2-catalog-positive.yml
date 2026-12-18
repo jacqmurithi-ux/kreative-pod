@@ -143,7 +143,7 @@ jobs:
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_restored" \
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-restored.jsonl
           python tests/catalog-export/test-catalog-inventory.py \
-            /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl
+            /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl /tmp/KP2-CANONICAL-INVENTORY.sha256
           if python scripts/kp2_catalog_ddl.py --input /tmp/kp-inventory-source.jsonl --output /tmp/kp-inventory-must-not-render.sql 2>/tmp/kp-inventory-render-refusal.log; then
             echo "::error::Renderer accepted a catalog inventory containing unsupported ownership, grants, extensions or dependencies."
             exit 1
@@ -153,9 +153,9 @@ jobs:
             grep -q "DDL generation refused:" /tmp/kp-inventory-render-refusal.log
             test ! -e /tmp/kp-inventory-must-not-render.sql
           fi
-          sha256sum /tmp/kp-inventory.dump /tmp/kp-inventory-source.jsonl \
-            /tmp/kp-inventory-restored.jsonl > /tmp/KP2-INVENTORY-SHA256SUMS
+          (cd /tmp && sha256sum kp-inventory.dump kp-inventory-source.jsonl kp-inventory-restored.jsonl KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
           cat /tmp/KP2-INVENTORY-SHA256SUMS
+            /tmp/KP2-CANONICAL-INVENTORY.sha256
       - name: Upload isolated inventory and reconciliation evidence
         if: always()
         uses: actions/upload-artifact@v4
