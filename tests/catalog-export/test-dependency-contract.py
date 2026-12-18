@@ -9,6 +9,7 @@ from kp2_dependency_contract import (
     DependencyContractError,
     SUPPORTED_EDGE_SIGNATURES,
     validate_dependencies,
+    topological_order,
 )
 
 def row(signature, suffix="x"):
@@ -26,6 +27,8 @@ def row(signature, suffix="x"):
         "referenced_identity": "fixture.referenced_" + suffix,
         "referenced_sub_id": 0,
         "dependency_type": code,
+        "object_captured": True,
+        "referenced_captured": True,
     }
 
 # Every explicitly supported signature is accepted and assigned to exactly one
@@ -75,6 +78,28 @@ assert len(duplicate_plan.ordering_edges) == 2
 bad = row(("function", "schema", "n"))
 bad["referenced_schema"] = ""
 rejects([bad], "referenced_schema")
+bad = row(("function", "schema", "n"))
+bad["object_captured"] = False
+rejects([bad], "object endpoint is not captured")
+bad = row(("function", "schema", "n"))
+bad["referenced_captured"] = False
+rejects([bad], "referenced endpoint is not captured")
+
+# Prerequisites are ordered before dependent objects, deterministically.
+ordered = topological_order([
+    {"referenced_identity": "fixture.schema", "object_identity": "fixture.table"},
+    {"referenced_identity": "fixture.table", "object_identity": "fixture.index"},
+])
+assert ordered.index("fixture.schema") < ordered.index("fixture.table") < ordered.index("fixture.index")
+try:
+    topological_order([
+        {"referenced_identity": "fixture.a", "object_identity": "fixture.b"},
+        {"referenced_identity": "fixture.b", "object_identity": "fixture.a"},
+    ])
+except DependencyContractError as exc:
+    assert "contains a cycle" in str(exc)
+else:
+    raise AssertionError("cyclic dependency graph was not rejected")
 
 # Non-dependency records are not silently reclassified as dependency evidence.
 assert validate_dependencies([{"kind": "schema", "name": "fixture"}]).edge_counts == {}
