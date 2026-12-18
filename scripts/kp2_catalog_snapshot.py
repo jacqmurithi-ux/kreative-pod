@@ -123,12 +123,29 @@ types AS (
     AND n.nspname NOT IN ('auth','storage')
     AND t.typtype IN ('e','d')
 ),
+sequences AS (
+  SELECT jsonb_build_object('kind','sequence','schema',n.nspname,'name',c.relname,
+    'data_type',format_type(q.seqtypid,NULL),'start',q.seqstart,'increment',q.seqincrement,
+    'min',q.seqmin,'max',q.seqmax,'cache',q.seqcache,'cycle',q.seqcycle) AS item
+  FROM pg_sequence q JOIN pg_class c ON c.oid=q.seqrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+),
 dependencies AS (
-  SELECT jsonb_build_object('kind','dependency','classid',d.classid::regclass::text,
-    'objid',d.objid,'objsubid',d.objsubid,'refclassid',d.refclassid::regclass::text,
-    'refobjid',d.refobjid,'refobjsubid',d.refobjsubid,'deptype',d.deptype) AS item
+  SELECT jsonb_build_object('kind','dependency',
+    'object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,
+    'object_identity',obj.identity,'referenced_type',ref.type,
+    'referenced_schema',ref.schema,'referenced_name',ref.name,
+    'referenced_identity',ref.identity,'dependency_type',d.deptype) AS item
   FROM pg_depend d
+  CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
+  CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
   WHERE d.deptype IN ('n','a','i','e')
+    AND obj.schema IS NOT NULL
+    AND obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
+    AND obj.schema NOT IN ('auth','storage')
+    AND coalesce(ref.schema,'') NOT IN ('auth','storage')
 )
 SELECT item FROM (
   SELECT item FROM schemas UNION ALL SELECT item FROM relations
