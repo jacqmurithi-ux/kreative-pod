@@ -26,7 +26,7 @@ schemas AS (
 ),
 relations AS (
   SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
-    'relkind',c.relkind,'persistence',c.relpersistence,'owner',pg_get_userbyid(c.relowner),
+    'relkind',c.relkind,'persistence',c.relpersistence,'access_method',am.amname,'owner',pg_get_userbyid(c.relowner),
     'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
     'is_partition',c.relispartition,'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,
     'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
@@ -34,6 +34,7 @@ relations AS (
     'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
     'acl',coalesce(c.relacl::text,'{}')) AS item
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  LEFT JOIN pg_am am ON am.oid=c.relam
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
     AND c.relkind IN ('r','p','v','m','S','f')
