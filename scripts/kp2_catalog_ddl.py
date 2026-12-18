@@ -173,21 +173,22 @@ def render(records: list[dict]) -> str:
         if owner_role is None or owner_role.get("superuser") is not True:
             raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
         event_names.append(name)
-    expected_names = "ARRAY[" + ", ".join(literal(name) for name in sorted(event_names)) + "]::text[]"
-    statements.append(
-        "DO $kp2eventset$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger e "
-        "WHERE NOT (e.evtname = ANY(" + expected_names + "))) "
-        "THEN RAISE EXCEPTION 'target has event triggers absent from source snapshot'; "
-        "END IF; END $kp2eventset$;"
-    )
-    for name in sorted(event_names):
-        event = next(x for x in by_kind["event_trigger"] if x.get("name") == name)
-        suspend = (
-            "DO $kp2eventdisable$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname="
-            + literal(name) + ") THEN EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', "
-            + literal(name) + "); END IF; END $kp2eventdisable$;"
+    if event_names:
+        expected_names = "ARRAY[" + ", ".join(literal(name) for name in sorted(event_names)) + "]::text[]"
+        statements.append(
+            "DO $kp2eventset$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger e "
+            "WHERE NOT (e.evtname = ANY(" + expected_names + "))) "
+            "THEN RAISE EXCEPTION 'target has event triggers absent from source snapshot'; "
+            "END IF; END $kp2eventset$;"
         )
-        append_owned(suspend, event["owner"], f"event trigger suspension {name}")
+        for name in sorted(event_names):
+            event = next(x for x in by_kind["event_trigger"] if x.get("name") == name)
+            suspend = (
+                "DO $kp2eventdisable$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname="
+                + literal(name) + ") THEN EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', "
+                + literal(name) + "); END IF; END $kp2eventdisable$;"
+            )
+            append_owned(suspend, event["owner"], f"event trigger suspension {name}")
 
     def normalize_identity(value: str) -> str:
         value = re.sub(r"\bpg_catalog\.", "", value)
