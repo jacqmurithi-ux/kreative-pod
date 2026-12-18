@@ -302,6 +302,14 @@ jobs:
             LEFT JOIN pg_roles gr ON gr.oid=x.grantee JOIN pg_roles go ON go.oid=x.grantor
             WHERE n.nspname='kp_positive' AND c.relname='items' AND a.attnum>0 AND NOT a.attisdropped
           UNION ALL
+          SELECT 'dependency' || E'\t' || obj.type || E'\t' || coalesce(obj.schema,'') || E'\t' || obj.identity ||
+                 E'\t' || ref.type || E'\t' || coalesce(ref.schema,'') || E'\t' || ref.identity || E'\t' || d.deptype
+            FROM pg_depend d
+            CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
+            CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
+            WHERE d.deptype IN ('n','a','i','e')
+              AND (obj.schema='kp_positive' OR ref.schema='kp_positive')
+          UNION ALL
           SELECT 'default_acl' || E'\t' || pg_get_userbyid(d.defaclrole) || E'\t' ||
                  coalesce(n.nspname,'(global)') || E'\t' || d.defaclobjtype::text || E'\t' || d.defaclacl::text
             FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
