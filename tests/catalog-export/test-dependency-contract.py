@@ -52,6 +52,18 @@ extension_chain.update(
 extension_plan = validate_dependencies([extension_chain])
 assert extension_plan.ordering_edges == (extension_chain,)
 assert extension_plan.topological_order.index("base_ext") < extension_plan.topological_order.index("dependent_ext")
+# Domain defaults can depend on a function. The function must precede the
+# domain even though the renderer's traditional family phase placed types first.
+domain_default_edge = row(("type", "function", "n"), "domain-default")
+domain_default_edge.update(
+    object_name="defaulted_text",
+    object_identity="fixture.defaulted_text",
+    referenced_name="domain_default",
+    referenced_identity="fixture.domain_default()",
+)
+domain_default_plan = validate_dependencies([domain_default_edge])
+assert domain_default_plan.topological_order.index("fixture.domain_default()") < domain_default_plan.topological_order.index("fixture.defaulted_text")
+
 # The production fixture's observed distribution is represented exactly.
 observed = (
     [row(("function", "extension", "e"), f"ext{i}") for i in range(36)]
