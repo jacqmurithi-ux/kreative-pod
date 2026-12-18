@@ -58,7 +58,8 @@ one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_
     grantor="kp_inventory_owner", admin_option=False, inherit_option=True, set_option=True)
 one("privilege", object_type="relation", schema="kp_inventory", object_name="active_jobs",
     grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT")
-one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_type="r",\n    grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT", grantable=False)
+one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_type="r",
+    grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT", grantable=False)
 one("database_acl", owner="supabase_admin")
 one("privilege", object_type="database", object_name="kp_inventory_source",
     grantee="kp_inventory_snapshot", grantor="supabase_admin",
