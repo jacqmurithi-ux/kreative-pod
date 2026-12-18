@@ -199,6 +199,11 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     if (lateAttempt?.status !== "late_succeeded" || lateOrder?.status !== "cancelled" || lateCase?.status !== "pending" || lateCase?.case_type !== "late_success_after_expiry" || lateCase?.amount_kes !== 500 || lateCase?.currency !== "KES" || lateStock?.reserved !== 0 || lateStock?.on_hand !== 3) {
       throw new Error("Late payment was not safely queued without consuming stock or reopening the cancelled order");
     }
+    const { data: lateAlert, error: lateAlertError } = await db.from("kp_ops_alert_outbox")
+      .select("event,severity,status,dedupe_key").eq("dedupe_key", `late_payment_unresolved:${lateCase.id}`).single();
+    if (lateAlertError || lateAlert?.event !== "late_payment_unresolved" || lateAlert?.severity !== "high" || lateAlert?.status !== "pending") {
+      throw new Error("Late-payment reconciliation did not persist its deduplicated operational alert");
+    }
     const duplicateLate = await webhook(lateRef, await signedHeader(lateBody));
     if (duplicateLate.status !== 200) throw new Error("Duplicate late-success webhook was not acknowledged");
     const { count: lateCaseCount } = await db.from("kp_payment_reconciliations").select("id", { count: "exact", head: true }).eq("provider_reference", lateRef);
@@ -247,6 +252,11 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
       case_id: lateCase.id, action: "authorize_refund", note: "Refund approved after independent finance review.",
     });
     if (authorizeRefund.status !== 200) throw new Error(`Finance refund authorisation failed: ${await authorizeRefund.text()}`);
+    const { data: refundAlert, error: refundAlertError } = await db.from("kp_ops_alert_outbox")
+      .select("event,severity,status,dedupe_key").eq("dedupe_key", `refund_awaiting_confirmation:${lateCase.id}`).single();
+    if (refundAlertError || refundAlert?.event !== "refund_awaiting_confirmation" || refundAlert?.severity !== "high" || refundAlert?.status !== "pending") {
+      throw new Error("Refund authorisation did not persist its awaiting-confirmation alert");
+    }
     const samePersonConfirm = await reconciliation(financeAuthorizer.token, "POST", {
       case_id: lateCase.id, action: "confirm_refund", note: "Same-person confirmation must be rejected.", provider_refund_reference: "RF-SAME",
     });
@@ -306,6 +316,13 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
       case_id: fulfilmentCase.id, action: "authorize_fulfilment", note: "Attempted recovery while stock is unavailable.",
     });
     if (noStock.status !== 409) throw new Error("Fulfilment was authorised without available inventory");
+    const { data: blockedAlert, error: blockedAlertError } = await db.from("kp_ops_alert_outbox")
+      .select("event,severity,status,dedupe_key,attributes")
+      .eq("dedupe_key", `fulfilment_blocked:${fulfilmentCase.id}`).single();
+    if (blockedAlertError || blockedAlert?.event !== "fulfilment_blocked" || blockedAlert?.severity !== "high" ||
+        blockedAlert?.status !== "pending" || blockedAlert?.attributes?.reason !== "inventory_unavailable") {
+      throw new Error("Blocked fulfilment did not persist its deduplicated operational alert");
+    }
     const { data: stillCancelled } = await db.from("kp_orders").select("status").eq("id", fulfilmentCase.orderId).single();
     const { data: stillPendingCase } = await db.from("kp_payment_reconciliations").select("status").eq("id", fulfilmentCase.id).single();
     if (stillCancelled?.status !== "cancelled" || stillPendingCase?.status !== "under_review") {
