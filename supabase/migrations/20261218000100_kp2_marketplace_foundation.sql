@@ -314,7 +314,7 @@ create policy kp_reviews_customer_insert on public.kp_reviews for insert to auth
 create or replace function public.kp_reserve_variant_stock(target_variant uuid, requested_quantity integer)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare changed integer;
 begin
   if requested_quantity is null or requested_quantity < 1 or requested_quantity > 100 then
@@ -336,7 +336,7 @@ $;
 create or replace function public.kp_release_variant_stock(target_variant uuid, requested_quantity integer)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 declare changed integer;
 begin
   if requested_quantity is null or requested_quantity < 1 or requested_quantity > 100 then
@@ -372,7 +372,7 @@ grant insert on public.kp_reviews to authenticated;
 create or replace function public.kp_handle_new_user()
 returns trigger language plpgsql security definer
 set search_path = pg_catalog, public
-as $
+as $$
 begin
   insert into public.kp_profiles(user_id, display_name)
   values (new.id, coalesce(new.raw_user_meta_data->>'display_name',''))
