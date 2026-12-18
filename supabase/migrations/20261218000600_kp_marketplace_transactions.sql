@@ -274,6 +274,26 @@ begin
  return true;
 end $$;
 
+
+create or replace function public.kp_process_paystack_webhook(
+ p_event_key text,p_event_type text,p_reference text,p_amount_minor bigint,p_currency text,
+ p_provider_transaction_id text,p_payload_sha256 text
+) returns boolean language plpgsql security definer set search_path='' as $
+declare e public.kp_webhook_events%rowtype; ok boolean;
+begin
+ insert into public.kp_webhook_events(event_key,event_type,provider_reference,payload_sha256)
+ values(left(p_event_key,180),left(p_event_type,80),p_reference,p_payload_sha256)
+ on conflict(event_key) do nothing;
+ select * into e from public.kp_webhook_events where event_key=left(p_event_key,180) for update;
+ if e.processed_at is not null then return true; end if;
+ ok:=public.kp_finalize_paystack_payment(p_reference,p_amount_minor,p_currency,p_provider_transaction_id,p_payload_sha256);
+ update public.kp_webhook_events set processed_at=now(),
+  processing_error_code=case when ok then null else 'payment_reconciliation_required' end where id=e.id;
+ return ok;
+end $;
+revoke all on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) from public,anon,authenticated;
+grant execute on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) to service_role;
+
 create or replace function public.kp_expire_unpaid_checkouts(p_limit integer default 100)
 returns integer language plpgsql security definer set search_path='' as $$
 declare v_count integer:=0; o record; r record;
@@ -434,7 +454,7 @@ revoke all on function public.kp_reconciliation_alert_after_update() from public
 -- Service-only execution; no client role can reserve stock, confirm money or claim jobs.
 revoke all on function public.kp_reconcile_payment_case(uuid,text,text,text) from public,anon;\nrevoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
 revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
-revoke all on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) from public,anon,authenticated;
+revoke all on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) from public,anon,authenticated;\nrevoke all on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.kp_expire_unpaid_checkouts(integer) from public,anon,authenticated;
 revoke all on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_claim(integer) from public,anon,authenticated;
@@ -444,7 +464,7 @@ revoke all on function public.kp_expiry_scheduler_begin(text) from public,anon,a
 revoke all on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,text) from public,anon,authenticated;
 grant execute on function public.kp_create_checkout(jsonb,text,uuid,integer) to service_role;
 grant execute on function public.kp_cancel_unpaid_checkout(text) to service_role;
-grant execute on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) to service_role;
+grant execute on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) to service_role;\ngrant execute on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) to service_role;
 grant execute on function public.kp_expire_unpaid_checkouts(integer) to service_role;
 grant execute on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) to service_role;
 grant execute on function public.kp_ops_alert_claim(integer) to service_role;
