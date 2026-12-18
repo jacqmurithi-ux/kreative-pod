@@ -1,6 +1,14 @@
 name: KP2 Supabase schema export and isolated recovery
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/kp2_catalog_snapshot.py"
+      - "scripts/kp2_catalog_ddl.py"
+      - "tests/catalog-export/**"
+      - "docs/ops/kp2-catalog-exporter.md"
+      - ".github/workflows/kp2-schema-export-restore.yml"
   workflow_dispatch:
     inputs:
       confirm_read_only_source:
@@ -50,8 +58,6 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
-          # Ubuntu's pg_wrapper can resolve an older client from /usr/bin.
-          # Prefer the versioned PostgreSQL 17 binaries for every later step.
           test -x /usr/lib/postgresql/17/bin/psql
           test -x /usr/lib/postgresql/17/bin/pg_dump
           test -x /usr/lib/postgresql/17/bin/pg_restore
@@ -325,3 +331,97 @@ jobs:
         if: always()
         shell: bash
         run: docker rm -f kp2-supabase-restore >/dev/null 2>&1 || true
+
+  catalog-fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
+      PGPASSWORD: fixture_local_password
+    steps:
+      - name: Check out PR fixture
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start disposable Supabase PostgreSQL 17.11
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run -d --name kp2-catalog-fixture \
+            -e POSTGRES_PASSWORD="$PGPASSWORD" \
+            -e POSTGRES_USER=supabase_admin \
+            -e POSTGRES_DB=postgres \
+            -p 127.0.0.1:55440:5432 \
+            "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
+          for attempt in $(seq 1 90); do
+            if docker exec kp2-catalog-fixture pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec kp2-catalog-fixture psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
+            "select current_setting('server_version_num')" | grep -qx 170011
+      - name: Install exporter dependency
+        run: python -m pip install --disable-pip-version-check 'psycopg[binary]>=3.2,<4'
+      - name: Create no-access exporter role and install synthetic schema
+        run: |
+          set -euo pipefail
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp_fixture_exporter LOGIN PASSWORD 'fixture_exporter_password';"
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -f tests/catalog-export/fixture.sql
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -c "REVOKE ALL ON ALL TABLES IN SCHEMA kp_fixture FROM kp_fixture_exporter; REVOKE ALL ON SCHEMA kp_fixture FROM kp_fixture_exporter;"
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -Atc "
+              select
+                has_schema_privilege('kp_fixture_exporter','kp_fixture','USAGE') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.orders','SELECT') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.creator_order_totals','SELECT') = false
+            " | grep -qx t
+      - name: Extract and deterministically reconcile catalog snapshots
+        env:
+          DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/postgres
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
+          cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency; do
+            grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
+          done
+          grep -q '"kind":"role"' /tmp/catalog-a.jsonl
+          grep -q '"kind":"privilege"' /tmp/catalog-a.jsonl
+          grep -q '"owned_by"' /tmp/catalog-a.jsonl
+          if grep -Eiq '"(rolpassword|password_hash|verifier)"[[:space:]]*:' /tmp/catalog-a.jsonl; then
+            echo "::error::Credential material found in catalog evidence."
+            exit 1
+          fi
+          # The full fixture deliberately contains unsupported features. The
+          # renderer must refuse before creating any partial output file.
+          if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
+            echo "::error::DDL renderer unexpectedly accepted unsupported fixture objects."
+            exit 1
+          fi
+          grep -q "DDL generation refused: unsupported catalog kind '" /tmp/ddl-refusal.log
+          test ! -e /tmp/should-not-exist.sql
+          sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
+      - name: Upload fixture-only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-catalog-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/snapshot-a.txt
+            /tmp/snapshot-b.txt
+            /tmp/catalog-a.jsonl
+            /tmp/ddl-refusal.log
+            /tmp/SHA256SUMS
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable database
+        if: always()
+        run: docker rm -f kp2-catalog-fixture || true
