@@ -1,0 +1,308 @@
+-- KREATIVE POD 2.0 — greenfield marketplace foundation
+-- Apply only to an isolated development database after review. Never apply to the live club-shop project.
+begin;
+
+create extension if not exists pgcrypto;
+
+create table if not exists public.kp_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  display_name text not null default '',
+  phone text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_creator_applications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  display_name text not null check (length(trim(display_name)) between 2 and 100),
+  business_name text,
+  category text not null,
+  bio text not null check (length(trim(bio)) between 20 and 1200),
+  public_link text,
+  location text,
+  status text not null default 'pending' check (status in ('pending','under_review','approved','rejected','withdrawn')),
+  submitted_at timestamptz not null default now(),
+  reviewed_at timestamptz,
+  reviewed_by uuid references auth.users(id),
+  review_note text
+);
+create index if not exists kp_creator_applications_user_idx on public.kp_creator_applications(user_id, submitted_at desc);
+
+create table if not exists public.kp_creators (
+  id uuid primary key default gen_random_uuid(),
+  display_name text not null,
+  slug text not null unique,
+  bio text not null default '',
+  logo_path text,
+  banner_path text,
+  location text,
+  status text not null default 'pending' check (status in ('pending','active','suspended','closed')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_creator_memberships (
+  creator_id uuid not null references public.kp_creators(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  membership_role text not null default 'owner' check (membership_role in ('owner','manager','fulfilment')),
+  status text not null default 'active' check (status in ('active','revoked')),
+  created_at timestamptz not null default now(),
+  primary key (creator_id,user_id)
+);
+
+create table if not exists public.kp_marketplace_admins (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  admin_role text not null check (admin_role in ('operations','finance','support','superadmin')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_categories (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  slug text not null unique,
+  active boolean not null default true
+);
+
+create table if not exists public.kp_products (
+  id uuid primary key default gen_random_uuid(),
+  creator_id uuid not null references public.kp_creators(id),
+  category_id uuid references public.kp_categories(id),
+  title text not null check (length(trim(title)) between 2 and 160),
+  slug text not null,
+  description text not null default '',
+  price_kes integer not null check (price_kes >= 0),
+  currency text not null default 'KES' check (currency = 'KES'),
+  status text not null default 'draft' check (status in ('draft','in_review','published','rejected','archived')),
+  featured_image_path text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (creator_id,slug)
+);
+create index if not exists kp_products_public_idx on public.kp_products(status,created_at desc);
+
+create table if not exists public.kp_product_variants (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.kp_products(id) on delete cascade,
+  sku text,
+  title text not null default 'Default',
+  option_values jsonb not null default '{}'::jsonb check (jsonb_typeof(option_values)='object'),
+  price_kes integer check (price_kes is null or price_kes >= 0),
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (product_id,sku)
+);
+
+create table if not exists public.kp_variant_inventory (
+  variant_id uuid primary key references public.kp_product_variants(id) on delete cascade,
+  on_hand integer not null default 0 check (on_hand >= 0),
+  reserved integer not null default 0 check (reserved >= 0 and reserved <= on_hand),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_orders (
+  id uuid primary key default gen_random_uuid(),
+  order_number text not null unique,
+  customer_user_id uuid references auth.users(id),
+  guest_email text,
+  guest_claim_hash text,
+  currency text not null default 'KES' check (currency='KES'),
+  subtotal_kes integer not null check (subtotal_kes >= 0),
+  delivery_kes integer not null default 0 check (delivery_kes >= 0),
+  total_kes integer not null check (total_kes = subtotal_kes + delivery_kes),
+  status text not null default 'awaiting_payment' check (status in ('awaiting_payment','paid','processing','partially_fulfilled','fulfilled','cancelled','refunded','disputed')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_creator_orders (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.kp_orders(id) on delete restrict,
+  creator_id uuid not null references public.kp_creators(id),
+  status text not null default 'awaiting_payment' check (status in ('awaiting_payment','paid','in_production','ready','dispatched','collected','delivered','cancelled','returned','refunded')),
+  production_completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique(order_id,creator_id)
+);
+
+create table if not exists public.kp_order_items (
+  id uuid primary key default gen_random_uuid(),
+  creator_order_id uuid not null references public.kp_creator_orders(id) on delete restrict,
+  product_id uuid not null references public.kp_products(id),
+  variant_id uuid not null references public.kp_product_variants(id),
+  product_title_snapshot text not null,
+  variant_snapshot jsonb not null default '{}'::jsonb,
+  quantity integer not null check (quantity > 0),
+  unit_price_kes integer not null check (unit_price_kes >= 0),
+  line_total_kes integer not null check (line_total_kes = quantity * unit_price_kes)
+);
+
+create table if not exists public.kp_payment_attempts (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid not null references public.kp_orders(id) on delete restrict,
+  provider text not null default 'paystack' check (provider='paystack'),
+  provider_reference text not null unique,
+  amount_kes integer not null check (amount_kes > 0),
+  status text not null default 'initiated' check (status in ('initiated','pending','succeeded','failed','abandoned','reversed')),
+  verified_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_webhook_events (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null default 'paystack',
+  event_key text not null unique,
+  event_type text not null,
+  payload jsonb not null,
+  processed_at timestamptz,
+  processing_error text,
+  received_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_financial_ledger (
+  id uuid primary key default gen_random_uuid(),
+  creator_id uuid not null references public.kp_creators(id),
+  creator_order_id uuid references public.kp_creator_orders(id),
+  entry_type text not null check (entry_type in ('sale','commission','refund','adjustment','payout','reversal')),
+  amount_kes bigint not null check (amount_kes <> 0),
+  currency text not null default 'KES' check (currency='KES'),
+  idempotency_key text not null unique,
+  available_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_payout_batches (
+  id uuid primary key default gen_random_uuid(),
+  period_start date not null,
+  period_end date not null,
+  scheduled_date date not null,
+  status text not null default 'draft' check (status in ('draft','pending_approval','approved','processing','paid','failed','reconciled','cancelled')),
+  approved_by uuid references auth.users(id),
+  approved_at timestamptz,
+  created_at timestamptz not null default now(),
+  check (period_end >= period_start)
+);
+
+create table if not exists public.kp_payout_items (
+  id uuid primary key default gen_random_uuid(),
+  batch_id uuid not null references public.kp_payout_batches(id),
+  creator_id uuid not null references public.kp_creators(id),
+  amount_kes bigint not null check (amount_kes > 0),
+  status text not null default 'pending' check (status in ('pending','held','processing','paid','failed','reconciled')),
+  transfer_reference text unique,
+  created_at timestamptz not null default now(),
+  unique(batch_id,creator_id)
+);
+
+create table if not exists public.kp_fulfilment_events (
+  id uuid primary key default gen_random_uuid(),
+  creator_order_id uuid not null references public.kp_creator_orders(id),
+  actor_user_id uuid references auth.users(id),
+  event_type text not null,
+  note text,
+  evidence_path text,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_reviews (
+  id uuid primary key default gen_random_uuid(),
+  order_item_id uuid not null unique references public.kp_order_items(id),
+  customer_user_id uuid not null references auth.users(id),
+  product_id uuid not null references public.kp_products(id),
+  rating smallint not null check (rating between 1 and 5),
+  review_text text not null default '',
+  status text not null default 'published' check (status in ('published','hidden','flagged')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_donations (
+  id uuid primary key default gen_random_uuid(),
+  order_id uuid references public.kp_orders(id),
+  donor_name text,
+  amount_kes integer not null check (amount_kes > 0),
+  status text not null default 'pending' check (status in ('pending','confirmed','failed','refunded')),
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.kp_audit_events (
+  id uuid primary key default gen_random_uuid(),
+  actor_user_id uuid references auth.users(id),
+  action text not null,
+  entity_type text not null,
+  entity_id uuid,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- Authorization helper: creator membership is derived from server-managed membership rows.
+create or replace function public.kp_is_creator_member(target_creator uuid)
+returns boolean language sql stable security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1 from public.kp_creator_memberships m
+    where m.creator_id = target_creator
+      and m.user_id = auth.uid()
+      and m.status = 'active'
+  );
+$$;
+revoke all on function public.kp_is_creator_member(uuid) from public;
+grant execute on function public.kp_is_creator_member(uuid) to authenticated;
+
+alter table public.kp_profiles enable row level security;
+alter table public.kp_creator_applications enable row level security;
+alter table public.kp_creators enable row level security;
+alter table public.kp_creator_memberships enable row level security;
+alter table public.kp_marketplace_admins enable row level security;
+alter table public.kp_categories enable row level security;
+alter table public.kp_products enable row level security;
+alter table public.kp_product_variants enable row level security;
+alter table public.kp_variant_inventory enable row level security;
+alter table public.kp_orders enable row level security;
+alter table public.kp_creator_orders enable row level security;
+alter table public.kp_order_items enable row level security;
+alter table public.kp_payment_attempts enable row level security;
+alter table public.kp_webhook_events enable row level security;
+alter table public.kp_financial_ledger enable row level security;
+alter table public.kp_payout_batches enable row level security;
+alter table public.kp_payout_items enable row level security;
+alter table public.kp_fulfilment_events enable row level security;
+alter table public.kp_reviews enable row level security;
+alter table public.kp_donations enable row level security;
+alter table public.kp_audit_events enable row level security;
+
+create policy kp_profiles_select_own on public.kp_profiles for select to authenticated using (user_id=auth.uid());
+create policy kp_profiles_insert_own on public.kp_profiles for insert to authenticated with check (user_id=auth.uid());
+create policy kp_profiles_update_own on public.kp_profiles for update to authenticated using (user_id=auth.uid()) with check (user_id=auth.uid());
+
+create policy kp_applications_read_own on public.kp_creator_applications for select to authenticated using (user_id=auth.uid());
+create policy kp_applications_submit_own on public.kp_creator_applications for insert to authenticated with check (user_id=auth.uid() and status='pending' and reviewed_by is null);
+create policy kp_applications_update_own_pending on public.kp_creator_applications for update to authenticated using (user_id=auth.uid() and status in ('pending','under_review')) with check (user_id=auth.uid() and status in ('pending','under_review') and reviewed_by is null);
+
+create policy kp_creators_public_active on public.kp_creators for select to anon, authenticated using (status='active');
+create policy kp_creators_member_read on public.kp_creators for select to authenticated using (public.kp_is_creator_member(id));
+create policy kp_membership_read_self on public.kp_creator_memberships for select to authenticated using (user_id=auth.uid());
+create policy kp_admin_read_self on public.kp_marketplace_admins for select to authenticated using (user_id=auth.uid());
+create policy kp_categories_public_active on public.kp_categories for select to anon,authenticated using (active);
+
+create policy kp_products_public_published on public.kp_products for select to anon,authenticated using (status='published');
+create policy kp_products_creator_read on public.kp_products for select to authenticated using (public.kp_is_creator_member(creator_id));
+create policy kp_products_creator_insert on public.kp_products for insert to authenticated with check (public.kp_is_creator_member(creator_id) and status in ('draft','in_review'));
+create policy kp_products_creator_update on public.kp_products for update to authenticated using (public.kp_is_creator_member(creator_id)) with check (public.kp_is_creator_member(creator_id) and status in ('draft','in_review','archived'));
+
+create policy kp_variants_public_read on public.kp_product_variants for select to anon,authenticated using (active and exists(select 1 from public.kp_products p where p.id=product_id and p.status='published'));
+create policy kp_variants_creator_read on public.kp_product_variants for select to authenticated using (exists(select 1 from public.kp_products p where p.id=product_id and public.kp_is_creator_member(p.creator_id)));
+create policy kp_variants_creator_insert on public.kp_product_variants for insert to authenticated with check (exists(select 1 from public.kp_products p where p.id=product_id and public.kp_is_creator_member(p.creator_id) and p.status in ('draft','in_review')));
+create policy kp_variants_creator_update on public.kp_product_variants for update to authenticated using (exists(select 1 from public.kp_products p where p.id=product_id and public.kp_is_creator_member(p.creator_id))) with check (exists(select 1 from public.kp_products p where p.id=product_id and public.kp_is_creator_member(p.creator_id)));
+
+create policy kp_inventory_public_read on public.kp_variant_inventory for select to anon,authenticated using (exists(select 1 from public.kp_product_variants v join public.kp_products p on p.id=v.product_id where v.id=variant_id and v.active and p.status='published'));
+create policy kp_inventory_creator_read on public.kp_variant_inventory for select to authenticated using (exists(select 1 from public.kp_product_variants v join public.kp_products p on p.id=v.product_id where v.id=variant_id and public.kp_is_creator_member(p.creator_id)));
+
+create policy kp_orders_customer_read on public.kp_orders for select to authenticated using (customer_user_id=auth.uid());
+create policy kp_creator_orders_creator_read on public.kp_creator_orders for select to authenticated using (public.kp_is_creator_member(creator_id));
+create policy kp_order_items_creator_read on public.kp_order_items for select to authenticated using (exists(select 1 from public.kp_creator_orders co where co.id=creator_order_id and public.kp_is_creator_member(co.creator_id)));
+create policy kp_fulfilment_creator_read on public.kp_fulfilment_events for select to authenticated using (exists(select 1 from public.kp_creator_orders co where co.id=creator_order_id and public.kp_is_creator_member(co.creator_id)));
+create policy kp_reviews_public_read on public.kp_reviews for select to anon,authenticated using (status='published');
+create policy kp_reviews_customer_insert on public.kp_reviews for insert to authenticated with check (customer_user_id=auth.uid() and exists(select 1 from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id where oi.id=order_item_id and co.status in ('collected','delivered')));
+
+-- No browser role can write payment, ledger, payout, webhook, donation, fulfilment or audit records.
+-- Those writes are performed by narrowly scoped server-side functions after verification.
+commit;
