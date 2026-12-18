@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as temp:
         state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed],
                                 tokens=(f'ALTER EVENT TRIGGER "ddl_hook_{state}" {clause}',))
     render_case(root, "event-missing-function", [owner, schema, event], expected=2)
-    bad_return = dict(function, definition=function["definition"].replace("RETURNS event_trigger", "RETURNS void"))
+    bad_return = dict(function, return_type="void")
     render_case(root, "event-wrong-return", [owner, function_owner, schema, bad_return, event], expected=2)
     bad_owner = dict(owner, superuser=False)
     render_case(root, "event-nonsuperuser-owner", [bad_owner, function_owner, schema, function, event], expected=2)
