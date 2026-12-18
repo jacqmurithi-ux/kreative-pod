@@ -46,7 +46,7 @@ async function invoke(mode: "worker" | "watchdog", secret: string, body: Record<
 }
 
 for (let cycle = 0; cycle < cycles; cycle++) {
-  const slot = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString();
+  const slot = new Date(Math.floor(Date.now() / 60_000) * 60_000 - cycle * 60_000).toISOString();
   await invoke("worker", workerSecret, { limit: 100, scheduled_for: slot });
   await invoke("watchdog", watchdogSecret, { mode: "watchdog", limit: 100 });
   if (cycle + 1 < cycles) await wait(intervalMs);
