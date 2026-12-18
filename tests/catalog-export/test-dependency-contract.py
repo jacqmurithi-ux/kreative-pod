@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Positive and negative tests for the PostgreSQL dependency contract."""
+import json
 import sys
 from pathlib import Path
 
@@ -18,10 +19,12 @@ def row(signature, suffix="x"):
         "object_schema": "fixture",
         "object_name": "object_" + suffix,
         "object_identity": "fixture.object_" + suffix,
+        "object_sub_id": 0,
         "referenced_type": ref,
         "referenced_schema": "fixture" if ref != "schema" else None,
         "referenced_name": "referenced_" + suffix,
         "referenced_identity": "fixture.referenced_" + suffix,
+        "referenced_sub_id": 0,
         "dependency_type": code,
     }
 
@@ -76,3 +79,13 @@ assert validate_dependencies([{"kind": "schema", "name": "fixture"}]).edge_count
 print("dependency_contract_supported_signatures=passed")
 print("dependency_contract_phase_accounting=passed")
 print("dependency_contract_positive_negative_tests=passed")
+
+# When supplied, validate the exact JSONL emitted by the live PostgreSQL
+# 17.11 snapshot query as well as the synthetic positive/negative cases.
+if len(sys.argv) > 1:
+    source_path = Path(sys.argv[1])
+    source_records = [json.loads(line) for line in source_path.read_text().splitlines()]
+    source_plan = validate_dependencies(source_records)
+    source_count = sum(source_plan.edge_counts.values())
+    assert source_count > 0, "real snapshot contains no dependency evidence"
+    print(f"dependency_contract_real_snapshot_edges={source_count}")
