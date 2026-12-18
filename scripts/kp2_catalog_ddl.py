@@ -87,12 +87,6 @@ def render(records: list[dict]) -> str:
             )
         by_kind[kind].append(item)
 
-    for privilege in by_kind.get("privilege", []):
-        if privilege.get("object_type") != "database":
-            raise UnsupportedCatalog(
-                f"privilege {privilege.get('object_type')!r}: non-database ACL rendering is not yet supported"
-            )
-
     statements: list[str] = []
     role_names = set()
     for role in sorted(by_kind["role"], key=lambda x: x.get("name", "")):
@@ -234,7 +228,6 @@ def render(records: list[dict]) -> str:
         )
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
-        require_default_acl(obj, f"schema {obj['name']}")
         owner = obj.get("owner")
         if not isinstance(owner, str) or not owner or owner not in role_by_name:
             raise UnsupportedCatalog(f"schema {obj['name']}: missing or unclassified owner")
@@ -277,7 +270,6 @@ def render(records: list[dict]) -> str:
 
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (x["schema"], x["name"])):
-        require_default_acl(obj, f"type {obj['schema']}.{obj['name']}")
         name = qname(obj["schema"], obj["name"])
         if obj.get("type_kind") == "e":
             labels = obj.get("definition")
@@ -355,7 +347,6 @@ def render(records: list[dict]) -> str:
         kind = rel.get("relkind")
         if kind in ("v", "m"):
             continue
-        require_default_acl(rel, f"relation {schema}.{name}")
         if rel.get("is_partition"):
             parent = rel.get("partition_parent")
             bound = rel.get("partition_bound")
@@ -385,7 +376,6 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"table {schema}.{name}: no column records")
         defs = []
         for col in cols:
-            require_default_acl(col, f"column {schema}.{name}.{col['name']}")
             part = f"{ident(col['name'])} {col['type']}"
             if col.get("generated"):
                 raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
@@ -499,7 +489,6 @@ def render(records: list[dict]) -> str:
         append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
-        require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
         identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
