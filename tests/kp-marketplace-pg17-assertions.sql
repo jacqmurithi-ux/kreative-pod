@@ -14,6 +14,7 @@ begin
  c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":2}]'::jsonb,'test@example.invalid',null,0);
  ref:=c->>'reference';
  if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>2 then raise exception 'reservation failed'; end if;
+ if not exists(select 1 from private.kp_inventory_events where variant_id='30000000-0000-4000-8000-000000000001' and event_type='reserve' and reference_type='marketplace_order') then raise exception 'reservation event audit missing'; end if;
  paid:=public.kp_process_paystack_webhook('synthetic-event-1','charge.success',ref,20000,'KES','synthetic-transaction-1',repeat('a',64));
  if not paid then raise exception 'payment finalization failed'; end if;
  if not public.kp_process_paystack_webhook('synthetic-event-1','charge.success',ref,20000,'KES','synthetic-transaction-1',repeat('a',64)) then raise exception 'idempotent webhook processing failed'; end if;
