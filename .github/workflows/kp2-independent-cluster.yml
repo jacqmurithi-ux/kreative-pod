@@ -169,7 +169,7 @@ jobs:
             side="${spec#*:}"
             docker exec "$container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
               SELECT pg_get_userbyid(d.defaclrole) || '|' || n.nspname || '|' ||
-                     d.defaclobjtype || '|' || gr.rolname || '|' || go.rolname || '|' ||
+                     d.defaclobjtype::text || '|' || gr.rolname || '|' || go.rolname || '|' ||
                      a.privilege_type || '|' || CASE WHEN a.is_grantable THEN 't' ELSE 'f' END
               FROM pg_default_acl d
               JOIN pg_namespace n ON n.oid=d.defaclnamespace
