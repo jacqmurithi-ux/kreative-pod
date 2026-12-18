@@ -32,7 +32,6 @@ with tempfile.TemporaryDirectory() as tmp:
         ("role_attributes", {"kind":"role", "name":"kp_fixture_role", "superuser":False}),
         ("membership_grantor_options", {"kind":"role_membership", "granted_role":"reader", "member":"member", "grantor":"owner", "admin_option":False, "inherit_option":True, "set_option":True}),
         ("default_privileges", {"kind":"default_acl", "schema":"kp_positive", "owner":"owner", "object_type":"r", "acl":"{}"}),
-        ("database_privileges", {"kind":"database_acl", "name":"fixture", "owner":"owner", "acl":"{}"}),
         ("event_trigger", {"kind":"event_trigger", "name":"ddl_audit", "event":"ddl_command_start"}),
         ("partitioned_relation", {"kind":"relation", "schema":"kp_positive", "name":"partitioned", "relkind":"p", "owner":None, "acl":"{}"}),
         ("materialized_view", {"kind":"relation", "schema":"kp_positive", "name":"mat", "relkind":"m", "owner":None, "acl":"{}"}),
@@ -46,6 +45,35 @@ with tempfile.TemporaryDirectory() as tmp:
                                   "--output", str(output)], text=True, capture_output=True)
         if refused.returncode != 2 or output.exists() or "DDL generation refused:" not in refused.stderr:
             raise SystemExit(f"{label} case did not fail closed cleanly: rc={refused.returncode}, stderr={refused.stderr!r}")
+    # Database ACL rendering must target the destination database, not the
+    # source database name recorded in the snapshot, and preserve exact grantor.
+    database_records = [
+        {"kind":"database_acl","name":"source_database_name","owner":"kp_db_owner","acl":"{}"},
+        {"kind":"privilege","object_type":"database","object_name":"source_database_name",
+         "grantee":"kp_db_reader","grantor":"kp_db_owner","privilege":"CONNECT","grantable":False},
+        {"kind":"privilege","object_type":"database","object_name":"source_database_name",
+         "grantee":"PUBLIC","grantor":"kp_db_owner","privilege":"TEMPORARY","grantable":True},
+    ]
+    database_input = tmp / "database-acl.jsonl"
+    database_output = tmp / "database-acl.sql"
+    database_input.write_text("\\n".join(json.dumps(x) for x in database_records) + "\\n")
+    database_run = subprocess.run([sys.executable, str(renderer), "--input", str(database_input),
+                                   "--output", str(database_output)], text=True, capture_output=True)
+    if database_run.returncode != 0:
+        raise SystemExit(f"database ACL rendering failed: {database_run.stderr}")
+    database_sql = database_output.read_text()
+    for token in ("current_database()", "GRANTED BY %I", "kp_db_owner", "CONNECT", "TEMPORARY", "PUBLIC"):
+        if token not in database_sql:
+            raise SystemExit(f"database ACL DDL missing expected token: {token}")
+    bad_database = tmp / "database-missing-grantor.jsonl"
+    bad_database.write_text(json.dumps({"kind":"privilege","object_type":"database",
+        "object_name":"source_database_name","grantee":"kp_db_reader",
+        "privilege":"CONNECT","grantable":False}) + "\\n")
+    bad_database_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_database),
+        "--output", str(tmp / "database-missing-grantor.sql")], text=True, capture_output=True)
+    if bad_database_run.returncode != 2:
+        raise SystemExit("database ACL without exact grantor did not fail closed")
+
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
@@ -92,6 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("requested output does not contain the expected membership DDL")
     if decoy_output.read_text() != "DO NOT OVERWRITE\\n":
         raise SystemExit("renderer unexpectedly overwrote the decoy output file")
+    print("database_acl_target_aware_grantor_rendering=passed")
     print("role_membership_ddl_generation=passed")
     print("positive_ddl_generation=passed")
     print("unsupported_catalog_family_refusal=passed")
