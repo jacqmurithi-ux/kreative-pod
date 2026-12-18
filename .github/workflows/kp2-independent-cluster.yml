@@ -13,6 +13,7 @@ on:
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
+      - "tests/catalog-export/test-event-trigger-extension-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
