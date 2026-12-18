@@ -158,9 +158,12 @@ database_acl AS (
 event_triggers AS (
   SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
     'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,
-    'owner',pg_get_userbyid(e.evtowner),'function_oid_identity',
-    pg_get_function_identity_arguments(e.evtfoid)) AS item
+    'owner',pg_get_userbyid(e.evtowner),
+    'function_schema',pn.nspname,'function_name',p.proname,
+    'function_identity_args',pg_get_function_identity_arguments(p.oid)) AS item
   FROM pg_event_trigger e
+  JOIN pg_proc p ON p.oid=e.evtfoid
+  JOIN pg_namespace pn ON pn.oid=p.pronamespace
 ),
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
