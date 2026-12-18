@@ -1228,7 +1228,8 @@ def render(records: list[dict]) -> str:
             if label.startswith("schema "):
                 return (10, rank(label[len("schema "):]), original_index)
             if label.startswith("extension "):
-                return (20, rank("extension " + label[len("extension "):]), original_index)
+                identity = label[len("extension "):]
+                return (20, min(rank(identity), rank("extension " + identity)), original_index)
             if label.startswith(("enum ", "domain ", "composite type ")):
                 return (30, rank(label.split(" ", 1)[1]), original_index)
             if label.startswith(("sequence ownership ", "identity sequence ")):
@@ -1264,9 +1265,11 @@ def render(records: list[dict]) -> str:
                 parts = label[len("trigger "):].split(".")
                 return (70, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, original_index)
             if label.startswith("event trigger state "):
-                return (100, rank("event trigger " + label[len("event trigger state "):]), original_index)
+                identity = label[len("event trigger state "):]
+                return (100, min(rank(identity), rank("event trigger " + identity)), original_index)
             if label.startswith("event trigger "):
-                return (100, rank("event trigger " + label[len("event trigger "):]), original_index)
+                identity = label[len("event trigger "):]
+                return (100, min(rank(identity), rank("event trigger " + identity)), original_index)
 
         sql = statement.lstrip()
         if sql.startswith("DO $kp2eventset$") or sql.startswith("DO $kp2eventdisable$"):
