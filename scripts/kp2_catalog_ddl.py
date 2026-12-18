@@ -605,6 +605,61 @@ def render(records: list[dict]) -> str:
                 owner, f"event trigger state {name}"
             )
 
+    # Event triggers are database-wide and require a superuser owner.
+    # Create them after their functions and ordinary schema objects exist.
+    routines_by_identity = {
+        (obj.get("schema"), obj.get("name"), obj.get("identity_args")): obj
+        for obj in by_kind["routine"]
+    }
+    event_trigger_names = set()
+    for event in sorted(by_kind["event_trigger"], key=lambda x: x.get("name", "")):
+        name = event.get("name")
+        trigger_event = event.get("event")
+        owner = event.get("owner")
+        function_schema = event.get("function_schema")
+        function_name = event.get("function_name")
+        function_args = event.get("function_identity_args")
+        enabled = event.get("enabled")
+        tags = event.get("tags")
+        if not isinstance(name, str) or not name or name in event_trigger_names:
+            raise UnsupportedCatalog("event trigger: missing or duplicate name")
+        event_trigger_names.add(name)
+        if trigger_event not in {"ddl_command_start", "ddl_command_end", "sql_drop", "table_rewrite"}:
+            raise UnsupportedCatalog(f"event trigger {name}: unsupported event {trigger_event!r}")
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog(f"event trigger {name}: missing owner")
+        owner_role = role_by_name.get(owner)
+        if owner_role is None or owner_role.get("superuser") is not True:
+            raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
+        if not isinstance(function_schema, str) or not function_schema or not isinstance(function_name, str) or not function_name:
+            raise UnsupportedCatalog(f"event trigger {name}: function identity is incomplete")
+        if function_args != "":
+            raise UnsupportedCatalog(f"event trigger {name}: trigger function must have no arguments")
+        function = routines_by_identity.get((function_schema, function_name, ""))
+        if function is None:
+            raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
+        if function.get("return_type") != "event_trigger" or function.get("routine_kind") != "f":
+            raise UnsupportedCatalog(f"event trigger {name}: referenced routine is not an event_trigger function")
+        if function.get("owner") != owner:
+            raise UnsupportedCatalog(f"event trigger {name}: function owner differs from event trigger owner")
+        if enabled not in {"O", "D", "R", "A"}:
+            raise UnsupportedCatalog(f"event trigger {name}: invalid enabled state {enabled!r}")
+        if tags is not None:
+            if trigger_event not in {"ddl_command_start", "ddl_command_end"}:
+                raise UnsupportedCatalog(f"event trigger {name}: WHEN TAG is not valid for {trigger_event}")
+            if not isinstance(tags, list) or not tags or any(not isinstance(tag, str) or not tag for tag in tags):
+                raise UnsupportedCatalog(f"event trigger {name}: tags must be null or a non-empty string array")
+            if len(set(tags)) != len(tags):
+                raise UnsupportedCatalog(f"event trigger {name}: duplicate event tags")
+        create = f"CREATE EVENT TRIGGER {ident(name)} ON {trigger_event}"
+        if tags is not None:
+            create += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
+        create += f" EXECUTE FUNCTION {qname(function_schema, function_name)}()"
+        append_owned(create, owner, f"event trigger {name}")
+        if enabled != "O":
+            mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[enabled]
+            append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
+
     for obj in sorted(by_kind["policy"], key=lambda x: (x["schema"], x["table"], x["name"])):
         cmd = {"r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE", "*": "ALL"}.get(obj.get("command"))
         if not cmd:
