@@ -53,6 +53,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                   "--output", str(output)], text=True, capture_output=True)
         if refused.returncode != 2 or output.exists() or "DDL generation refused:" not in refused.stderr:
             raise SystemExit(f"{label} case did not fail closed cleanly: rc={refused.returncode}, stderr={refused.stderr!r}")
+    if "ALTER SEQUENCE \"kp_positive\".\"item_id_seq\" OWNED BY \"kp_positive\".\"items\".\"id\";" not in sql:
+        raise SystemExit("generated DDL missing ordinary sequence OWNED BY")
     print("positive_ddl_generation=passed")
+    print("ordinary_sequence_ownership_reconstruction=passed")
     print("unsupported_ownership_acl_role_membership_dependency_sequence_ownership_refusal=passed")
     print("partial_output_absence=passed")
