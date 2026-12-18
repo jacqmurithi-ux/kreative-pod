@@ -625,7 +625,7 @@ def render(records: list[dict]) -> str:
             if not definition:
                 raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
             append_owned(
-                f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\\n{definition}",
+                f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}",
                 obj.get("owner"), f"view {obj['schema']}.{obj['name']}"
             )
         elif obj.get("relkind") == "m":
@@ -636,7 +636,7 @@ def render(records: list[dict]) -> str:
                 )
             population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
             append_owned(
-                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\\n{definition}\\n{population}",
+                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}\n{population}",
                 obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}"
             )
 
