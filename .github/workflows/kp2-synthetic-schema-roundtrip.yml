@@ -66,11 +66,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p kp2-synthetic-evidence
+          exec > >(tee -a kp2-synthetic-evidence/RUN-LOG.txt) 2>&1
+          echo "commit=${GITHUB_SHA}"
+          echo "postgres_image=postgres:17.11"
+          docker image inspect --format='image_digest={{index .RepoDigests 0}}' postgres:17.11
+          docker exec kp2-synthetic-pg psql -U postgres -d postgres -X -Atc "SHOW server_version"
+          docker exec kp2-synthetic-pg pg_dump --version
+          docker exec kp2-synthetic-pg pg_restore --version
           docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_source --format=custom --schema-only --no-owner -f /tmp/source.dump
           docker exec kp2-synthetic-pg pg_restore -U postgres --exit-on-error --no-owner -d kp2_restore /tmp/source.dump
           docker exec kp2-synthetic-pg pg_restore -U postgres --list /tmp/source.dump > kp2-synthetic-evidence/source-toc.txt
           docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_restore --format=custom --schema-only --no-owner -f /tmp/restored.dump
           docker exec kp2-synthetic-pg pg_restore -U postgres --list /tmp/restored.dump > kp2-synthetic-evidence/restored-toc.txt
+          for side in source restored; do
+            grep -v '^;' "kp2-synthetic-evidence/${side}-toc.txt" | sed '/^[[:space:]]*$/d' | sed -E 's/^[0-9]+; [0-9]+ [0-9]+ / /' | sort > "kp2-synthetic-evidence/${side}-toc-canonical.txt"
+          done
+          diff -u kp2-synthetic-evidence/source-toc-canonical.txt kp2-synthetic-evidence/restored-toc-canonical.txt
           docker cp kp2-synthetic-pg:/tmp/source.dump kp2-synthetic-evidence/source.dump
           docker cp kp2-synthetic-pg:/tmp/restored.dump kp2-synthetic-evidence/restored.dump
           cat > kp2-synthetic-evidence/inventory.sql <<'SQL'
@@ -84,6 +95,8 @@ jobs:
           UNION ALL SELECT 'policies=' || count(*) FROM pg_policies WHERE schemaname='kp2_fixture'
           UNION ALL SELECT 'rls=' || relrowsecurity::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relname='products'
           UNION ALL SELECT 'reader_select=' || has_table_privilege('kp2_fixture_reader','kp2_fixture.products','SELECT')::text
+          UNION ALL SELECT 'reader_schema_usage=' || has_schema_privilege('kp2_fixture_reader','kp2_fixture','USAGE')::text
+          UNION ALL SELECT 'constraints=' || count(*) FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='kp2_fixture' AND c.contype IN ('p','u')
           ORDER BY 1;
           SQL
           docker cp kp2-synthetic-evidence/inventory.sql kp2-synthetic-pg:/tmp/inventory.sql
@@ -99,7 +112,9 @@ jobs:
           grep -qx 'policies=1' kp2-synthetic-evidence/source-inventory.txt
           grep -qx 'rls=true' kp2-synthetic-evidence/source-inventory.txt
           grep -qx 'reader_select=true' kp2-synthetic-evidence/source-inventory.txt
-          sha256sum kp2-synthetic-evidence/source.dump kp2-synthetic-evidence/restored.dump kp2-synthetic-evidence/source-toc.txt kp2-synthetic-evidence/restored-toc.txt kp2-synthetic-evidence/source-inventory.txt kp2-synthetic-evidence/restored-inventory.txt > kp2-synthetic-evidence/SHA256SUMS
+          grep -qx 'reader_schema_usage=true' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'constraints=2' kp2-synthetic-evidence/source-inventory.txt
+          sha256sum kp2-synthetic-evidence/source.dump kp2-synthetic-evidence/restored.dump kp2-synthetic-evidence/source-toc.txt kp2-synthetic-evidence/restored-toc.txt kp2-synthetic-evidence/source-toc-canonical.txt kp2-synthetic-evidence/restored-toc-canonical.txt kp2-synthetic-evidence/source-inventory.txt kp2-synthetic-evidence/restored-inventory.txt kp2-synthetic-evidence/inventory.sql > kp2-synthetic-evidence/SHA256SUMS
           sha256sum -c kp2-synthetic-evidence/SHA256SUMS
           {
             echo "commit=${GITHUB_SHA}"
@@ -109,7 +124,10 @@ jobs:
             echo "union_test_connection=none"
             echo "restore=passed"
             echo "inventory_comparison=passed"
+            echo "canonical_toc_comparison=passed"
+            echo "checksum_verification=passed"
           } > kp2-synthetic-evidence/RESULT.txt
+          cat kp2-synthetic-evidence/RESULT.txt
 
       - name: Upload synthetic evidence
         if: always() && hashFiles('kp2-synthetic-evidence/**') != ''
