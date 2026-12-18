@@ -41,6 +41,7 @@ jobs:
           deno check supabase/functions/checkout-expiry/index.ts
           deno check supabase/functions/reconciliation/index.ts
           deno check supabase/functions/_shared/ops-alerts.ts
+          deno check scripts/kp2-local-expiry-scheduler.ts
       - name: Test operational alert delivery, redaction and receiver failure handling
         run: deno test --allow-env tests/kp2-ops-alerts.test.ts
       - name: Rehearse operational alert delivery through a real local HTTP receiver
