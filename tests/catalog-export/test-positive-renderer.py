@@ -50,8 +50,8 @@ with tempfile.TemporaryDirectory() as tmp:
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_member","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
-        {"kind":"role","name":"postgres","managed":False,"superuser":True,"inherit":True,"create_role":True,"create_database":True,"can_login":True,"replication":True,"bypass_rls":True,"connection_limit":-1,"settings":[]},
-        {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"postgres","admin_option":True,"inherit_option":True,"set_option":True},
+        {"kind":"role","name":"kp2_test_grantor","managed":False,"superuser":True,"inherit":False,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":True,"connection_limit":-1,"settings":[]},
+        {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"kp2_test_grantor","admin_option":True,"inherit_option":True,"set_option":True},
         {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":False,"inherit_option":True,"set_option":True},
     ]
     role_input = tmp / "roles.jsonl"
@@ -62,8 +62,8 @@ with tempfile.TemporaryDirectory() as tmp:
     if role_run.returncode != 0:
         raise SystemExit(f"role DDL generation failed: {role_run.stderr}")
     role_sql = role_output.read_text()
-    for token in ('CREATE ROLE "kp2_test_owner"', 'GRANTED BY "postgres"',
-                  'GRANTED BY "kp2_test_owner"', 'ADMIN TRUE', 'INHERIT TRUE', 'SET TRUE'):
+    for token in ('CREATE ROLE "kp2_test_owner"', 'GRANTED BY "kp2_test_grantor"',
+                  'GRANTED BY "kp2_test_owner"', 'ADMIN OPTION', 'ADMIN FALSE', 'INHERIT TRUE', 'SET TRUE'):
         if token not in role_sql:
             raise SystemExit(f"role DDL missing expected token: {token}")
     unclassified = tmp / "unclassified.jsonl"
