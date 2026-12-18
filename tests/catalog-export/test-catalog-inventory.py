@@ -17,9 +17,13 @@ def canonical(records):
     normalized = []
     for item in records:
         item = dict(item)
-        # Database names differ by design; compare ACL definition, owner and grants.
+        # The source and target fixture databases intentionally have different
+        # names. Normalize only the database identifier, not ownership, ACL
+        # entries, grantors, privilege bits, or any other catalog attribute.
         if item.get("kind") == "database_acl":
             item["name"] = "<fixture_database>"
+        elif item.get("kind") == "privilege" and item.get("object_type") == "database":
+            item["object_name"] = "<fixture_database>"
         normalized.append(item)
     return sorted(json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized)
 
