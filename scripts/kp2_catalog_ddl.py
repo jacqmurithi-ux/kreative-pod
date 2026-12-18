@@ -106,16 +106,44 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
             + literal("required role or role attributes mismatch: " + name)
             + "; END IF; END $kp_role_check$;"
         )
-    for m in sorted(memberships, key=lambda x:(x.get("granted_role",""),x.get("member",""),x.get("grantor",""))):
+    superusers = {r.get("name") for r in roles if r.get("superuser")}
+    pending = []
+    for m in memberships:
         granted, member, grantor = m.get("granted_role"), m.get("member"), m.get("grantor")
         if not all(isinstance(x,str) and x for x in (granted,member,grantor)):
             raise UnsupportedCatalog("role membership missing granted_role, member, or grantor")
-        if not {granted,member}.issubset(known) or (grantor not in known and grantor != "postgres"):
+        if not {granted,member,grantor}.issubset(known):
             raise UnsupportedCatalog(f"role membership {granted} -> {member}: referenced role missing")
         opts = (["ADMIN OPTION"] if m.get("admin_option") else [])
         opts += ["INHERIT " + ("TRUE" if m.get("inherit_option",True) else "FALSE"),
                  "SET " + ("TRUE" if m.get("set_option",True) else "FALSE")]
-        statements.append(f"GRANT {ident(granted)} TO {ident(member)} WITH {', '.join(opts)} GRANTED BY {ident(grantor)};")
+        pending.append((m, f"SET ROLE {ident(grantor)}; GRANT {ident(granted)} TO {ident(member)} WITH {', '.join(opts)} GRANTED BY {ident(grantor)}; RESET ROLE;"))
+    ordered_memberships = []
+    while pending:
+        ready = []
+        for m, sql in pending:
+            grantor = m["grantor"]
+            if grantor in superusers:
+                ready.append((m, sql))
+                continue
+            parent = next((candidate for candidate in memberships
+                           if candidate.get("granted_role") == m.get("granted_role")
+                           and candidate.get("member") == grantor
+                           and candidate.get("admin_option") is True), None)
+            if parent is None:
+                raise UnsupportedCatalog(
+                    f"role membership {m['granted_role']} -> {m['member']}: "
+                    f"grantor {grantor!r} lacks a captured ADMIN OPTION predecessor"
+                )
+            if parent not in [candidate for candidate, _ in pending]:
+                ready.append((m, sql))
+        if not ready:
+            raise UnsupportedCatalog("role membership grantor chain contains a cycle or unresolved predecessor")
+        for item in ready:
+            if item in pending:
+                pending.remove(item)
+                ordered_memberships.append(item[1])
+    statements.extend(ordered_memberships)
     return statements
 
 
