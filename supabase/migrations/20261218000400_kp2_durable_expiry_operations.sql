@@ -174,6 +174,7 @@ as $$
 declare
   v_last_success timestamptz;
   v_last_activity timestamptz;
+  v_latest_started timestamptz;
   v_activated_at timestamptz;
   v_expected_interval integer;
   v_dead_alerts integer;
@@ -186,7 +187,8 @@ begin
   select max(finished_at) into v_last_success from public.kp_expiry_scheduler_runs where status='succeeded';
   select activated_at,expected_interval_seconds into v_activated_at,v_expected_interval
     from public.kp_expiry_scheduler_config where singleton=true;
-  select coalesce(v_last_success,max(started_at),v_activated_at) into v_last_activity from public.kp_expiry_scheduler_runs;
+  select max(started_at) into v_latest_started from public.kp_expiry_scheduler_runs;
+  select greatest(v_last_success,v_latest_started,v_activated_at) into v_last_activity;
   select count(*)::integer into v_dead_alerts from public.kp_ops_alert_outbox where status='dead' and created_at > v_now-interval '1 day';
   select count(*)::integer,min(expires_at) into v_backlog,v_oldest
     from public.kp_payment_attempts where status in ('initiated','pending') and expires_at <= v_now;
