@@ -228,6 +228,20 @@ default_acls AS (
     'acl',d.defaclacl::text) AS item
   FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
 ),
+default_acl_privileges AS (
+  SELECT jsonb_build_object('kind','default_privilege',
+    'schema',CASE WHEN d.defaclnamespace=0 THEN NULL ELSE n.nspname END,
+    'owner',pg_get_userbyid(d.defaclrole),
+    'object_type',CASE d.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES'
+      WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' WHEN 'n' THEN 'SCHEMAS'
+      ELSE 'UNKNOWN' END,
+    'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END,
+    'grantor',go.rolname,'privilege',a.privilege_type,'grantable',a.is_grantable) AS item
+  FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+  CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+  LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+  JOIN pg_roles go ON go.oid=a.grantor
+),
 database_acl AS (
   SELECT jsonb_build_object('kind','database_acl','name',datname,
     'owner',pg_get_userbyid(datdba),'acl',coalesce(datacl::text,'{}')) AS item
@@ -266,7 +280,8 @@ SELECT item FROM (
   UNION ALL SELECT item FROM sequences UNION ALL SELECT item FROM roles
   UNION ALL SELECT item FROM role_memberships
   UNION ALL SELECT item FROM privileges
-  UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
+  UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM default_acl_privileges
+  UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
 ) s
 ORDER BY item->>'kind', item::text;
