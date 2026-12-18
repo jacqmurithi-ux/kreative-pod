@@ -71,7 +71,8 @@ def _required_text(row: dict, field: str, index: int) -> str:
 def validate_dependencies(records: list[dict]) -> DependencyPlan:
     """Validate every dependency row and classify it without dropping edges."""
     dependencies = [r for r in records if r.get("kind") == "dependency"]
-    seen = set()
+    # Dependencies form a multiset: PostgreSQL can emit multiple catalog
+    # rows with the same stable endpoint identity. Preserve multiplicity.
     prerequisites, ordering, automatic, internal = [], [], [], []
     counts = Counter()
 
@@ -89,18 +90,6 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             )
         code = _required_text(row, "dependency_type", index)
         rschema = row.get("referenced_schema")
-        object_catalog = _required_text(row, "object_catalog", index)
-        referenced_catalog = _required_text(row, "referenced_catalog", index)
-        object_oid = row.get("object_oid")
-        referenced_oid = row.get("referenced_oid")
-        if type(object_oid) is not int or object_oid <= 0:
-            raise DependencyContractError(
-                f"dependency record {index}: object_oid must be a positive integer"
-            )
-        if type(referenced_oid) is not int or referenced_oid <= 0:
-            raise DependencyContractError(
-                f"dependency record {index}: referenced_oid must be a positive integer"
-            )
         object_sub_id = row.get("object_sub_id")
         referenced_sub_id = row.get("referenced_sub_id")
         if type(object_sub_id) is not int or object_sub_id < 0:
@@ -135,12 +124,6 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
                 f"dependency record {index}: unsupported edge signature {signature!r}"
             )
 
-        key = (object_catalog, object_oid, object_sub_id, referenced_catalog, referenced_oid, referenced_sub_id, code)
-        if key in seen:
-            raise DependencyContractError(
-                f"dependency record {index}: duplicate dependency edge {key!r}"
-            )
-        seen.add(key)
 
         # Retain the original row byte-for-byte at the JSON value level.
         # e = extension prerequisite; n = normal creation-order edge;
