@@ -689,10 +689,16 @@ def render(records: list[dict]) -> str:
         defs = []
         for col in cols:
             part = f"{ident(col['name'])} {col['type']}"
-            if col.get("generated"):
-                raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
+            generated = col.get("generated")
             identity = col.get("identity")
-            if identity:
+            if generated:
+                if generated != "s" or identity:
+                    raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: unsupported generated/identity combination")
+                expression = col.get("default")
+                if not isinstance(expression, str) or not expression:
+                    raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated expression is missing")
+                part += f" GENERATED ALWAYS AS ({expression}) STORED"
+            elif identity:
                 if identity not in ("a", "d"):
                     raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: unsupported identity mode {identity!r}")
                 seq_key = (schema, name, col["name"])
