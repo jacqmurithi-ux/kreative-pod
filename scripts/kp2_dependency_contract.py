@@ -79,7 +79,11 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
     for index, row in enumerate(dependencies, 1):
         ot = _required_text(row, "object_type", index)
         oi = _required_text(row, "object_identity", index)
-        on = _required_text(row, "object_name", index)
+        on = row.get("object_name")
+        if on is not None and (not isinstance(on, str) or not on.strip()):
+            raise DependencyContractError(
+                f"dependency record {index}: object_name must be null or non-empty"
+            )
         oschema = _required_text(row, "object_schema", index)
         rt = _required_text(row, "referenced_type", index)
         ri = _required_text(row, "referenced_identity", index)
