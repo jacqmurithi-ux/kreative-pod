@@ -22,6 +22,9 @@ begin
 
  c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":1}]'::jsonb,'test@example.invalid',null,0);
  oid:=(c->>'order_id')::uuid;
+ paid:=public.kp_process_paystack_webhook('synthetic-event-mismatch','charge.success',c->>'reference',9999,'KES','synthetic-mismatch-txn',repeat('b',64));
+ if paid then raise exception 'mismatched payment should not settle'; end if;
+ if not exists(select 1 from public.kp_payment_reconciliations where order_id=oid and case_type='amount_mismatch') then raise exception 'amount mismatch reconciliation case missing'; end if;
  update public.kp_orders set expires_at=now()-interval '1 minute' where id=oid;
  expired:=public.kp_expire_unpaid_checkouts(20);
  if expired<>1 then raise exception 'expiry did not process exactly one order'; end if;
