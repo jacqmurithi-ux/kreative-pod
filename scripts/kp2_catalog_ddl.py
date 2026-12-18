@@ -79,7 +79,9 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
             "rolreplication": bool(role.get("replication")),
             "rolbypassrls": bool(role.get("bypass_rls")),
         }
-        safe_create = connection_limit == -1 and not settings and not any(attrs[k] for k in ("rolsuper","rolcreaterole","rolcreatedb","rolcanlogin","rolreplication","rolbypassrls"))
+        preexisting = bool(role.get("preexisting", name.startswith("pg_")))
+        safe_create = (not preexisting and connection_limit == -1 and not settings
+                       and not any(attrs[k] for k in ("rolsuper","rolcreaterole","rolcreatedb","rolcanlogin","rolreplication","rolbypassrls")))
         options = " ".join([
             "SUPERUSER" if attrs["rolsuper"] else "NOSUPERUSER",
             "INHERIT" if attrs["rolinherit"] else "NOINHERIT",
