@@ -1,3 +1,8 @@
+-- ARCHIVED: superseded legacy migration from the pre-KP2 schema.
+-- Not an active Supabase migration. The KP2 foundation defines the current
+-- variant ownership policies using public.kp_is_creator_member(uuid).
+-- Preserved for audit/history only; do not apply to KP2 or production.
+
 -- KREATIVE POD: enforce parent-product ownership in variant RLS checks.
 -- Safe, scoped change: only the three creator-managed variant policies are replaced.
 begin;

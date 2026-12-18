@@ -1,11 +1,15 @@
-/* Public browser key only. Authorization is enforced by Supabase Auth + RLS. */
+/* KREATIVE POD 2.0 browser client.
+ * Runtime config is supplied by an untracked creator/supabase-config.js file.
+ * Never point this rebuild at the live Timau Union FC production project.
+ */
 (() => {
-  const config = Object.freeze({
-    url: "https://owvvimydkjsjlrmnzvdi.supabase.co",
-    publishableKey: "sb_publishable_fLCaYsS1Pbp1Kd9blLXHSA_s-_9NNtF"
-  });
+  const config = window.KP_CONFIG;
+  if (!config?.url || !config?.publishableKey || !/^https:\/\//.test(config.url)) {
+    window.KP_SUPABASE_ERROR = "Development backend is not configured yet.";
+    return;
+  }
   if (!window.supabase?.createClient) {
-    window.KP_SUPABASE_ERROR = "Secure account services could not load. Refresh and try again.";
+    window.KP_SUPABASE_ERROR = "Supabase client could not load. Refresh and try again.";
     return;
   }
   window.KP_SUPABASE = window.supabase.createClient(config.url, config.publishableKey, {
