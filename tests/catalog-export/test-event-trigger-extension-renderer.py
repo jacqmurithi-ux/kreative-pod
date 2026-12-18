@@ -47,7 +47,24 @@ event_dependency = {
     "object_captured": True, "referenced_captured": True,
 }
 
-def render_case(root, label, records, expected=0, tokens=()):
+def event_dependency(event):
+    return {
+        "kind": "dependency", "object_type": "event trigger",
+        "object_schema": None, "object_name": event["name"],
+        "object_identity": event["name"], "object_sub_id": 0,
+        "referenced_type": "function", "referenced_schema": event["function_schema"],
+        "referenced_name": event["function_name"],
+        "referenced_identity": f"function {event['function_schema']}.{event['function_name']}()",
+        "referenced_sub_id": 0, "dependency_type": "n",
+        "object_captured": True, "referenced_captured": True,
+    }
+
+
+def render_case(root, label, records, expected=0, tokens=(), include_event_dependency=True):
+    records = list(records)
+    if include_event_dependency:
+        for event in [x for x in records if x.get("kind") == "event_trigger"]:
+            records.append(event_dependency(event))
     source = root / (label + ".jsonl")
     output = root / (label + ".sql")
     source.write_text("".join(json.dumps(x) + "\n" for x in records))
@@ -85,6 +102,8 @@ with tempfile.TemporaryDirectory() as temp:
         state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed, changed_dependency],
                                 tokens=(f'ALTER EVENT TRIGGER "ddl_hook_{state}" {clause}',))
     render_case(root, "event-missing-function", [owner, schema, event], expected=2)
+    render_case(root, "event-missing-dependency", [owner, function_owner, schema, function, event],
+                expected=2, include_event_dependency=False)
     bad_return = dict(function, return_type="void")
     render_case(root, "event-wrong-return", [owner, function_owner, schema, bad_return, event, event_dependency], expected=2)
     bad_owner = dict(owner, superuser=False)
