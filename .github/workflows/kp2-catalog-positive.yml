@@ -6,7 +6,6 @@ on:
       - "scripts/kp2_catalog_ddl.py"
       - "tests/catalog-export/positive*"
       - "tests/catalog-export/role-restoration-plan.sql"
-      - "tests/catalog-export/role-restoration-plan.sql"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
   pull_request:
@@ -14,6 +13,7 @@ on:
     paths:
       - "scripts/kp2_catalog_ddl.py"
       - "tests/catalog-export/positive*"
+      - "tests/catalog-export/role-restoration-plan.sql"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
 permissions:
