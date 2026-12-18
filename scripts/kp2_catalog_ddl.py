@@ -1383,7 +1383,7 @@ def render(records: list[dict]) -> str:
         if sql.startswith("GRANT ") and " WITH ADMIN " in sql:
             return key(-2, 0, 5)
         if "ALTER DEFAULT PRIVILEGES " in sql:
-            return key(0, 0, 15)
+            return key(2, 10**9, 95)
         if sql.startswith("DO $kp2ext$"):
             return key(1, 10**9, 21)
         if sql.startswith("ALTER TABLE ") and (" ENABLE ROW LEVEL SECURITY" in sql or " FORCE ROW LEVEL SECURITY" in sql):
