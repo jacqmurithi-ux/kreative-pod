@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog", "unsupported_catalog",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -71,22 +71,7 @@ def require_default_acl(item: dict, label: str) -> None:
 def render(records: list[dict]) -> str:
     by_kind: dict[str, list[dict]] = defaultdict(list)
     try:
-        unsupported_records = by_kind["unsupported_catalog"]
-    if unsupported_records:
-        first = sorted(
-            unsupported_records,
-            key=lambda x: (str(x.get("family", "")), str(x.get("identity", ""))),
-        )[0]
-        family = first.get("family")
-        identity = first.get("identity")
-        reason = first.get("reason")
-        if not all(isinstance(value, str) and value for value in (family, identity, reason)):
-            raise UnsupportedCatalog("unsupported_catalog: family, identity and reason are required")
-        raise UnsupportedCatalog(
-            f"unsupported catalog family {family!r} object {identity!r}: {reason}"
-        )
-
-    dependency_plan = validate_dependencies(records)
+        dependency_plan = validate_dependencies(records)
     except DependencyContractError as exc:
         raise UnsupportedCatalog(str(exc)) from exc
     for item in records:
@@ -133,7 +118,7 @@ def render(records: list[dict]) -> str:
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
                 "role_membership", "privilege", "default_acl", "database_acl",
-                "event_trigger", "dependency",
+                "event_trigger", "dependency", "unsupported_catalog",
             }
             if not required_families.issubset(set(complete)):
                 missing = sorted(required_families - set(complete))
