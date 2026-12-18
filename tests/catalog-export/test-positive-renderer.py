@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sql = positive.read_text()
     required = ["CREATE SCHEMA", "CREATE TYPE", "CREATE SEQUENCE", "CREATE TABLE",
                 "ADD CONSTRAINT", "CREATE INDEX", "CREATE VIEW",
-                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY"]
+                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY", "CREATE ROLE", "GRANT \"kp_fixture_reader\" TO \"kp_fixture_member\"", "ALTER SCHEMA \"kp_positive\" OWNER TO \"kp_fixture_owner\"", "ALTER TABLE \"kp_positive\".\"items\" OWNER TO \"kp_fixture_owner\""]
     missing = [token for token in required if token not in sql]
     if missing:
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
                         "object_name":"item_state", "referenced_type":"schema",
                         "referenced_schema":"kp_positive", "referenced_name":"kp_positive",
                         "dependency_type":"n"}),
-        ("role", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False}),
+        ("role_unsupported_settings", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False, "connection_limit":5}),
         ("role_membership", {"kind":"role_membership", "granted_role":"kp_reader",
                              "member":"kp_member", "grantor":"postgres", "admin_option":False}),
         ("privilege", {"kind":"privilege", "object_type":"relation", "schema":"kp_positive",
@@ -57,5 +57,6 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("generated DDL missing ordinary sequence OWNED BY")
     print("positive_ddl_generation=passed")
     print("ordinary_sequence_ownership_reconstruction=passed")
+    print("role_membership_and_object_owner_reconstruction=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
