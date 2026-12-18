@@ -4,7 +4,7 @@ declare
     'kp_profiles','kp_creator_applications','kp_creators','kp_creator_memberships',
     'kp_marketplace_admins','kp_categories','kp_products','kp_product_variants',
     'kp_variant_inventory','kp_orders','kp_creator_orders','kp_order_items',
-    'kp_payment_attempts','kp_webhook_events','kp_financial_ledger','kp_payout_batches',
+    'kp_payment_attempts','kp_webhook_events','kp_payment_reconciliations','kp_financial_ledger','kp_payout_batches',
     'kp_payout_items','kp_fulfilment_events','kp_reviews','kp_donations','kp_audit_events'
   ];
   missing text[];
@@ -25,6 +25,12 @@ begin
   end if;
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='kp_variant_inventory' and column_name='reserved') then
     raise exception 'Variant reservation field missing';
+  end if;
+  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='kp_payment_attempts' and column_name='expires_at') then
+    raise exception 'Payment expiry timestamp missing';
+  end if;
+  if to_regprocedure('public.kp_expire_unpaid_checkouts(integer)') is null then
+    raise exception 'Payment expiry worker missing';
   end if;
 end $$;
 
