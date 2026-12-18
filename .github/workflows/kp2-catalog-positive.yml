@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - "scripts/kp2_catalog_ddl.py"
-      - "tests/catalog-export/positive*"
+      - "tests/catalog-export/positive*"\n      - "tests/catalog-export/inventory-fixture.sql"\n      - "tests/catalog-export/test-catalog-inventory.py"\n      - "scripts/kp2_catalog_snapshot.py"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
 permissions:
@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           docker pull "$IMAGE"
           docker run -d --name kp2-positive-pg -e POSTGRES_PASSWORD=local_positive_password \
-            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
+            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55441:5432 "$IMAGE" \
             postgres -c config_file=/etc/postgresql/postgresql.conf
           init_complete=false
           for attempt in $(seq 1 90); do
@@ -124,6 +124,25 @@ jobs:
           diff -u /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory
           sha256sum /tmp/kp2-positive.sql /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
           cat /tmp/KP2-POSITIVE-SHA256SUMS
+      - name: Run full catalog metadata fixture and source-target reconciliation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+          docker exec kp2-positive-pg createdb -U supabase_admin kp_inventory_source
+          docker exec kp2-positive-pg createdb -U supabase_admin kp_inventory_restored
+          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
+          docker exec kp2-positive-pg pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp-inventory.dump 2> /tmp/kp-inventory-pg_dump.log
+          docker exec -i kp2-positive-pg pg_restore -U supabase_admin -d kp_inventory_restored --exit-on-error < /tmp/kp-inventory.dump
+          DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_source" \
+            python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-source.jsonl
+          DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_restored" \
+            python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-restored.jsonl
+          python tests/catalog-export/test-catalog-inventory.py \
+            /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl
+          sha256sum /tmp/kp-inventory.dump /tmp/kp-inventory-source.jsonl \
+            /tmp/kp-inventory-restored.jsonl > /tmp/KP2-INVENTORY-SHA256SUMS
+          cat /tmp/KP2-INVENTORY-SHA256SUMS
       - name: Capture disposable database logs on failure
         if: failure()
         run: docker logs kp2-positive-pg || true
