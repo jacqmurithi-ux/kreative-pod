@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     event_input = tmp / "event-trigger.jsonl"
     event_output = tmp / "event-trigger.sql"
-    event_input.write_text("\\n".join(json.dumps(x) for x in event_records) + "\\n")
+    event_input.write_text("\n".join(json.dumps(x) for x in event_records) + "\n")
     event_run = subprocess.run([sys.executable, str(renderer), "--input", str(event_input),
         "--output", str(event_output)], text=True, capture_output=True)
     if event_run.returncode != 0:
@@ -149,7 +149,7 @@ with tempfile.TemporaryDirectory() as tmp:
         mutate(bad)
         path = tmp / f"event-trigger-{label}.jsonl"
         output = tmp / f"event-trigger-{label}.sql"
-        path.write_text("\\n".join(json.dumps(x) for x in bad) + "\\n")
+        path.write_text("\n".join(json.dumps(x) for x in bad) + "\n")
         result = subprocess.run([sys.executable, str(renderer), "--input", str(path),
             "--output", str(output)], text=True, capture_output=True)
         if result.returncode != 2 or output.exists() or phrase not in result.stderr:
