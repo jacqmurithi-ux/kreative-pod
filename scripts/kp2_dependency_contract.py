@@ -1,0 +1,139 @@
+"""Strict validation and restore-phase planning for pg_depend evidence.
+
+Dependency rows are metadata, never standalone SQL statements. The contract
+classifies edges into prerequisite, ordinary ordering, and deferred ownership
+phases. Unknown edge families fail closed.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass
+
+class DependencyContractError(ValueError):
+    pass
+
+# Endpoint labels emitted by PostgreSQL 17 pg_identify_object. This is an
+# allowlist, not a promise that every corresponding object DDL is implemented.
+KNOWN_ENDPOINT_TYPES = {
+    "schema", "extension", "language", "type", "composite type",
+    "domain constraint", "function", "procedure", "table", "table column",
+    "table constraint", "index", "sequence", "view", "view column",
+    "materialized view", "materialized view column",
+}
+
+# Observed and intentionally supported edge signatures for the PostgreSQL
+# 17.11 fixture. Expanding this matrix requires a fixture and reconciliation.
+SUPPORTED_EDGE_SIGNATURES = {
+    ("composite type", "type", "i"),
+    ("domain constraint", "type", "a"),
+    ("function", "extension", "e"),
+    ("function", "language", "n"),
+    ("function", "schema", "n"),
+    ("index", "table column", "a"),
+    ("index", "table constraint", "i"),
+    ("index", "type", "n"),
+    ("materialized view", "schema", "n"),
+    ("materialized view column", "type", "n"),
+    ("sequence", "schema", "n"),
+    ("sequence", "table column", "i"),
+    ("table", "schema", "n"),
+    ("table", "table", "a"),
+    ("table column", "table", "i"),
+    ("table column", "type", "n"),
+    ("table constraint", "index", "n"),
+    ("table constraint", "table column", "a"),
+    ("table constraint", "table column", "n"),
+    ("type", "materialized view", "i"),
+    ("type", "schema", "n"),
+    ("type", "table", "i"),
+    ("type", "type", "i"),
+    ("type", "view", "i"),
+    ("view", "schema", "n"),
+    ("view column", "type", "n"),
+}
+
+@dataclass(frozen=True)
+class DependencyPlan:
+    prerequisite_edges: tuple[dict, ...]
+    ordering_edges: tuple[dict, ...]
+    deferred_edges: tuple[dict, ...]
+    edge_counts: dict[str, int]
+
+def _required_text(row: dict, field: str, index: int) -> str:
+    value = row.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise DependencyContractError(
+            f"dependency record {index}: {field} must be a non-empty string"
+        )
+    return value
+
+def validate_dependencies(records: list[dict]) -> DependencyPlan:
+    """Validate every dependency row and classify it without dropping edges."""
+    dependencies = [r for r in records if r.get("kind") == "dependency"]
+    seen = set()
+    prerequisites, ordering, deferred = [], [], []
+    counts = Counter()
+
+    for index, row in enumerate(dependencies, 1):
+        ot = _required_text(row, "object_type", index)
+        oi = _required_text(row, "object_identity", index)
+        on = _required_text(row, "object_name", index)
+        oschema = _required_text(row, "object_schema", index)
+        rt = _required_text(row, "referenced_type", index)
+        ri = _required_text(row, "referenced_identity", index)
+        rn = _required_text(row, "referenced_name", index)
+        code = _required_text(row, "dependency_type", index)
+        rschema = row.get("referenced_schema")
+
+        if ot not in KNOWN_ENDPOINT_TYPES:
+            raise DependencyContractError(
+                f"dependency record {index}: unsupported object family {ot!r}"
+            )
+        if rt not in KNOWN_ENDPOINT_TYPES:
+            raise DependencyContractError(
+                f"dependency record {index}: unsupported referenced family {rt!r}"
+            )
+        if rschema is not None and (not isinstance(rschema, str) or not rschema):
+            raise DependencyContractError(
+                f"dependency record {index}: referenced_schema must be null or non-empty"
+            )
+        if code not in {"n", "a", "i", "e"}:
+            raise DependencyContractError(
+                f"dependency record {index}: unsupported dependency type {code!r}"
+            )
+
+        signature = (ot, rt, code)
+        if signature not in SUPPORTED_EDGE_SIGNATURES:
+            raise DependencyContractError(
+                f"dependency record {index}: unsupported edge signature {signature!r}"
+            )
+
+        key = (ot, oschema, oi, rt, rschema, ri, code)
+        if key in seen:
+            raise DependencyContractError(
+                f"dependency record {index}: duplicate dependency edge {key!r}"
+            )
+        seen.add(key)
+
+        # Retain the original row byte-for-byte at the JSON value level.
+        # e = extension prerequisite; n = normal creation-order edge;
+        # a = automatic ownership/attachment to reconcile after creation;
+        # i = internal catalog relationship, verified but not emitted as DDL.
+        if code == "e":
+            prerequisites.append(row)
+        elif code == "n":
+            ordering.append(row)
+        elif code == "a":
+            deferred.append(row)
+        else:
+            # Internal edges remain in the evidence manifest, represented in
+            # deferred_edges so they are explicitly accounted for.
+            deferred.append(row)
+        counts[code] += 1
+
+    return DependencyPlan(
+        prerequisite_edges=tuple(prerequisites),
+        ordering_edges=tuple(ordering),
+        deferred_edges=tuple(deferred),
+        edge_counts=dict(sorted(counts.items())),
+    )
