@@ -143,6 +143,8 @@ jobs:
           # The actual KP2-generated DDL restore is exercised in the independent-cluster
           # rehearsal workflow; this fixture compares snapshotter output without pg_dump.
           docker exec -i kp2-positive-target psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
+          docker exec kp2-positive-source psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_source TO kp_inventory_snapshot"
+          docker exec kp2-positive-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_restored TO kp_inventory_snapshot"
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_source" \
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-source.jsonl
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55442/kp_inventory_restored" \
