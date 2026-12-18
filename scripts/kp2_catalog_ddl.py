@@ -215,7 +215,18 @@ def render(records: list[dict]) -> str:
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
         require_default_acl(obj, f"schema {obj['name']}")
-        append_owned(f"CREATE SCHEMA {ident(obj['name'])}", obj.get("owner"), f"schema {obj['name']}")
+        owner = obj.get("owner")
+        if not isinstance(owner, str) or not owner or owner not in role_by_name:
+            raise UnsupportedCatalog(f"schema {obj['name']}: missing or unclassified owner")
+        statements.append(
+            "DO $kp2schema$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname="
+            + literal(obj["name"]) + ") THEN EXECUTE format('CREATE SCHEMA %I AUTHORIZATION %I', "
+            + literal(obj["name"]) + ", " + literal(owner) + "); "
+            "ELSIF (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname="
+            + literal(obj["name"]) + ") <> " + literal(owner) +
+            " THEN RAISE EXCEPTION 'schema " + obj["name"] + " owner mismatch'; "
+            "END IF; END $kp2schema$;"
+        )
 
     # Install extension prerequisites before extension-dependent objects.
     extension_names = set()
