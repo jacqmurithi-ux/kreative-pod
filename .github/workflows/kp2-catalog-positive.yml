@@ -142,8 +142,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
-          docker exec kp2-positive-restore createdb -U supabase_admin kp_positive_restored
+          docker exec kp2-positive-source createdb -U postgres kp_positive_source
+          docker exec kp2-positive-restore createdb -U postgres kp_positive_restored
           if ! docker exec -i kp2-positive-source psql -U postgres -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1; then
             echo "source_fixture_restore_failed"
             cat /tmp/kp2-source-fixture-restore.log
