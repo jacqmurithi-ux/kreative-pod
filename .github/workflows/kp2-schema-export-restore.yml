@@ -24,7 +24,7 @@ concurrency:
 jobs:
   schema-export-restore:
     if: ${{ inputs.confirm_read_only_source == true && inputs.run_restore == true }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       SOURCE_DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
@@ -36,6 +36,20 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+
+      - name: Install PostgreSQL 17 client tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates curl gnupg
+          sudo install -d /usr/share/postgresql-common/pgdg
+          curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
 
       - name: Validate protected credential and client toolchain
         shell: bash
@@ -52,6 +66,14 @@ jobs:
           pg_dump --version | tee kp2-supabase-recovery-evidence/client-versions.txt
           psql --version | tee -a kp2-supabase-recovery-evidence/client-versions.txt
           pg_restore --version | tee -a kp2-supabase-recovery-evidence/client-versions.txt
+          for tool in psql pg_dump pg_restore; do
+            version="$("$tool" --version | awk '{print $NF}')"
+            major="${version%%.*}"
+            if [[ "$major" != "17" ]]; then
+              echo "::error::$tool must be PostgreSQL 17.x to match the PostgreSQL 17.11 source; found $version."
+              exit 1
+            fi
+          done
 
       - name: Enforce exact source PostgreSQL version and least-privilege role
         shell: bash
