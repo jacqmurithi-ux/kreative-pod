@@ -174,7 +174,7 @@ jobs:
             WHERE pg_get_userbyid(d.defaclrole)='kp2_acl_owner'
               AND n.nspname='kp2_acl_test'
           " > /tmp/kp2-default-acl.actual
-          printf '%s\\n' 'kp2_acl_owner|kp2_acl_test|r|kp2_acl_reader|kp2_acl_owner|SELECT|true' > /tmp/kp2-default-acl.expected
+          printf '%s\\n' 'kp2_acl_owner|kp2_acl_test|r|kp2_acl_reader|kp2_acl_owner|SELECT|t' > /tmp/kp2-default-acl.expected
           diff -u /tmp/kp2-default-acl.expected /tmp/kp2-default-acl.actual
           sha256sum -c /tmp/KP2-DEFAULT-ACL-SHA256SUMS
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
