@@ -60,7 +60,6 @@ jobs:
           docker exec kp2-synthetic-pg psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_fixture_reader NOLOGIN"
           docker cp tests/fixtures/kp2-schema-roundtrip.sql kp2-synthetic-pg:/tmp/kp2-schema-roundtrip.sql
           docker exec kp2-synthetic-pg psql -U postgres -d kp2_source -v ON_ERROR_STOP=1 -f /tmp/kp2-schema-roundtrip.sql
-          docker exec kp2-synthetic-pg psql -U postgres -d kp2_restore -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_fixture_reader NOLOGIN"
 
       - name: Export, restore and compare object inventories
         shell: bash
