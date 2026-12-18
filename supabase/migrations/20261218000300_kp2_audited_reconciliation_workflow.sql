@@ -55,7 +55,7 @@ begin
   select admin_role into v_role
   from public.kp_marketplace_admins
   where user_id=auth.uid();
-  if v_role is null then raise exception 'Marketplace administrator access required' using errcode='42501'; end if;
+  if v_role not in ('finance','operations','superadmin') then raise exception 'Finance or operations administrator access required' using errcode='42501'; end if;
   if p_status is not null and p_status not in ('pending','under_review','refund_required','refund_initiated','refunded','fulfilment_authorized','fulfilled','closed') then
     raise exception 'Invalid reconciliation status';
   end if;
@@ -177,7 +177,8 @@ begin
     loop
       select on_hand,reserved into v_stock
       from public.kp_variant_inventory where variant_id=v_item.variant_id for update;
-      if not found or v_stock.on_hand-v_stock.reserved < v_item.quantity then
+      if not found then raise exception 'Inventory row missing for variant %; fulfilment not authorised',v_item.variant_id; end if;
+      if v_stock.on_hand-v_stock.reserved < v_item.quantity then
         raise exception 'Insufficient available stock for variant %; fulfilment not authorised',v_item.variant_id;
       end if;
       v_expected := v_expected + 1;
