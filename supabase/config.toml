@@ -39,3 +39,6 @@ file_size_limit = "20MiB"
 enabled = true
 policy = "per_worker"
 inspector_port = 8083
+
+[functions.checkout]
+verify_jwt = false
