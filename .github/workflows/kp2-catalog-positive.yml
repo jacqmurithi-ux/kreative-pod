@@ -144,7 +144,7 @@ jobs:
           set -euo pipefail
           docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
           docker exec kp2-positive-restore createdb -U supabase_admin kp_positive_restored
-          if ! docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1; then
+          if ! docker exec -i kp2-positive-source psql -a -e -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1; then
             echo "source_fixture_restore_failed"
             cat /tmp/kp2-source-fixture-restore.log
             exit 1
@@ -202,7 +202,7 @@ jobs:
           print("snapshotter_view_dependency_capture=passed")
           PY
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-live-positive-snapshot.jsonl --output /tmp/kp2-positive.sql 2>&1 | tee /tmp/kp2-ddl-generation.log
-          if ! docker exec -i kp2-positive-restore psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1; then
+          if ! docker exec -i kp2-positive-restore psql -a -e -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1; then
             echo "generated_ddl_restore_failed"
             cat /tmp/kp2-generated-ddl-restore.log
             exit 1
