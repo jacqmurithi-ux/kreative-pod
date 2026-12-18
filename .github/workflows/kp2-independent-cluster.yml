@@ -14,8 +14,10 @@ on:
       - "tests/catalog-export/test-positive-renderer.py"
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
       - "tests/catalog-export/test-object-privilege-renderer.py"
+      - "tests/catalog-export/test-advanced-object-renderer.py"
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
       - "tests/catalog-export/test-object-privilege-renderer.py"
+      - "tests/catalog-export/test-advanced-object-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
@@ -218,6 +220,11 @@ jobs:
         run: |
           set -euo pipefail
           python tests/catalog-export/test-object-privilege-renderer.py
+      - name: Validate advanced PostgreSQL object renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-advanced-object-renderer.py
       - name: Execute extension and event-trigger restore on independent PostgreSQL 17.11 clusters
         shell: bash
         run: |
