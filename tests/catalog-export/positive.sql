@@ -11,7 +11,7 @@ CREATE TABLE kp_positive.items (
 ) USING heap;
 ALTER SEQUENCE kp_positive.item_id_seq OWNED BY kp_positive.items.id;
 CREATE INDEX items_label_idx ON kp_positive.items USING btree (label);
-CREATE FUNCTION kp_positive.item_count() RETURNS bigint LANGUAGE sql STABLE AS $ SELECT count(*) FROM kp_positive.items $;
+CREATE FUNCTION kp_positive.item_count() RETURNS bigint LANGUAGE sql STABLE AS $function$ SELECT count(*) FROM kp_positive.items $function$;
 CREATE VIEW kp_positive.live_items AS
   SELECT id, label FROM kp_positive.items WHERE state = 'live'::kp_positive.item_state;
 ALTER TABLE kp_positive.items ENABLE ROW LEVEL SECURITY;
