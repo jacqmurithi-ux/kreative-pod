@@ -26,7 +26,7 @@ begin
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='kp_variant_inventory' and column_name='reserved') then
     raise exception 'Variant reservation field missing';
   end if;
-end $;
+end $$;
 
 -- Exercise atomic stock reservation and release against fixture rows.
 insert into public.kp_creators(id,display_name,slug,status)
@@ -38,7 +38,7 @@ values ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-00000000
 insert into public.kp_variant_inventory(variant_id,on_hand,reserved)
 values ('30000000-0000-4000-8000-000000000001',5,0);
 
-do $
+do $$
 begin
   if not public.kp_reserve_variant_stock('30000000-0000-4000-8000-000000000001',3) then
     raise exception 'Expected reservation of 3 units to succeed';
@@ -52,5 +52,5 @@ begin
   if (select reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001') <> 1 then
     raise exception 'Reservation balance did not reconcile';
   end if;
-end $;
+end $$;
 
