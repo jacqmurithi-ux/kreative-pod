@@ -175,6 +175,8 @@ jobs:
               elif kind in {"type", "sequence", "column", "constraint", "index",
                             "routine", "trigger", "policy", "privilege"} and row.get("schema") == "kp_positive":
                   selected.append(row)
+              elif kind == "dependency" and (row.get("object_schema") == "kp_positive" or row.get("referenced_schema") == "kp_positive"):
+                  selected.append(row)
           views = {(r.get("schema"), r.get("name")): r for r in selected
                    if r.get("kind") == "relation" and r.get("relkind") == "v"}
           expected = {
