@@ -18,7 +18,8 @@ BEGIN
 END
 $$;
 GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
-CREATE SCHEMA IF NOT EXISTS extensions;\nCREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+CREATE SCHEMA IF NOT EXISTS extensions;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE SCHEMA kp_inventory AUTHORIZATION kp_inventory_owner;
 SET ROLE kp_inventory_owner;
 CREATE TYPE kp_inventory.job_state AS ENUM ('queued','running','done');
@@ -34,7 +35,8 @@ CREATE TABLE kp_inventory.jobs (
   owner_id bigint NOT NULL REFERENCES kp_inventory.owners(id),
   state kp_inventory.job_state NOT NULL DEFAULT 'queued',
   quantity kp_inventory.positive_count NOT NULL,
-  token uuid NOT NULL DEFAULT gen_random_uuid(),\n  fingerprint bytea NOT NULL DEFAULT extensions.digest('kp-fixture','sha256'),
+  token uuid NOT NULL DEFAULT gen_random_uuid(),
+  fingerprint bytea NOT NULL DEFAULT extensions.digest('kp-fixture','sha256'),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT jobs_quantity_check CHECK (quantity > 0)
 );
