@@ -155,7 +155,7 @@ begin
 end;
 $$;
 
-create or replace function public.kp_expiry_check_health(p_batch_limit integer default 100)
+create or replace function public.kp_expiry_check_health(p_batch_limit integer default 100,p_environment text default 'UNLABELLED')
 returns jsonb
 language plpgsql security definer
 set search_path = pg_catalog, public
@@ -173,13 +173,13 @@ begin
     from public.kp_payment_attempts where status in ('initiated','pending') and expires_at <= v_now;
   if v_last_success is not null and v_last_success < v_now-interval '3 minutes' then
     perform public.kp_enqueue_ops_alert('expiry_scheduler_overdue:'||v_hour,
-      'expiry_scheduler_overdue','high','LOCAL-REHEARSAL',
+      'expiry_scheduler_overdue','high',left(coalesce(p_environment,'UNLABELLED'),40),
       'Expiry scheduler has missed its expected successful-run window.',
       jsonb_build_object('minutes_since_success',floor(extract(epoch from (v_now-v_last_success))/60)));
   end if;
   if v_backlog > 0 and (v_backlog >= p_batch_limit or v_oldest < v_now-interval '3 minutes') then
     perform public.kp_enqueue_ops_alert('expiry_backlog_growing:'||v_hour,
-      'expiry_backlog_growing','high','LOCAL-REHEARSAL',
+      'expiry_backlog_growing','high',left(coalesce(p_environment,'UNLABELLED'),40),
       'Expired unpaid checkouts are accumulating beyond the expected processing window.',
       jsonb_build_object('backlog_count',v_backlog,'oldest_age_minutes',floor(extract(epoch from (v_now-v_oldest))/60)));
   end if;
@@ -244,14 +244,14 @@ $$;
 revoke all on function public.kp_expiry_scheduler_begin(timestamptz,integer) from public,anon,authenticated;
 revoke all on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,integer,text) from public,anon,authenticated;
 revoke all on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) from public,anon,authenticated;
-revoke all on function public.kp_expiry_check_health(integer) from public,anon,authenticated;
+revoke all on function public.kp_expiry_check_health(integer,text) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_claim(integer) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_complete(uuid,uuid) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_retry(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.kp_expiry_scheduler_begin(timestamptz,integer) to service_role;
 grant execute on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,integer,text) to service_role;
 grant execute on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) to service_role;
-grant execute on function public.kp_expiry_check_health(integer) to service_role;
+grant execute on function public.kp_expiry_check_health(integer,text) to service_role;
 grant execute on function public.kp_ops_alert_claim(integer) to service_role;
 grant execute on function public.kp_ops_alert_complete(uuid,uuid) to service_role;
 grant execute on function public.kp_ops_alert_retry(uuid,uuid,text) to service_role;
