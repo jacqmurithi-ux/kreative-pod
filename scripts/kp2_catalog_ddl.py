@@ -120,6 +120,10 @@ def render(records: list[dict]) -> str:
 
     for obj in sorted(by_kind["sequence"], key=lambda x: (x["schema"], x["name"])):
         name = qname(obj["schema"], obj["name"])
+        if obj.get("owned_by") is not None:
+            raise UnsupportedCatalog(
+                f"sequence {name}: OWNED BY dependency is captured but not yet reconstructable"
+            )
         data_type = obj.get("data_type")
         if not data_type:
             raise UnsupportedCatalog(f"sequence {name}: missing data type")
