@@ -83,6 +83,9 @@ jobs:
           docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
           docker exec kp2-positive-target createdb -U supabase_admin kp_positive_restored
           docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          # The renderer expects cluster-global role identities to be provisioned
+          # before object DDL; create the same source owner independently on target.
+          docker exec kp2-positive-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp_positive_owner NOLOGIN"
           docker exec -i kp2-positive-target psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql
       - name: Reconcile source and restored object definitions
         shell: bash
