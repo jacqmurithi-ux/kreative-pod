@@ -449,6 +449,11 @@ def render(records: list[dict]) -> str:
     extension_member_identities = set()
     extension_member_relations = set()
     extension_member_types = set()
+    extension_member_access_methods = set()
+    access_method_records = {
+        item.get("name"): item for item in by_kind["access_method"]
+        if isinstance(item.get("name"), str) and item.get("name")
+    }
     extensions_by_name = {}
     for extension in by_kind["extension"]:
         extension_name = extension.get("name")
@@ -513,6 +518,12 @@ def render(records: list[dict]) -> str:
                         f"extension member type {edge.get('object_identity')!r} owner differs from extension owner"
                     )
                 extension_member_types.add((schema, name))
+        elif family == "access method":
+            if not isinstance(name, str) or name not in access_method_records:
+                raise UnsupportedCatalog(
+                    f"extension member access method {edge.get('object_identity')!r} is not captured"
+                )
+            extension_member_access_methods.add(name)
         elif family in {"table", "view"}:
             relation = relation_records.get((schema, name))
             allowed_kinds = {"r", "p"} if family == "table" else {"v"}
@@ -726,7 +737,8 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"access method {name}: handler must be null or a non-empty identity")
         expected_handler = literal(handler) if handler is not None else "NULL::text"
         statements.append(
-            "DO $kp2am$ DECLARE actual_type text; actual_handler text; BEGIN "
+            "-- KP2-SCHEDULE " + json.dumps(f"access method {name}", ensure_ascii=False) + "\\n"
+            + "DO $kp2am$ DECLARE actual_type text; actual_handler text; BEGIN "
             "SELECT am.amtype::text, CASE WHEN am.amhandler=0 THEN NULL "
             "ELSE am.amhandler::regprocedure::text END INTO actual_type,actual_handler "
             "FROM pg_am am WHERE am.amname=" + literal(name) + "; "
@@ -1279,7 +1291,8 @@ def render(records: list[dict]) -> str:
                 return (10, rank(label[len("schema "):]), original_index)
             if label.startswith("extension "):
                 identity = label[len("extension "):]
-                return (20, min(rank(identity), rank("extension " + identity)), original_index)
+                return (20, min(rank(identity), rank("extension " + identity)), original_index)            if label.startswith("access method "):
+                return (25, rank(label[len("access method "):]), original_index)
             if label.startswith(("enum ", "domain ", "composite type ")):
                 return (30, rank(label.split(" ", 1)[1]), original_index)
             if label.startswith(("sequence ownership ", "identity sequence ")):
