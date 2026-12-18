@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
         {"kind":"event_trigger","name":"ddl_audit","event":"ddl_command_start",
          "enabled":"R","tags":["CREATE TABLE","ALTER TABLE"],"owner":"kp2_event_owner",
          "function_schema":"kp2_fixture","function_name":"event_fn","function_identity_args":""},
+        {"kind":"event_trigger_inventory","complete":True,"count":1},
     ]
     event_input = tmp / "event-trigger.jsonl"
     event_output = tmp / "event-trigger.sql"
@@ -144,6 +145,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
         'EXECUTE FUNCTION "kp2_fixture"."event_fn"()',
         'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA',
+        "target has event triggers absent from source snapshot",
     )
     if any(token not in event_sql for token in required_event_tokens):
         raise SystemExit(f"event trigger DDL missing required state/function/tag: {event_sql}")
@@ -151,6 +153,13 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("event trigger was emitted before its referenced function")
     if event_sql.index("CREATE EVENT TRIGGER") < event_sql.index("ALTER EVENT TRIGGER"):
         raise SystemExit("event trigger state was not applied after creation")
+    partial_event_input = tmp / "event-trigger-partial.jsonl"
+    partial_event_output = tmp / "event-trigger-partial.sql"
+    partial_event_input.write_text("\\n".join(json.dumps(x) for x in event_records[:-1]) + "\\n")
+    partial_event_run = subprocess.run([sys.executable, str(renderer), "--input", str(partial_event_input),
+        "--output", str(partial_event_output)], text=True, capture_output=True)
+    if partial_event_run.returncode != 0 or "target has event triggers absent from source snapshot" in partial_event_output.read_text():
+        raise SystemExit("partial event-trigger fixture incorrectly asserted complete target inventory")
 
     def event_refusal(label, mutate, phrase):
         bad = [dict(x) for x in event_records]
@@ -175,6 +184,10 @@ with tempfile.TemporaryDirectory() as tmp:
         lambda rows: rows[2].update(event="sql_drop"), "WHEN TAG is not valid")
     event_refusal("duplicate-tags",
         lambda rows: rows[2].update(tags=["CREATE TABLE","CREATE TABLE"]), "duplicate event tags")
+    event_refusal("incomplete-inventory",
+        lambda rows: rows[-1].update(complete=False), "completeness must be explicitly true")
+    event_refusal("inventory-count-mismatch",
+        lambda rows: rows[-1].update(count=2), "captured count does not match")
 
     # Extension prerequisites must resolve to a captured extension and
     # captured member routine. The member routine is supplied by CREATE
