@@ -171,9 +171,9 @@ with tempfile.TemporaryDirectory() as tmp:
     event_sql = event_output.read_text()
     required_event_tokens = (
         "RETURNS event_trigger",
-        'CREATE EVENT TRIGGER "ddl_audit" ON ddl_command_start',
+        'CREATE EVENT TRIGGER \"ddl_audit\" ON ddl_command_start',
         "WHEN TAG IN (''CREATE TABLE'', ''ALTER TABLE'')",
-        'EXECUTE FUNCTION "kp2_fixture"."event_fn"()',
+        'EXECUTE FUNCTION \"kp2_fixture\".\"event_fn\"()',
         'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA',
         "target has event triggers absent from source snapshot",
     )
