@@ -40,9 +40,12 @@ jobs:
             local cluster="$1"
             local name="kp2-positive-$cluster"
             echo "===== FAILURE DIAGNOSTICS: $name ====="
-            docker inspect --format='name={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}' "$name" 2>&1 || true
-            echo "----- docker logs: $name -----"
-            docker logs --timestamps "$name" 2>&1 || true
+            if docker inspect --format='name={{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} error={{.State.Error}} started={{.State.StartedAt}} finished={{.State.FinishedAt}}' "$name" 2>&1; then
+              echo "----- docker logs: $name -----"
+              docker logs --timestamps "$name" 2>&1 || true
+            else
+              echo "container_not_created=$name"
+            fi
           }
           on_error() {
             local status="$?"
@@ -75,7 +78,7 @@ jobs:
           apply_role_plan() {
             local cluster="$1"
             echo "===== applying role plan to $cluster (psql statement echo enabled) ====="
-            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres < tests/catalog-export/role-restoration-plan.sql
+            docker exec -i "kp2-positive-$cluster" psql -a -e -X -v ON_ERROR_STOP=1 -U postgres -d postgres < tests/catalog-export/role-restoration-plan.sql
             echo "role_plan_applied=$cluster"
           }
 
