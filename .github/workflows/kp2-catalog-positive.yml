@@ -177,6 +177,10 @@ jobs:
                   selected.append(row)
               elif kind == "dependency" and (row.get("object_schema") == "kp_positive" or row.get("referenced_schema") == "kp_positive"):
                   selected.append(row)
+              elif kind == "default_acl" and row.get("owner") == "kp_fixture_owner" and row.get("schema") == "kp_positive":
+                  selected.append(row)
+              elif kind == "default_privilege" and row.get("owner") == "kp_fixture_owner" and row.get("schema") == "kp_positive":
+                  selected.append(row)
           views = {(r.get("schema"), r.get("name")): r for r in selected
                    if r.get("kind") == "relation" and r.get("relkind") == "v"}
           expected = {
@@ -295,6 +299,11 @@ jobs:
             CROSS JOIN LATERAL aclexplode(a.attacl) x
             LEFT JOIN pg_roles gr ON gr.oid=x.grantee JOIN pg_roles go ON go.oid=x.grantor
             WHERE n.nspname='kp_positive' AND c.relname='items' AND a.attnum>0 AND NOT a.attisdropped
+          UNION ALL
+          SELECT 'default_acl' || E'\\t' || pg_get_userbyid(d.defaclrole) || E'\\t' ||
+                 coalesce(n.nspname,'(global)') || E'\\t' || d.defaclobjtype || E'\\t' || d.defaclacl::text
+            FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+            WHERE pg_get_userbyid(d.defaclrole)='kp_fixture_owner'
           UNION ALL
           SELECT 'routine_owner' || E'\t' || p.proname || E'\t' || pg_get_userbyid(p.proowner)
             FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
