@@ -7,12 +7,12 @@ The browser sends only a variant UUID and quantity per cart line plus customer e
 `kp_create_checkout` validates published product and active variant status, locks inventory rows in stable UUID order, checks available stock, derives prices from database rows, reserves inventory, groups order items by creator, and writes a single parent order with creator suborders and a Paystack payment attempt in one PostgreSQL transaction.
 
 ## Paystack
-The Edge Function initializes the transaction server-side using KES minor units (KES amount × 100). The secret key exists only in Edge Function secrets. The browser receives only the authorization URL and redirects to Paystack.
+The Edge Function initializes the transaction server-side using KES minor units (KES amount × 100). The secret key exists only in Edge Function secrets. The browser receives only the authorization URL and redirects to Paystack. `PAYSTACK_API_BASE_URL` is configurable for isolated tests and defaults to `https://api.paystack.co`; use a controlled local HTTP endpoint in CI, never a live account.
 
 The webhook accepts Paystack's timestamped `Paystack-Signature` HMAC-SHA512 header (300-second replay window) or legacy `x-paystack-signature` while legacy integration remains enabled. It then calls Paystack's transaction verification API and checks reference, success status, currency and exact amount against the stored attempt before finalizing the order.
 
 ## Idempotency and inventory
-Payment finalization locks the payment attempt and is idempotent for a succeeded reference. Successful payment decrements on-hand and reserved stock. Failed Paystack initialization releases reservations and cancels unpaid parent/creator orders.
+Payment finalization locks the payment attempt and is idempotent for a succeeded reference. Successful payment decrements on-hand and reserved stock. Failed Paystack initialization releases reservations and cancels unpaid parent/creator orders, including connection errors and request timeouts. A Paystack verification outage returns a retryable 503 and never finalizes the order; definitive verification mismatches return 409.
 
 ## Required secrets (development only)
 - `PAYSTACK_SECRET_KEY`: Paystack test secret.
