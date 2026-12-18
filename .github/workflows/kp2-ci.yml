@@ -43,6 +43,18 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-checkout-assertions.sql
+      - name: Exercise checkout Edge Function with local Supabase and controlled Paystack HTTP
+        env:
+          PAYSTACK_SECRET_KEY: sk_test_local_integration
+          PAYSTACK_WEBHOOK_SECRET: whsec_local_integration
+          PAYSTACK_API_BASE_URL: http://127.0.0.1:9199
+          KP_ALLOWED_ORIGIN: http://127.0.0.1:5500
+          KP_CHECKOUT_CALLBACK_URL: http://127.0.0.1:5500/checkout-return.html
+        run: |
+          eval "$(supabase status -o env)"
+          SUPABASE_URL="$API_URL" \
+          SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY" \
+          deno test --allow-all tests/kp2-edge-integration.test.ts
       - name: Verify concurrent last-unit checkout cannot oversell
         run: bash tests/kp2-concurrent-checkout.sh
       - name: Stop isolated local Supabase stack
