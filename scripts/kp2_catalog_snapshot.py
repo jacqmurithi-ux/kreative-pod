@@ -334,9 +334,10 @@ dependencies AS (
   CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
   CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
   WHERE d.deptype IN ('n','a','i','e')
-    AND obj.schema IS NOT NULL
-    AND obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
-    AND obj.schema NOT IN ('auth','storage')
+    AND (obj.schema IS NOT NULL OR obj.type='event trigger')
+    AND (obj.schema IS NULL OR (
+      obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
+      AND obj.schema NOT IN ('auth','storage')))
     AND coalesce(ref.schema,'') NOT IN ('auth','storage')
 )
 SELECT item FROM (
