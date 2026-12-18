@@ -120,7 +120,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog("event-trigger inventory manifest is incomplete")
         if inventory["count"] != len(by_kind["event_trigger"]):
             raise UnsupportedCatalog(
-                "event-trigger inventory count differs from captured event-trigger records"
+                "event-trigger inventory count does not match captured event-trigger records"
             )
 
     statements: list[str] = []
