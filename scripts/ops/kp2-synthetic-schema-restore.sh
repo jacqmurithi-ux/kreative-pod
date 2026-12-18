@@ -47,7 +47,7 @@ manifest() {
 SELECT 'schema', n.nspname
 FROM pg_namespace n WHERE n.nspname = 'kp_fixture'
 UNION ALL
-SELECT 'relation', c.relname || ':' || c.relkind
+SELECT 'relation', c.relname || ':' || c.relkind::text
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'kp_fixture'
 UNION ALL
