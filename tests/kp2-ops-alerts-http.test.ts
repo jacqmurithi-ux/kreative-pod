@@ -18,10 +18,15 @@ async function withReceiver(
   handler: (request: Request) => Response | Promise<Response>,
   run: (url: string) => Promise<void>,
 ) {
-  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-  const port = (listener.addr as Deno.NetAddr).port;
-  const server = Deno.serve({ listener, onError: () => new Response("receiver error", { status: 500 }) }, handler);
+  let port = 0;
+  const server = Deno.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    onListen: address => { port = address.port; },
+    onError: () => new Response("receiver error", { status: 500 }),
+  }, handler);
   try {
+    if (!port) throw new Error("Local HTTP receiver did not bind an ephemeral port");
     await run(`http://127.0.0.1:${port}/alerts`);
   } finally {
     await server.shutdown();
