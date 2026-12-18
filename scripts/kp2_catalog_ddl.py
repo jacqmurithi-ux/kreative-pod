@@ -172,30 +172,38 @@ def render(records: list[dict]) -> str:
             "BYPASSRLS" if role["bypass_rls"] else "NOBYPASSRLS",
             f"CONNECTION LIMIT {int(role['connection_limit'])}",
         ]
-        if role.get("managed") is True:
-            statements.append(f"CREATE ROLE {ident(name)} WITH " + " ".join(attrs) + ";")
-        elif role.get("managed") is False:
-            checks = " AND ".join(
-                f"{column} = {str(value).lower()}"
-                for column, value in (
-                    ("rolsuper", role["superuser"]),
-                    ("rolinherit", role["inherit"]),
-                    ("rolcreaterole", role["create_role"]),
-                    ("rolcreatedb", role["create_database"]),
-                    ("rolcanlogin", role["can_login"]),
-                    ("rolreplication", role["replication"]),
-                    ("rolbypassrls", role["bypass_rls"]),
-                    ("rolconnlimit", int(role["connection_limit"])),
-                )
+        if role.get("managed") not in (True, False):
+            raise UnsupportedCatalog(f"role {name}: explicit managed classification is required")
+        checks = " AND ".join(
+            f"{column} = {str(value).lower()}"
+            for column, value in (
+                ("rolsuper", role["superuser"]),
+                ("rolinherit", role["inherit"]),
+                ("rolcreaterole", role["create_role"]),
+                ("rolcreatedb", role["create_database"]),
+                ("rolcanlogin", role["can_login"]),
+                ("rolreplication", role["replication"]),
+                ("rolbypassrls", role["bypass_rls"]),
+                ("rolconnlimit", int(role["connection_limit"])),
             )
+        )
+        if role["managed"] is True:
+            create_role = f"CREATE ROLE {ident(name)} WITH " + " ".join(attrs)
+            statements.append(
+                "DO $kp2managedrole$ BEGIN "
+                f"IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname={literal(name)}) THEN "
+                f"EXECUTE {literal(create_role)}; "
+                f"ELSIF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname={literal(name)} AND {checks}) THEN "
+                f"RAISE EXCEPTION 'managed role % exists with different attributes', {literal(name)}; "
+                "END IF; END $kp2managedrole$;"
+            )
+        else:
             statements.append(
                 f"DO $kp2$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles "
                 f"WHERE rolname = {literal(name)} AND {checks}) THEN "
                 f"RAISE EXCEPTION 'pre-existing role % missing or attributes differ', "
                 f"{literal(name)}; END IF; END $kp2$;"
             )
-        else:
-            raise UnsupportedCatalog(f"role {name}: explicit managed classification is required")
         for parameter, value in parsed_settings:
             statements.append(
                 f"ALTER ROLE {ident(name)} SET {ident(parameter)} TO {literal(value)};"
