@@ -317,6 +317,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"type {name}: unsupported type_kind {obj.get('type_kind')!r}")
 
     identity_sequences = {}
+    used_identity_sequences = set()
     for seq in by_kind["sequence"]:
         owned_by = seq.get("owned_by")
         if owned_by and owned_by.get("dependency_type") == "i":
@@ -388,8 +389,24 @@ def render(records: list[dict]) -> str:
             part = f"{ident(col['name'])} {col['type']}"
             if col.get("generated"):
                 raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
-            if col.get("identity"):
-                raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: identity sequence ownership is not yet reconstructed")
+            identity = col.get("identity")
+            if identity:
+                if identity not in ("a", "d"):
+                    raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: unsupported identity mode {identity!r}")
+                seq_key = (schema, name, col["name"])
+                seq = identity_sequences.get(seq_key)
+                if seq is None:
+                    raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: identity sequence record is missing")
+                if seq.get("schema") != schema or seq.get("owner") != rel.get("owner") or seq.get("data_type") != col["type"]:
+                    raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: identity sequence schema/owner/type mismatch")
+                mode = "ALWAYS" if identity == "a" else "BY DEFAULT"
+                options = (
+                    f"START WITH {seq['start']} INCREMENT BY {seq['increment']} "
+                    f"MINVALUE {seq['min']} MAXVALUE {seq['max']} CACHE {seq['cache']} "
+                    + ("CYCLE" if seq.get("cycle") else "NO CYCLE")
+                )
+                part += f" GENERATED {mode} AS IDENTITY ({options})"
+                used_identity_sequences.add(seq_key)
             elif col.get("default") is not None:
                 part += f" DEFAULT {col['default']}"
             if col.get("not_null"):
@@ -402,6 +419,46 @@ def render(records: list[dict]) -> str:
             statements.append(f"ALTER TABLE {qname(schema, name)} ENABLE ROW LEVEL SECURITY;")
         if rel.get("rls_forced"):
             statements.append(f"ALTER TABLE {qname(schema, name)} FORCE ROW LEVEL SECURITY;")
+
+    if used_identity_sequences != set(identity_sequences):
+        missing = sorted(set(identity_sequences) - used_identity_sequences)
+        raise UnsupportedCatalog(f"identity sequences do not map to captured identity columns: {missing!r}")
+    for seq_key, seq in identity_sequences.items():
+        schema, table, column = seq_key
+        owner = seq.get("owner")
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog(f"identity sequence {seq['schema']}.{seq['name']}: owner missing")
+        rename_sql = (
+            "DO $kp2identity$ DECLARE seq_oid regclass; seq_schema text; seq_name text; seq_owner text; "
+            "BEGIN seq_oid := pg_get_serial_sequence("
+            + literal(qname(schema, table)) + ", " + literal(column) + ")::regclass; "
+            "IF seq_oid IS NULL THEN RAISE EXCEPTION 'identity sequence missing for "
+            + schema + "." + table + "." + column + "'; END IF; "
+            "SELECT n.nspname,c.relname,pg_get_userbyid(c.relowner) INTO seq_schema,seq_name,seq_owner "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.oid=seq_oid; "
+            "IF seq_schema <> " + literal(schema) + " OR seq_owner <> " + literal(owner) +
+            " THEN RAISE EXCEPTION 'identity sequence schema/owner mismatch'; END IF; "
+            "IF seq_name <> " + literal(seq["name"]) +
+            " THEN EXECUTE format('ALTER SEQUENCE %s RENAME TO %I',seq_oid," + literal(seq["name"]) + "); END IF; "
+            "END $kp2identity$;"
+        )
+        append_owned(rename_sql, owner, f"identity sequence {schema}.{seq['name']}")
+
+    for seq in by_kind["sequence"]:
+        owned_by = seq.get("owned_by")
+        if not owned_by or owned_by.get("dependency_type") != "a":
+            continue
+        schema, name = seq["schema"], seq["name"]
+        table_key = (owned_by.get("schema"), owned_by.get("table"))
+        table = relations.get(table_key)
+        if table is None or not isinstance(owned_by.get("column"), str):
+            raise UnsupportedCatalog(f"sequence {schema}.{name}: owning table/column is unresolved")
+        if seq.get("owner") != table.get("owner"):
+            raise UnsupportedCatalog(f"sequence {schema}.{name}: sequence and owning table have different owners")
+        append_owned(
+            f"ALTER SEQUENCE {qname(schema, name)} OWNED BY {qname(table_key[0], table_key[1])}.{ident(owned_by['column'])}",
+            seq.get("owner"), f"sequence ownership {schema}.{name}"
+        )
 
     for obj in sorted(by_kind["constraint"], key=lambda x: (x["schema"], x["relation"], x["name"])):
         # Only table constraints are emitted; exclusion constraints and NOT VALID
