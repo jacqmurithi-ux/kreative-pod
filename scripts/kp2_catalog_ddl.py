@@ -56,6 +56,12 @@ def load_snapshot(path: Path) -> list[dict]:
     return records
 
 
+def require_default_acl(item: dict, label: str) -> None:
+    acl = item.get("acl")
+    if acl not in (None, "{}", []):
+        raise UnsupportedCatalog(f"{label}: explicit ACLs require expanded grantor/grantee reconstruction")
+
+
 def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
     statements: list[str] = []
     known = {r.get("name") for r in roles}
@@ -156,10 +162,12 @@ def render(records: list[dict]) -> str:
     statements.extend(render_roles(by_kind.get("role", []), by_kind.get("role_membership", [])))
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
+        require_default_acl(obj, f"schema {obj['name']}")
         statements.append(f"CREATE SCHEMA {ident(obj['name'])};")
 
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (x["schema"], x["name"])):
+        require_default_acl(obj, f"type {obj['schema']}.{obj['name']}")
         name = qname(obj["schema"], obj["name"])
         if obj.get("type_kind") == "e":
             labels = obj.get("definition")
@@ -222,11 +230,13 @@ def render(records: list[dict]) -> str:
                 f"relation {schema}.{name}: access method {rel.get('access_method')!r} "
                 "is unsupported; only explicitly captured heap tables can be rendered"
             )
+        require_default_acl(rel, f"relation {schema}.{name}")
         cols = sorted(columns.get(key, []), key=lambda x: x["ordinal"])
         if not cols:
             raise UnsupportedCatalog(f"table {schema}.{name}: no column records")
         defs = []
         for col in cols:
+            require_default_acl(col, f"column {schema}.{name}.{col['name']}")
             part = f"{ident(col['name'])} {col['type']}"
             if col.get("generated"):
                 raise UnsupportedCatalog(f"column {schema}.{name}.{col['name']}: generated columns unsupported")
@@ -295,6 +305,7 @@ def render(records: list[dict]) -> str:
             statements.append(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition};")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
+        require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
         definition = obj.get("definition")
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
