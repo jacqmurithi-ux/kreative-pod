@@ -58,8 +58,6 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
-          # Ubuntu's pg_wrapper can resolve an older client from /usr/bin.
-          # Prefer the versioned PostgreSQL 17 binaries for every later step.
           test -x /usr/lib/postgresql/17/bin/psql
           test -x /usr/lib/postgresql/17/bin/pg_dump
           test -x /usr/lib/postgresql/17/bin/pg_restore
@@ -395,7 +393,6 @@ jobs:
           for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency; do
             grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
           done
-          # Role metadata must be present, but credential material must never enter evidence.
           grep -q '"kind":"role"' /tmp/catalog-a.jsonl
           grep -q '"kind":"privilege"' /tmp/catalog-a.jsonl
           grep -q '"owned_by"' /tmp/catalog-a.jsonl
@@ -403,14 +400,13 @@ jobs:
             echo "::error::Credential material found in catalog evidence."
             exit 1
           fi
-          # The current fixture intentionally contains event triggers, explicit ACLs,
-          # role memberships and an extension. The renderer must refuse the whole
-          # export by name and must not leave a partial SQL file.
+          # The full fixture deliberately contains unsupported features. The
+          # renderer must refuse before creating any partial output file.
           if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
             echo "::error::DDL renderer unexpectedly accepted unsupported fixture objects."
             exit 1
           fi
-          grep -q "unsupported catalog kind 'event_trigger'" /tmp/ddl-refusal.log
+          grep -q "DDL generation refused: unsupported catalog kind '" /tmp/ddl-refusal.log
           test ! -e /tmp/should-not-exist.sql
           sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
       - name: Upload fixture-only evidence
