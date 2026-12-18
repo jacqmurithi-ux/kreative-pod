@@ -37,5 +37,19 @@
   root.addEventListener("click",e=>{const b=e.target.closest("[data-add]");if(!b)return;const p=products.find(x=>x.id===b.dataset.add),card=b.closest(".product"),s=card.querySelector(".variant-select");if(!p||!s)return;const v=p.variants.find(x=>x.id===s.value),o=s.selectedOptions[0],stock=Number(o.dataset.stock);if(!v||stock<1)return;const existing=cart.find(x=>x.variantId===v.id);if(existing){if(existing.quantity>=stock)return;existing.quantity++}else cart.push({productId:p.id,variantId:v.id,title:p.title,variantTitle:v.title,price:Number(o.dataset.price),quantity:1,stock});saveCart();b.textContent="Added ✓";setTimeout(()=>b.textContent="Add to bag",1000)});
   $("cart-toggle").addEventListener("click",()=>$("cart-panel").hidden=!$("cart-panel").hidden);$("cart-close").addEventListener("click",()=>$("cart-panel").hidden=true);
   $("cart-lines").addEventListener("click",e=>{const b=e.target.closest("[data-remove]");if(!b)return;cart.splice(Number(b.dataset.remove),1);saveCart()});
+  $("checkout-button").addEventListener("click", async () => {
+    const button=$("checkout-button"), note=$("checkout-status"), email=$("checkout-email").value.trim();
+    if(!client){note.textContent="Checkout service is not configured.";return}
+    if(!cart.length){note.textContent="Your bag is empty.";return}
+    if(!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)){note.textContent="Enter a valid email address.";return}
+    button.disabled=true;button.textContent="Preparing secure checkout…";note.textContent="Checking current prices and reserving available stock.";
+    try{
+      const {data,error}=await client.functions.invoke("checkout",{body:{email,items:cart.map(x=>({variant_id:x.variantId,quantity:x.quantity}))}});
+      if(error||!data?.authorization_url)throw new Error(data?.error||error?.message||"Could not start payment.");
+      note.textContent="Order "+data.order_number+" created. Redirecting to Paystack…";
+      localStorage.setItem("kp2-pending-order",JSON.stringify({order_number:data.order_number,reference:data.reference,amount_kes:data.amount_kes}));
+      window.location.assign(data.authorization_url);
+    }catch(error){note.textContent=error.message||"Checkout failed. Please try again.";button.disabled=false;button.textContent="Continue to secure payment"}
+  });
   $("year").textContent=new Date().getFullYear();updateCart();load();
 })();
