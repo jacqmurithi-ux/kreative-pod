@@ -1,7 +1,7 @@
 name: KREATIVE POD 2.0 CI
 
 concurrency:
-  group: kp2-ci-pr-${{ github.event.pull_request.number || github.ref_name }}
+  group: kp2-ci-pr-v2-${{ github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: true
 on:
   pull_request:
@@ -82,7 +82,7 @@ jobs:
         if: always()
         run: |
           if command -v supabase >/dev/null 2>&1; then
-            supabase stop --no-backup
+            timeout --signal=TERM --kill-after=10s 60s supabase stop --no-backup || echo 'Supabase stop timed out; runner cleanup will reclaim containers.'
           else
             echo 'Supabase CLI was not installed; no local stack was started.'
           fi
