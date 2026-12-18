@@ -32,6 +32,28 @@ with tempfile.TemporaryDirectory() as tmp:
         print("positive_fixture_record_kinds=" + ",".join(kinds))
         print("positive_fixture_record_count=" + str(len(records)))
         raise SystemExit(f"generated DDL missing expected statements: {missing}\\n--- generated SQL ---\\n{sql}")
+    # Full snapshots must surface known unsupported catalog families with
+    # a precise refusal and no partial SQL output.
+    unsupported_catalog_input = tmp / "unsupported-catalog.jsonl"
+    unsupported_catalog_output = tmp / "unsupported-catalog.sql"
+    unsupported_catalog_input.write_text(
+        source.read_text()
+        + json.dumps({"kind":"unsupported_catalog","family":"foreign_table",
+                      "identity":"external.remote_rows",
+                      "reason":"foreign table DDL is not supported"}) + "\\n"
+    )
+    unsupported_catalog_run = subprocess.run(
+        [sys.executable, str(renderer), "--input", str(unsupported_catalog_input),
+         "--output", str(unsupported_catalog_output)], text=True, capture_output=True
+    )
+    if (unsupported_catalog_run.returncode != 2 or unsupported_catalog_output.exists()
+            or "unsupported catalog family 'foreign_table' at 'external.remote_rows'" not in unsupported_catalog_run.stderr):
+        raise SystemExit(
+            "unsupported catalog family did not fail closed with identity: "
+            f"rc={unsupported_catalog_run.returncode}, output_exists={unsupported_catalog_output.exists()}, "
+            f"stderr={unsupported_catalog_run.stderr!r}"
+        )
+
     unsupported_records = [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("object_privilege_grantor", {"kind":"privilege", "object_type":"schema", "schema":"kp_positive", "object_name":"kp_positive", "grantee":"PUBLIC", "grantor":"postgres", "privilege":"USAGE", "grantable":False}),
