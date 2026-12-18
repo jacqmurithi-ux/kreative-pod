@@ -310,7 +310,11 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_input),
         "--output", str(tmp / "mismatched-event-inventory.sql")], text=True, capture_output=True)
     if bad_run.returncode != 2 or "event-trigger inventory count" not in bad_run.stderr:
-        raise SystemExit("mismatched event-trigger inventory count did not fail closed")
+        raise SystemExit(
+            "mismatched event-trigger inventory count did not fail closed: "
+            f"rc={bad_run.returncode}, output_exists={Path(tmp / 'mismatched-event-inventory.sql').exists()}, "
+            f"stderr={bad_run.stderr!r}"
+        )
 
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
