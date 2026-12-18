@@ -256,7 +256,6 @@ dependencies AS (
     AND obj.schema IS NOT NULL
     AND obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
     AND obj.schema NOT IN ('auth','storage')
-    AND coalesce(ref.schema,'') NOT IN ('auth','storage')
 )
 SELECT item FROM (
   SELECT item FROM schemas UNION ALL SELECT item FROM relations
