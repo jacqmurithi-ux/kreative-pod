@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     default_input = tmp / "default-acl.jsonl"
     default_output = tmp / "default-acl.sql"
-    default_input.write_text("\\n".join(json.dumps(x) for x in default_acl_records) + "\\n")
+    default_input.write_text("\n".join(json.dumps(x) for x in default_acl_records) + "\n")
     default_run = subprocess.run([sys.executable, str(renderer), "--input", str(default_input),
         "--output", str(default_output)], text=True, capture_output=True)
     if default_run.returncode != 0:
@@ -96,13 +96,13 @@ with tempfile.TemporaryDirectory() as tmp:
         if token not in default_sql:
             raise SystemExit(f"default ACL DDL missing expected token: {token}")
     bad_default = tmp / "default-acl-wrong-grantor.jsonl"
-    bad_default.write_text(json.dumps({**default_acl_records[0], "grantor":"postgres"}) + "\\n")
+    bad_default.write_text(json.dumps({**default_acl_records[0], "grantor":"postgres"}) + "\n")
     bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_default),
         "--output", str(tmp / "default-acl-wrong-grantor.sql")], text=True, capture_output=True)
     if bad_run.returncode != 2 or "has no GRANTED BY clause" not in bad_run.stderr:
         raise SystemExit("default ACL with non-owner grantor did not fail closed")
     bad_type = tmp / "default-acl-unsupported-type.jsonl"
-    bad_type.write_text(json.dumps({**default_acl_records[0], "object_type":"n"}) + "\\n")
+    bad_type.write_text(json.dumps({**default_acl_records[0], "object_type":"n"}) + "\n")
     bad_type_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_type),
         "--output", str(tmp / "default-acl-unsupported-type.sql")], text=True, capture_output=True)
     if bad_type_run.returncode != 2:
