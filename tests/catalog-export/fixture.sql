@@ -1,6 +1,7 @@
 -- Representative PostgreSQL 17 / Supabase-style schema fixture.
 -- No application/customer data. Designed to exercise catalog object families.
-CREATE ROLE kp_fixture_reader NOLOGIN;\nCREATE SCHEMA kp_fixture;
+CREATE ROLE kp_fixture_reader NOLOGIN;
+CREATE SCHEMA kp_fixture;
 CREATE TYPE kp_fixture.order_state AS ENUM ('pending', 'paid', 'fulfilled');
 CREATE DOMAIN kp_fixture.nonnegative_amount AS numeric(12,2) CHECK (VALUE >= 0);
 CREATE SEQUENCE kp_fixture.audit_seq START 41 INCREMENT 3;
@@ -33,11 +34,15 @@ END
 $$;
 CREATE TRIGGER orders_touch BEFORE UPDATE ON kp_fixture.orders
 FOR EACH ROW EXECUTE FUNCTION kp_fixture.touch_updated_at();
+CREATE FUNCTION kp_fixture.ddl_event_audit() RETURNS event_trigger
+LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END $$;
+CREATE EVENT TRIGGER kp_fixture_ddl_start ON ddl_command_start
+EXECUTE FUNCTION kp_fixture.ddl_event_audit();
 ALTER TABLE kp_fixture.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kp_fixture.orders FORCE ROW LEVEL SECURITY;
 CREATE POLICY orders_read_paid ON kp_fixture.orders
   FOR SELECT TO PUBLIC USING (state = 'paid');
 COMMENT ON TABLE kp_fixture.orders IS 'Synthetic fixture only; contains no customer data.';
-GRANT USAGE ON SCHEMA kp_fixture TO PUBLIC;
-GRANT SELECT ON kp_fixture.creator_order_totals TO PUBLIC;
+GRANT USAGE ON SCHEMA kp_fixture TO kp_fixture_reader;
+GRANT SELECT ON kp_fixture.creator_order_totals TO kp_fixture_reader;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
