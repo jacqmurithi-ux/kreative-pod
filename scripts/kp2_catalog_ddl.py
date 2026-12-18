@@ -99,16 +99,6 @@ def render(records: list[dict]) -> str:
             f"unsupported catalog family {family!r} at {identity!r}: {reason}"
         )
 
-    for access_method in by_kind["access_method"]:
-        name = access_method.get("name")
-        method_type = access_method.get("type")
-        handler = access_method.get("handler")
-        if (name != "heap" or method_type != "t"
-                or not isinstance(handler, str) or "heap_tableam_handler" not in handler):
-            raise UnsupportedCatalog(
-                f"access method {name!r}: only the built-in heap table access method is supported"
-            )
-
     if len(by_kind["snapshot_manifest"]) > 1:
         raise UnsupportedCatalog("snapshot manifest is duplicated")
     if by_kind["snapshot_manifest"]:
