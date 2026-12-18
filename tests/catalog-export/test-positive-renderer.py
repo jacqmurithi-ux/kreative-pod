@@ -204,9 +204,9 @@ with tempfile.TemporaryDirectory() as tmp:
     event_refusal("duplicate-tags",
         lambda rows: rows[2].update(tags=["CREATE TABLE","CREATE TABLE"]), "duplicate event tags")
     event_refusal("incomplete-inventory",
-        lambda rows: rows[-1].update(complete=False), "completeness must be explicitly true")
+        lambda rows: rows[-1].update(complete=False), "event-trigger inventory manifest is incomplete")
     event_refusal("inventory-count-mismatch",
-        lambda rows: rows[-1].update(count=2), "captured count does not match")
+        lambda rows: rows[-1].update(count=2), "event-trigger inventory count differs from captured event-trigger records")
 
     # Extension prerequisites must resolve to a captured extension and
     # captured member routine. The member routine is supplied by CREATE
