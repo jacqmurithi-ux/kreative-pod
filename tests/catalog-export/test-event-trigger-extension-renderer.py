@@ -130,6 +130,27 @@ with tempfile.TemporaryDirectory() as temp:
                 "extension pgcrypto", "SET ROLE \"kp_event_owner\""))
     if "CREATE OR REPLACE FUNCTION extensions.digest" in ext_sql:
         raise AssertionError("extension-owned function was independently recreated")
+
+    # Extension-to-extension dependencies must order installation, not just
+    # extension-owned routines. The prerequisite extension is emitted first.
+    base_schema = dict(extension_schema, name="extensions_base")
+    dependent_schema = dict(extension_schema, name="extensions_dependent")
+    base_extension = dict(extension, name="base_ext", version="1.0", schema="extensions_base")
+    dependent_extension = dict(extension, name="dependent_ext", version="1.0", schema="extensions_dependent")
+    extension_order_edge = {
+        "kind": "dependency", "object_type": "extension", "object_schema": None,
+        "object_name": "dependent_ext", "object_identity": "dependent_ext", "object_sub_id": 0,
+        "referenced_type": "extension", "referenced_schema": None,
+        "referenced_name": "base_ext", "referenced_identity": "base_ext",
+        "referenced_sub_id": 0, "dependency_type": "n",
+        "object_captured": True, "referenced_captured": True,
+    }
+    ordered_extension_sql = render_case(root, "extension-to-extension-order", [
+        owner, base_schema, dependent_schema, base_extension, dependent_extension,
+        extension_order_edge,
+    ])
+    if ordered_extension_sql.index('CREATE EXTENSION IF NOT EXISTS "base_ext"') > ordered_extension_sql.index('CREATE EXTENSION IF NOT EXISTS "dependent_ext"'):
+        raise AssertionError("dependent extension was installed before its prerequisite")
     bad_extension = dict(extension, owner="missing_owner")
     render_case(root, "extension-missing-owner",
         [owner, function_owner, extension_schema, bad_extension], expected=2)
