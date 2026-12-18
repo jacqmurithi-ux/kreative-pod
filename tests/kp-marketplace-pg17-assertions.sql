@@ -9,7 +9,7 @@ insert into public.kp_product_variants(id,product_id,creator_id,sku,size_label,c
 insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved) values ('30000000-0000-4000-8000-000000000001',5,0);
 
 do $$
-declare c jsonb; ref text; paid boolean; expired integer; alert jsonb; oid uuid;
+declare c jsonb; ref text; paid boolean; expired integer; alert jsonb; oid uuid; lease jsonb; health jsonb; i integer;
 begin
  c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":2}]'::jsonb,'test@example.invalid',null,0);
  ref:=c->>'reference';
@@ -28,6 +28,15 @@ begin
  if (select status from public.kp_orders where id=oid)<>'cancelled' then raise exception 'expired order not cancelled'; end if;
  if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>0 then raise exception 'expiry did not release stock'; end if;
 
+ health:=public.kp_expiry_check_health(20,'ci');
+ if not exists(select 1 from public.kp_ops_alert_outbox where event='expiry_scheduler_missed') then raise exception 'missed scheduler alert not recorded'; end if;
+ for i in 1..3 loop
+  lease:=public.kp_expiry_scheduler_begin('ci-cycle-'||i||'-unique-key');
+  if lease is null then raise exception 'scheduler lease not acquired'; end if;
+  if not public.kp_expiry_scheduler_finish((lease->>'id')::uuid,(lease->>'lease_token')::uuid,true,i,null) then raise exception 'scheduler run record not finished'; end if;
+ end loop;
+ if (select count(*) from public.kp_expiry_scheduler_runs where status='succeeded')<>3 then raise exception 'three persisted scheduler cycles were not recorded'; end if;
+ health:=public.kp_expiry_check_health(20,'ci');
  perform public.kp_enqueue_ops_alert('test-alert-1','test_delivery','high','ci','synthetic delivery test','{"source":"ci"}'::jsonb);
  alert:=public.kp_ops_alert_claim(30);
  if alert is null then raise exception 'alert claim failed'; end if;
