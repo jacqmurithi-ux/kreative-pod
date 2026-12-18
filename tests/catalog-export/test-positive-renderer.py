@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_input.write_text("\n".join(json.dumps(x) for x in bad_inventory) + "\n")
     bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_input),
         "--output", str(tmp / "mismatched-event-inventory.sql")], text=True, capture_output=True)
-    if bad_run.returncode != 2 or "event-trigger inventory count" not in bad_run.stderr:
+    if bad_run.returncode != 2 or "captured count does not match event-trigger records" not in bad_run.stderr:
         raise SystemExit(
             "mismatched event-trigger inventory count did not fail closed: "
             f"rc={bad_run.returncode}, output_exists={Path(tmp / 'mismatched-event-inventory.sql').exists()}, "
