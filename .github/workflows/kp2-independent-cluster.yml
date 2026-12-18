@@ -76,6 +76,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Record the image's baseline event-trigger inventory before role DDL.
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -Atc "
+            SELECT e.evtname || '|' || n.nspname || '.' || p.proname || '|' ||
+                   pg_get_userbyid(e.evtowner) || '|' ||
+                   CASE WHEN pg_get_functiondef(p.oid) LIKE '%target has event triggers absent from source snapshot%'
+                        THEN 'contains-kp2-guard-text' ELSE 'no-kp2-guard-text' END
+            FROM pg_event_trigger e
+            JOIN pg_proc p ON p.oid=e.evtfoid
+            JOIN pg_namespace n ON n.oid=p.pronamespace
+            ORDER BY e.evtname
+          " > /tmp/kp2-membership-event-triggers.before
+          cat /tmp/kp2-membership-event-triggers.before
           cat > /tmp/kp2-role-membership.jsonl <<'JSONL'
           {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_reader","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
@@ -341,6 +353,7 @@ jobs:
           path: |
             /tmp/kp2-role-bootstrap.jsonl
             /tmp/kp2-role-bootstrap.sql
+            /tmp/kp2-membership-event-triggers.before
             /tmp/kp2-role-membership.jsonl
             /tmp/kp2-role-membership-render.log
             /tmp/kp2-role-membership-render.exit-status
