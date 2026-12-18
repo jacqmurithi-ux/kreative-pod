@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy", "dependency",
+    "index", "routine", "trigger", "policy",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -70,6 +70,13 @@ def render(records: list[dict]) -> str:
         kind = item["kind"]
         if kind not in SUPPORTED_KINDS:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
+        # Ownership is not reconstructed yet. Refuse even when the target's
+        # default owner might happen to match; silent inheritance is unsafe.
+        if "owner" in item and item["owner"] is not None:
+            raise UnsupportedCatalog(
+                f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
+                "explicit ownership is not yet reconstructable"
+            )
         by_kind[kind].append(item)
 
     # The current snapshot includes these records for inventory/reconciliation,
