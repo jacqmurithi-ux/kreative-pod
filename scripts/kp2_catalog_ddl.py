@@ -535,7 +535,7 @@ def render(records: list[dict]) -> str:
         relations.items(),
         key=lambda pair: (
             bool(pair[1].get("is_partition")),
-            partition_rank.get(normalize_identity(f"table {pair[0][0]}.{pair[0][1]}"), 10**9),
+            partition_rank.get(normalize_identity(f"{pair[0][0]}.{pair[0][1]}"), 10**9),
             topological_rank.get(normalize_identity(f"table {pair[0][0]}.{pair[0][1]}"), 10**9),
             pair[0],
         ),
@@ -651,10 +651,7 @@ def render(records: list[dict]) -> str:
         by_kind["routine"],
         key=lambda x: (
             topological_rank.get(
-                normalize_identity(
-                    f"{'procedure' if x.get('routine_kind') == 'p' else 'function'} "
-                    f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"
-                ),
+                normalize_identity(f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"),
                 10**9,
             ),
             x["schema"], x["name"], x["identity_args"],
