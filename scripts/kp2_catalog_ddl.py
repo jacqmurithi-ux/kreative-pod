@@ -867,7 +867,11 @@ def render(records: list[dict]) -> str:
     # validated edge in the generated artifact so downstream reconciliation
     # can account for it; the fixed object-family phases above remain the
     # execution order until a complete identity-to-DDL graph is available.
-    dependency_evidence = []
+    dependency_evidence = [
+        "-- KP2-EXECUTION-PHASES roles=0 schemas=10 default_acl=15 extensions=20 "
+        "types=30 sequences=35 tables=40 routines=45 constraints=50 "
+        "views=60 indexes=65 policies_triggers=70 object_acl=90 event_triggers=100"
+    ]
     for phase, edges in (
         ("extension_prerequisite", dependency_plan.prerequisite_edges),
         ("normal_ordering", dependency_plan.ordering_edges),
