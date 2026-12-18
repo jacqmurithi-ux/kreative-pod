@@ -11,6 +11,8 @@ on:
       - "scripts/kp2_catalog_ddl.py"
       - "scripts/kp2_dependency_contract.py"
       - "tests/catalog-export/test-dependency-contract.py"
+      - "scripts/kp2_dependency_contract.py"
+      - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
