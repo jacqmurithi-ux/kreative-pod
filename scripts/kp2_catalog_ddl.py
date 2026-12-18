@@ -1106,7 +1106,7 @@ def render(records: list[dict]) -> str:
     header = "-- Generated fail-closed DDL; review before execution.\n"
     body = "\n\n".join(statements)
     evidence = "\n".join(dependency_evidence)
-    return header + body + ("\n" if body else "") + evidence + "\n"
+    # Execute as one transaction so a failed restore cannot leave event triggers\n    # suspended or a partially installed extension/schema behind.\n    return header + "BEGIN;\\n\\n" + body + ("\\n" if body else "") + "COMMIT;\\n" + evidence + "\\n"
 
 
 def main() -> int:
