@@ -100,6 +100,11 @@ with tempfile.TemporaryDirectory() as tmp:
     print("owner_granted_acl_reconstruction=passed")
     print("delegated_grantor_chain_reconstruction=passed")
     print("role_membership_admin_option_chain_reconstruction=passed")
+    if 'GRANT CONNECT ON DATABASE %I TO PUBLIC GRANTED BY "supabase_admin"' not in sql:
+        raise SystemExit("database CONNECT ACL was not reconstructed")
+    if 'GRANT TEMPORARY ON DATABASE %I TO PUBLIC GRANTED BY "supabase_admin"' not in sql:
+        raise SystemExit("database TEMPORARY ACL was not reconstructed")
+    print("database_acl_reconstruction=passed")
     print("default_acl_reconstruction=passed")
     print("view_dependency_topological_order=passed")
     print("catalog_dependency_edge_validation=passed")
