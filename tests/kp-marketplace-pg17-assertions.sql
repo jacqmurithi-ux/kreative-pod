@@ -14,9 +14,9 @@ begin
  c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":2}]'::jsonb,'test@example.invalid',null,0);
  ref:=c->>'reference';
  if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>2 then raise exception 'reservation failed'; end if;
- paid:=public.kp_finalize_paystack_payment(ref,20000,'KES','synthetic-transaction-1',repeat('a',64));
+ paid:=public.kp_process_paystack_webhook('synthetic-event-1','charge.success',ref,20000,'KES','synthetic-transaction-1',repeat('a',64));
  if not paid then raise exception 'payment finalization failed'; end if;
- if not public.kp_finalize_paystack_payment(ref,20000,'KES','synthetic-transaction-1',repeat('a',64)) then raise exception 'idempotent finalization failed'; end if;
+ if not public.kp_process_paystack_webhook('synthetic-event-1','charge.success',ref,20000,'KES','synthetic-transaction-1',repeat('a',64)) then raise exception 'idempotent webhook processing failed'; end if;
  if (select quantity_on_hand from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>3 then raise exception 'sale stock decrement failed'; end if;
  if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>0 then raise exception 'reservation not cleared'; end if;
 
@@ -37,5 +37,26 @@ begin
  if alert is null then raise exception 'alert recovery claim failed'; end if;
  if not public.kp_ops_alert_complete((alert->>'id')::uuid,(alert->>'lease_token')::uuid) then raise exception 'alert completion failed'; end if;
  if (select status from public.kp_ops_alert_outbox where dedupe_key='test-alert-1')<>'delivered' then raise exception 'alert not delivered'; end if;
-end $$;
+-- Exercise private-admin gate, audit writes and two-person refund separation.
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000002');
+insert into private.kp_marketplace_admins(user_id,role,active) values
+ ('00000000-0000-4000-8000-000000000001','finance',true),
+ ('00000000-0000-4000-8000-000000000002','superadmin',true);
+insert into public.kp_payment_reconciliations(case_type,status,amount_kes,provider_reference,details)
+values('late_payment','open',250,'SYNTH-REF','{}'::jsonb) returning id into oid;
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',false);
+perform public.kp_reconcile_payment_case(oid,'review','Reviewed synthetic late payment',null);
+perform public.kp_reconcile_payment_case(oid,'authorize_refund','Refund approved by finance',null);
+begin
+ perform public.kp_reconcile_payment_case(oid,'confirm_refund','Attempt same-user confirmation','SYNTH-REFUND-1');
+ raise exception 'same-admin refund confirmation should have been rejected';
+exception when insufficient_privilege then null;
+end;
+perform set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',false);
+perform public.kp_reconcile_payment_case(oid,'confirm_refund','Independent refund confirmation','SYNTH-REFUND-1');
+perform public.kp_reconcile_payment_case(oid,'resolve','Independent confirmation reconciled',null);
+if (select count(*) from private.kp_marketplace_audit where entity_type='payment_reconciliation' and entity_id=oid)<4 then
+ raise exception 'admin actions were not fully audited';
+end if;
+end $;
 select 'PG17 marketplace transaction assertions passed' as result;
