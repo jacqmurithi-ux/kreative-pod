@@ -39,12 +39,12 @@ with tempfile.TemporaryDirectory() as tmp:
         ("privilege", {"kind":"privilege", "object_type":"relation", "schema":"kp_positive",
                        "object_name":"items", "grantee":"kp_reader", "grantor":"postgres",
                        "privilege":"SELECT", "grantable":False}),
-        ("sequence_owned_by", {"kind":"sequence", "schema":"kp_positive", "name":"owned_seq",
+        ("identity_sequence_owned_by", {"kind":"sequence", "schema":"kp_positive", "name":"identity_seq",
                                "data_type":"bigint", "increment":1, "min":1,
                                "max":9223372036854775807, "start":1, "cache":1,
                                "cycle":False, "acl":"{}",
                                "owned_by":{"schema":"kp_positive", "table":"items",
-                                           "column":"id", "dependency_type":"a"}}),
+                                           "column":"id", "dependency_type":"i"}}),
     ]:
         candidate = tmp / f"{label}.jsonl"
         output = tmp / f"{label}.sql"
@@ -57,5 +57,5 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("generated DDL missing ordinary sequence OWNED BY")
     print("positive_ddl_generation=passed")
     print("ordinary_sequence_ownership_reconstruction=passed")
-    print("unsupported_ownership_acl_role_membership_dependency_sequence_ownership_refusal=passed")
+    print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
