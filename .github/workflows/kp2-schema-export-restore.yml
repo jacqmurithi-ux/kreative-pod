@@ -415,7 +415,7 @@ jobs:
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
           cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
-          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency; do
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency access_method unsupported_catalog; do
             grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
           done
           grep -q '"kind":"role"' /tmp/catalog-a.jsonl
@@ -431,7 +431,7 @@ jobs:
             echo "::error::DDL renderer unexpectedly accepted unsupported fixture objects."
             exit 1
           fi
-          grep -q "DDL generation refused: unsupported catalog kind '" /tmp/ddl-refusal.log
+          grep -q "DDL generation refused: unsupported catalog family '" /tmp/ddl-refusal.log
           test ! -e /tmp/should-not-exist.sql
           sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
       - name: Reject unsafe catalog extraction identities
