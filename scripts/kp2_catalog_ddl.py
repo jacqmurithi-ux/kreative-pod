@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy",
+    "index", "routine", "trigger", "policy", "role", "role_membership",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -70,24 +70,86 @@ def render(records: list[dict]) -> str:
         kind = item["kind"]
         if kind not in SUPPORTED_KINDS:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
-        # Ownership is not reconstructed yet. Refuse even when the target's
-        # default owner might happen to match; silent inheritance is unsafe.
-        if "owner" in item and item["owner"] is not None:
+        # Role ownership is not applicable to role records. Object ownership
+        # remains fail-closed until the dedicated ownership renderer is added.
+        if kind not in ("role", "role_membership") and "owner" in item and item["owner"] is not None:
             raise UnsupportedCatalog(
                 f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
                 "explicit ownership is not yet reconstructable"
             )
         by_kind[kind].append(item)
 
-    # The current snapshot includes these records for inventory/reconciliation,
-    # not as DDL. Role creation, memberships, grants, extension management,
-    # event triggers and database/default ACLs must be implemented before use.
-    for kind in ("role", "role_membership", "default_acl", "database_acl",
-                 "event_trigger", "extension"):
+    # Roles and memberships are supported in this increment. Other catalog
+    # families remain explicitly unsupported.
+    for kind in ("default_acl", "database_acl", "event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
     statements: list[str] = []
+    role_names = set()
+    for role in sorted(by_kind["role"], key=lambda x: x.get("name", "")):
+        name = role.get("name")
+        if not isinstance(name, str) or not name or name in role_names:
+            raise UnsupportedCatalog("role record has missing or duplicate name")
+        role_names.add(name)
+        fields = ("superuser", "inherit", "create_role", "create_database",
+                  "can_login", "replication", "bypass_rls", "connection_limit")
+        if any(field not in role for field in fields):
+            raise UnsupportedCatalog(f"role {name}: incomplete role attributes")
+        if role.get("settings") not in (None, []):
+            raise UnsupportedCatalog(f"role {name}: role settings are not yet reconstructable")
+        attrs = [
+            "SUPERUSER" if role["superuser"] else "NOSUPERUSER",
+            "INHERIT" if role["inherit"] else "NOINHERIT",
+            "CREATEROLE" if role["create_role"] else "NOCREATEROLE",
+            "CREATEDB" if role["create_database"] else "NOCREATEDB",
+            "LOGIN" if role["can_login"] else "NOLOGIN",
+            "REPLICATION" if role["replication"] else "NOREPLICATION",
+            "BYPASSRLS" if role["bypass_rls"] else "NOBYPASSRLS",
+            f"CONNECTION LIMIT {int(role['connection_limit'])}",
+        ]
+        if role.get("managed") is True:
+            statements.append(f"CREATE ROLE {ident(name)} WITH " + " ".join(attrs) + ";")
+        elif role.get("managed") is False:
+            checks = " AND ".join(
+                f"{column} = {str(value).lower()}"
+                for column, value in (
+                    ("rolsuper", role["superuser"]),
+                    ("rolinherit", role["inherit"]),
+                    ("rolcreaterole", role["create_role"]),
+                    ("rolcreatedb", role["create_database"]),
+                    ("rolcanlogin", role["can_login"]),
+                    ("rolreplication", role["replication"]),
+                    ("rolbypassrls", role["bypass_rls"]),
+                    ("rolconnlimit", int(role["connection_limit"])),
+                )
+            )
+            statements.append(
+                f"DO $kp2$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles "
+                f"WHERE rolname = {literal(name)} AND {checks}) THEN "
+                f"RAISE EXCEPTION 'pre-existing role % missing or attributes differ', "
+                f"{literal(name)}; END IF; END $kp2$;"
+            )
+        else:
+            raise UnsupportedCatalog(f"role {name}: explicit managed classification is required")
+
+    for membership in by_kind["role_membership"]:
+        required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
+        if any(field not in membership for field in required):
+            raise UnsupportedCatalog("role membership: incomplete grantor/options record")
+        if membership["granted_role"] == membership["member"]:
+            raise UnsupportedCatalog("role membership: self-membership is invalid")
+        for role_name in (membership["granted_role"], membership["member"], membership["grantor"]):
+            if role_name not in role_names:
+                raise UnsupportedCatalog(f"role membership: role {role_name} lacks classified role record")
+    for membership in sorted(by_kind["role_membership"], key=lambda x: (x["granted_role"], x["member"], x["grantor"])):
+        statements.append(
+            f"GRANT {ident(membership['granted_role'])} TO {ident(membership['member'])} "
+            f"WITH ADMIN {'TRUE' if membership['admin_option'] else 'FALSE'}, "
+            f"INHERIT {'TRUE' if membership['inherit_option'] else 'FALSE'}, "
+            f"SET {'TRUE' if membership['set_option'] else 'FALSE'} "
+            f"GRANTED BY {ident(membership['grantor'])};"
+        )
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
         require_default_acl(obj, f"schema {obj['name']}")
