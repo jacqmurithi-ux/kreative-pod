@@ -2,7 +2,7 @@
 {"kind":"access_method","name":"heap","type":"t","handler":"heap_tableam_handler(internal)"}
 {"kind":"schema","name":"kp_positive","acl":"{}","owner":"kp_positive_owner"}
 {"kind":"type","schema":"kp_positive","name":"item_state","type_kind":"e","definition":["draft","live"],"acl":"{}","owner":"kp_positive_owner"}
-{"kind":"sequence","schema":"kp_positive","name":"item_id_seq","data_type":"bigint","increment":1,"min":1,"max":9223372036854776000,"start":1,"cache":1,"cycle":false,"acl":"{}","owner":"kp_positive_owner"}
+{"kind":"sequence","schema":"kp_positive","name":"item_id_seq","data_type":"bigint","increment":1,"min":1,"max":9223372036854775807,"start":1,"cache":1,"cycle":false,"acl":"{}","owner":"kp_positive_owner"}
 {"kind":"relation","schema":"kp_positive","name":"items","relkind":"r","access_method":"heap","rls_enabled":true,"rls_forced":true,"acl":"{}","owner":"kp_positive_owner"}
 {"kind":"column","schema":"kp_positive","relation":"items","ordinal":1,"name":"id","type":"bigint","not_null":true,"default":"nextval('kp_positive.item_id_seq'::regclass)","acl":"{}"}
 {"kind":"column","schema":"kp_positive","relation":"items","ordinal":2,"name":"state","type":"kp_positive.item_state","not_null":true,"acl":"{}"}
