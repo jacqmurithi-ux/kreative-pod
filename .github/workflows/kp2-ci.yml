@@ -13,6 +13,7 @@ on:
       - 'creator/**'
       - 'supabase/**'
       - 'tests/**'
+      - 'docs/ops/**'
       - '.github/workflows/kp2-ci.yml'
 jobs:
   local-supabase-checkout:
