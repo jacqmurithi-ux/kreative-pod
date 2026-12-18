@@ -584,112 +584,6 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
         append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {obj['schema']}.{obj['name']}")
 
-    # Event triggers are cluster-level objects. Their function must already
-    # exist, take no arguments, and return event_trigger; creation must execute
-    # under the captured superuser owner so ownership is preserved exactly.
-    event_names = set()
-    event_kinds = {"ddl_command_start", "ddl_command_end", "sql_drop", "table_rewrite"}
-    for event in sorted(by_kind["event_trigger"], key=lambda x: x.get("name", "")):
-        name = event.get("name")
-        event_kind = event.get("event")
-        enabled = event.get("enabled")
-        owner = event.get("owner")
-        function_schema = event.get("function_schema")
-        function_name = event.get("function_name")
-        function_args = event.get("function_identity_args")
-        if not isinstance(name, str) or not name or name in event_names:
-            raise UnsupportedCatalog("event trigger: missing or duplicate name")
-        event_names.add(name)
-        if event_kind not in event_kinds:
-            raise UnsupportedCatalog(f"event trigger {name}: unsupported event {event_kind!r}")
-        if enabled not in {"O", "D", "R", "A"}:
-            raise UnsupportedCatalog(f"event trigger {name}: unsupported enabled state {enabled!r}")
-        if not isinstance(owner, str) or owner not in role_by_name:
-            raise UnsupportedCatalog(f"event trigger {name}: owner is missing or unclassified")
-        if role_by_name[owner].get("superuser") is not True:
-            raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
-        if not all(isinstance(v, str) and v for v in (function_schema, function_name)):
-            raise UnsupportedCatalog(f"event trigger {name}: function identity is incomplete")
-        if function_args not in ("", None):
-            raise UnsupportedCatalog(f"event trigger {name}: event-trigger function must take no arguments")
-        function_identity = normalize_identity(f"function {function_schema}.{function_name}()")
-        matching_functions = [
-            routine for routine in by_kind["routine"]
-            if normalize_identity(
-                f"function {routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"
-            ) == function_identity
-        ]
-        if len(matching_functions) != 1:
-            raise UnsupportedCatalog(
-                f"event trigger {name}: referenced function is missing or ambiguous"
-            )
-        function = matching_functions[0]
-        definition = function.get("definition")
-        if not isinstance(definition, str) or not re.search(
-            r"\bRETURNS\s+event_trigger\b", definition, re.IGNORECASE
-        ):
-            raise UnsupportedCatalog(
-                f"event trigger {name}: referenced function does not return event_trigger"
-            )
-        tags = event.get("tags")
-        when_clause = ""
-        if tags is not None:
-            if (not isinstance(tags, list) or not tags
-                    or any(not isinstance(tag, str) or not tag for tag in tags)
-                    or len(set(tags)) != len(tags)):
-                raise UnsupportedCatalog(f"event trigger {name}: tags must be unique non-empty strings")
-            when_clause = " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
-        create = (
-            f"CREATE EVENT TRIGGER {ident(name)} ON {event_kind}"
-            + when_clause
-            + f" EXECUTE FUNCTION {qname(function_schema, function_name)}()"
-        )
-        append_owned(create, owner, f"event trigger {name}")
-        if enabled != "O":
-            state = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[enabled]
-            append_owned(
-                f"ALTER EVENT TRIGGER {ident(name)} {state}",
-                owner, f"event trigger state {name}"
-            )
-
-    for obj in sorted(by_kind["constraint"], key=lambda x: (x["schema"], x["relation"], x["name"])):
-        # Only table constraints are emitted; exclusion constraints and NOT VALID
-        # are retained through pg_get_constraintdef plus explicit validation.
-        if obj.get("type") not in ("p", "u", "f", "c"):
-            raise UnsupportedCatalog(f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}: unsupported type {obj.get('type')!r}")
-        sql = f"ALTER TABLE {qname(obj['schema'], obj['relation'])} ADD CONSTRAINT {ident(obj['name'])} {obj['definition']}"
-        if not obj.get("validated", True):
-            sql += " NOT VALID"
-        rel_owner = relations.get((obj["schema"], obj["relation"]), {}).get("owner")
-        append_owned(sql, rel_owner, f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}")
-
-    for obj in sorted(by_kind["relation"], key=lambda x: (topological_rank.get(normalize_identity(("materialized view " if x.get("relkind") == "m" else "view ") + f"{x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
-        if obj.get("relkind") == "v":
-            definition = obj.get("view_definition")
-            if not definition:
-                raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
-            append_owned(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}", obj.get("owner"), f"view {obj['schema']}.{obj['name']}")
-        elif obj.get("relkind") == "m":
-            definition = obj.get("view_definition")
-            if not definition or type(obj.get("materialized_view_populated")) is not bool:
-                raise UnsupportedCatalog(f"materialized view {obj['schema']}.{obj['name']}: definition/populated state missing")
-            population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
-            append_owned(f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}\n{population}",
-                         obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}")
-
-    # Indexes are created after base relations and materialized views exist.
-    for obj in sorted(by_kind["index"], key=lambda x: (topological_rank.get(normalize_identity(f"index {x['schema']}.{x['name']}"), 10**9), x["schema"], x["name"])):
-        if (obj["schema"], obj["name"]) in constraint_names:
-            continue
-        if not obj.get("valid") or not obj.get("ready"):
-            raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: invalid or not ready")
-        definition = obj.get("definition")
-        if not definition or not definition.upper().startswith("CREATE "):
-            raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: missing CREATE definition")
-        table_owner = relations.get((obj["schema"], obj.get("table")), {}).get("owner")
-        append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
-
-
     for obj in sorted(by_kind["policy"], key=lambda x: (x["schema"], x["table"], x["name"])):
         cmd = {"r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE", "*": "ALL"}.get(obj.get("command"))
         if not cmd:
@@ -843,8 +737,6 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
         if function.get("return_type") != "event_trigger" or function.get("routine_kind") != "f":
             raise UnsupportedCatalog(f"event trigger {name}: referenced routine is not an event_trigger function")
-        if function.get("owner") != owner:
-            raise UnsupportedCatalog(f"event trigger {name}: function owner differs from event trigger owner")
         if enabled not in {"O", "D", "R", "A"}:
             raise UnsupportedCatalog(f"event trigger {name}: invalid enabled state {enabled!r}")
         if tags is not None:
