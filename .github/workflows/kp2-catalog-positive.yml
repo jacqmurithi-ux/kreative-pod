@@ -139,22 +139,10 @@ jobs:
           docker exec kp2-positive-source createdb -U supabase_admin kp_inventory_source
           docker exec kp2-positive-target createdb -U supabase_admin kp_inventory_restored
           docker exec -i kp2-positive-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
-          # Roles and memberships are cluster-wide; bootstrap the target cluster
-          # independently with the same fixture identities before pg_restore.
-          docker exec -i kp2-positive-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE kp_inventory_owner NOLOGIN;
-          CREATE ROLE kp_inventory_reader NOLOGIN;
-          CREATE ROLE kp_inventory_member NOLOGIN;
-          CREATE ROLE kp_inventory_snapshot LOGIN PASSWORD 'fixture_snapshot_password'
-            NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
-          GRANT kp_inventory_reader TO kp_inventory_owner WITH ADMIN OPTION;
-          SET ROLE kp_inventory_owner;
-          GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
-          RESET ROLE;
-          SQL
-          docker exec kp2-positive-source pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp-inventory.dump 2> /tmp/kp-inventory-pg_dump.log
-          docker exec -i kp2-positive-target pg_restore -U supabase_admin -d kp_inventory_restored --exit-on-error < /tmp/kp-inventory.dump
-          docker exec kp2-positive-target psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
+          # Build the same synthetic source baseline independently on each cluster.
+          # The actual KP2-generated DDL restore is exercised in the independent-cluster
+          # rehearsal workflow; this fixture compares snapshotter output without pg_dump.
+          docker exec -i kp2-positive-target psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_source" \
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-source.jsonl
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55442/kp_inventory_restored" \
@@ -170,7 +158,7 @@ jobs:
             grep -q "DDL generation refused:" /tmp/kp-inventory-render-refusal.log
             test ! -e /tmp/kp-inventory-must-not-render.sql
           fi
-          (cd /tmp && sha256sum kp-inventory.dump kp-inventory-source.jsonl kp-inventory-restored.jsonl KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
+          (cd /tmp && sha256sum kp-inventory-source.jsonl kp-inventory-restored.jsonl KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
           cat /tmp/KP2-INVENTORY-SHA256SUMS
       - name: Upload isolated inventory and reconciliation evidence
         if: always()
@@ -179,8 +167,6 @@ jobs:
           name: kp2-full-catalog-inventory-evidence
           if-no-files-found: ignore
           path: |
-            /tmp/kp-inventory.dump
-            /tmp/kp-inventory-pg_dump.log
             /tmp/kp-inventory-source.jsonl
             /tmp/kp-inventory-restored.jsonl
             /tmp/KP2-INVENTORY-SHA256SUMS
