@@ -192,7 +192,7 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     if (lateSuccess.status !== 200) throw new Error(`Late successful payment was not acknowledged: ${lateSuccess.status}`);
     const { data: lateAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateRef).single();
     const { data: lateOrder } = await db.from("kp_orders").select("status").eq("id", expiredAttempt!.order_id).single();
-    const { data: lateCase } = await db.from("kp_payment_reconciliations").select("status,case_type,amount_kes,currency").eq("provider_reference", lateRef).single();
+    const { data: lateCase } = await db.from("kp_payment_reconciliations").select("id,status,case_type,amount_kes,currency").eq("provider_reference", lateRef).single();
     const { data: lateStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", lateVariant).single();
     if (lateAttempt?.status !== "late_succeeded" || lateOrder?.status !== "cancelled" || lateCase?.status !== "pending" || lateCase?.case_type !== "late_success_after_expiry" || lateCase?.amount_kes !== 500 || lateCase?.currency !== "KES" || lateStock?.reserved !== 0 || lateStock?.on_hand !== 3) {
       throw new Error("Late payment was not safely queued without consuming stock or reopening the cancelled order");
