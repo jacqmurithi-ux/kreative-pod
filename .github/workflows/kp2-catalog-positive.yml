@@ -30,40 +30,45 @@ jobs:
         run: |
           set -euo pipefail
           docker pull "$IMAGE"
-          docker run -d --name kp2-positive-pg -e POSTGRES_PASSWORD=local_positive_password \
+          docker run -d --name kp2-positive-source -e POSTGRES_PASSWORD=local_positive_password \
             -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55441:5432 "$IMAGE" \
             postgres -c config_file=/etc/postgresql/postgresql.conf
-          init_complete=false
-          for attempt in $(seq 1 90); do
-            if docker logs kp2-positive-pg 2>&1 | grep -q "PostgreSQL init process complete"; then
-              init_complete=true
-              break
-            fi
-            if [[ "$(docker inspect -f '{{.State.Running}}' kp2-positive-pg)" != "true" ]]; then
-              docker logs kp2-positive-pg
-              echo "::error::Disposable PostgreSQL container exited before initialization completed."
+          docker run -d --name kp2-positive-target -e POSTGRES_PASSWORD=local_positive_password \
+            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres -p 127.0.0.1:55442:5432 "$IMAGE" \
+            postgres -c config_file=/etc/postgresql/postgresql.conf
+          for container in kp2-positive-source kp2-positive-target; do
+            init_complete=false
+            for attempt in $(seq 1 90); do
+              if docker logs "$container" 2>&1 | grep -q "PostgreSQL init process complete"; then
+                init_complete=true
+                break
+              fi
+              if [[ "$(docker inspect -f '{{.State.Running}}' "$container")" != "true" ]]; then
+                docker logs "$container"
+                echo "::error::Disposable PostgreSQL container exited before initialization completed."
+                exit 1
+              fi
+              sleep 2
+            done
+            if [[ "$init_complete" != "true" ]]; then
+              docker logs "$container"
+              echo "::error::Timed out waiting for PostgreSQL initialization to complete."
               exit 1
             fi
-            sleep 2
-          done
-          if [[ "$init_complete" != "true" ]]; then
-            docker logs kp2-positive-pg
-            echo "::error::Timed out waiting for PostgreSQL initialization to complete."
-            exit 1
-          fi
-          ready=false
-          for attempt in $(seq 1 45); do
-            if docker exec kp2-positive-pg pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
-              version="$(docker exec kp2-positive-pg psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "show server_version_num" 2>/dev/null || true)"
-              if [[ "$version" == "170011" ]]; then ready=true; break; fi
+            ready=false
+            for attempt in $(seq 1 45); do
+              if docker exec "$container" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+                version="$(docker exec "$container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "show server_version_num" 2>/dev/null || true)"
+                if [[ "$version" == "170011" ]]; then ready=true; break; fi
+              fi
+              sleep 2
+            done
+            if [[ "$ready" != "true" ]]; then
+              docker logs "$container"
+              echo "::error::PostgreSQL 17.11 did not become ready."
+              exit 1
             fi
-            sleep 2
           done
-          if [[ "$ready" != "true" ]]; then
-            docker logs kp2-positive-pg
-            echo "::error::PostgreSQL 17.11 did not become ready after initialization."
-            exit 1
-          fi
       - name: Verify positive generation and negative refusal cases
         shell: bash
         run: |
@@ -75,10 +80,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker exec kp2-positive-pg createdb -U supabase_admin kp_positive_source
-          docker exec kp2-positive-pg createdb -U supabase_admin kp_positive_restored
-          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
-          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql
+          docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
+          docker exec kp2-positive-target createdb -U supabase_admin kp_positive_restored
+          docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          docker exec -i kp2-positive-target psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql
       - name: Reconcile source and restored object definitions
         shell: bash
         run: |
@@ -121,9 +126,8 @@ jobs:
             FROM pg_policies WHERE schemaname='kp_positive'
           ORDER BY 1;
           SQL
-          for db in kp_positive_source kp_positive_restored; do
-            docker exec -i kp2-positive-pg psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > "/tmp/$db.inventory"
-          done
+          docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > /tmp/kp_positive_source.inventory
+          docker exec -i kp2-positive-target psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > /tmp/kp_positive_restored.inventory
           diff -u /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory
           sha256sum /tmp/kp2-positive.sql /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
           cat /tmp/KP2-POSITIVE-SHA256SUMS
@@ -132,15 +136,15 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
-          docker exec kp2-positive-pg createdb -U supabase_admin kp_inventory_source
-          docker exec kp2-positive-pg createdb -U supabase_admin kp_inventory_restored
-          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
-          docker exec kp2-positive-pg pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp-inventory.dump 2> /tmp/kp-inventory-pg_dump.log
-          docker exec -i kp2-positive-pg pg_restore -U supabase_admin -d kp_inventory_restored --exit-on-error < /tmp/kp-inventory.dump
-          docker exec kp2-positive-pg psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
+          docker exec kp2-positive-source createdb -U supabase_admin kp_inventory_source
+          docker exec kp2-positive-target createdb -U supabase_admin kp_inventory_restored
+          docker exec -i kp2-positive-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
+          docker exec kp2-positive-source pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp-inventory.dump 2> /tmp/kp-inventory-pg_dump.log
+          docker exec -i kp2-positive-target pg_restore -U supabase_admin -d kp_inventory_restored --exit-on-error < /tmp/kp-inventory.dump
+          docker exec kp2-positive-target psql -U supabase_admin -d kp_inventory_restored -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
           DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_source" \
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-source.jsonl
-          DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55441/kp_inventory_restored" \
+          DATABASE_URL="postgresql://kp_inventory_snapshot:fixture_snapshot_password@127.0.0.1:55442/kp_inventory_restored" \
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-restored.jsonl
           python tests/catalog-export/test-catalog-inventory.py \
             /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl /tmp/KP2-CANONICAL-INVENTORY.sha256
@@ -171,7 +175,9 @@ jobs:
             /tmp/kp-inventory-render-refusal.log
       - name: Capture disposable database logs on failure
         if: failure()
-        run: docker logs kp2-positive-pg || true
+        run: |
+          docker logs kp2-positive-source || true
+          docker logs kp2-positive-target || true
       - name: Stop isolated database
         if: always()
-        run: docker rm -f kp2-positive-pg >/dev/null 2>&1 || true
+        run: docker rm -f kp2-positive-source kp2-positive-target >/dev/null 2>&1 || true
