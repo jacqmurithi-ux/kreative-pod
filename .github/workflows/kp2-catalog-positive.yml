@@ -5,6 +5,7 @@ on:
     paths:
       - "scripts/kp2_catalog_ddl.py"
       - "tests/catalog-export/positive*"
+      - "tests/catalog-export/role-restoration-plan.sql"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
   pull_request:
@@ -57,7 +58,14 @@ jobs:
               > "/tmp/$cluster.roles"
           done
           diff -u /tmp/source.roles /tmp/restore.roles
+          for cluster in source restore; do
+            docker exec "kp2-positive-$cluster" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
+              "SELECT gr.rolname || ':' || mb.rolname || ':' || m.admin_option || ':' || m.inherit_option || ':' || m.set_option || ':' || go.rolname FROM pg_auth_members m JOIN pg_roles gr ON gr.oid=m.roleid JOIN pg_roles mb ON mb.oid=m.member JOIN pg_roles go ON go.oid=m.grantor WHERE gr.rolname LIKE 'kp_fixture_%' ORDER BY 1" \
+              > "/tmp/$cluster.memberships"
+          done
+          diff -u /tmp/source.memberships /tmp/restore.memberships
           echo "independent_role_catalog_plan=matched"
+          echo "role_membership_options_and_grantors=matched"
       - name: Verify positive generation and negative refusal cases
         shell: bash
         run: |
@@ -119,7 +127,7 @@ jobs:
             docker exec -i "kp2-positive-$([ "$db" = "kp_positive_source" ] && echo source || echo restore)" psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > "/tmp/$db.inventory"
           done
           diff -u /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory
-          sha256sum /tmp/kp2-positive.sql /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
+          sha256sum /tmp/kp2-positive.sql /tmp/kp2_positive_source.inventory /tmp/kp2_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
           cat /tmp/KP2-POSITIVE-SHA256SUMS
       - name: Stop isolated database
         if: always()
