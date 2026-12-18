@@ -26,9 +26,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
     for label, extra in [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
-        ("ACL", {"kind":"privilege", "object_type":"schema", "schema":"kp_positive",
-                 "object_name":"kp_positive", "grantee":"PUBLIC", "grantor":"postgres",
-                 "privilege":"USAGE", "grantable":False}),
+        ("ACL", {"kind":"schema", "name":"kp_acl", "acl":"{kp_acl=UC/kp_acl}"}),
         ("dependency", {"kind":"dependency", "object_type":"type", "object_schema":"kp_positive",
                         "object_name":"item_state", "referenced_type":"schema",
                         "referenced_schema":"kp_positive", "referenced_name":"kp_positive",
@@ -58,5 +56,6 @@ with tempfile.TemporaryDirectory() as tmp:
     print("positive_ddl_generation=passed")
     print("ordinary_sequence_ownership_reconstruction=passed")
     print("role_membership_and_object_owner_reconstruction=passed")
+    print("explicit_acl_fail_closed=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
