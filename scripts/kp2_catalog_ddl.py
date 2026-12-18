@@ -160,7 +160,7 @@ def validate_acl_coverage(by_kind: dict[str, list[dict]]) -> None:
         for obj in by_kind.get(kind, []):
             acl = obj.get("acl")
             if acl not in (None, "{}", []):
-                schema = obj.get("schema")
+                schema = obj.get("name") if kind == "schema" else obj.get("schema")
                 name = obj.get("relation") if kind == "column" else obj.get("name")
                 subobject = obj.get("name") if kind == "column" else None
                 if not any(p.get("object_type") == kind and p.get("schema") == schema
@@ -173,7 +173,8 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
     owners: dict[tuple[str, str, str, str], str] = {}
     for kind in ("schema", "type", "sequence", "relation", "routine"):
         for obj in by_kind.get(kind, []):
-            owners[(kind, obj.get("schema", ""), obj.get("name", ""), "")] = obj.get("owner")
+            schema_key = obj.get("name", "") if kind == "schema" else obj.get("schema", "")
+            owners[(kind, schema_key, obj.get("name", ""), "")] = obj.get("owner")
     for col in by_kind.get("column", []):
         rel = next((r for r in by_kind.get("relation", [])
                     if r.get("schema") == col.get("schema") and r.get("name") == col.get("relation")), None)
