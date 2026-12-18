@@ -29,8 +29,10 @@ jobs:
           node --check creator/supabase-client.js
           node --check creator/apply.js
           node --check creator/dashboard.js
-      - name: Type-check checkout Edge Function
-        run: deno check supabase/functions/checkout/index.ts
+      - name: Type-check checkout and expiry Edge Functions
+        run: |
+          deno check supabase/functions/checkout/index.ts
+          deno check supabase/functions/checkout-expiry/index.ts
       - name: Start isolated local Supabase stack
         run: supabase start
       - name: Apply full migration to local Supabase PostgreSQL 17
@@ -47,6 +49,7 @@ jobs:
         env:
           PAYSTACK_SECRET_KEY: sk_test_local_integration
           PAYSTACK_WEBHOOK_SECRET: whsec_local_integration
+          KP_EXPIRY_JOB_SECRET: local_expiry_job_secret
           PAYSTACK_API_BASE_URL: http://127.0.0.1:9199
           KP_ALLOWED_ORIGIN: http://127.0.0.1:5500
           KP_CHECKOUT_CALLBACK_URL: http://127.0.0.1:5500/checkout-return.html
