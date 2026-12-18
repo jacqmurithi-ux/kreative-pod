@@ -90,8 +90,11 @@ routines AS (
     'acl',coalesce(p.proacl::text,'{}')) AS item
   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
   JOIN pg_language l ON l.oid=p.prolang
-  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-    AND n.nspname NOT IN ('auth','storage')
+  WHERE (
+      (n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+       AND n.nspname NOT IN ('auth','storage'))
+      OR EXISTS (SELECT 1 FROM pg_event_trigger et WHERE et.evtfoid=p.oid)
+    )
     AND p.prokind IN ('f','p')
 ),
 triggers AS (
