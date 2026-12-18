@@ -88,16 +88,11 @@ jobs:
             ORDER BY e.evtname
           " > /tmp/kp2-membership-event-triggers.before
           cat /tmp/kp2-membership-event-triggers.before
-          # This cluster tests role semantics only. Disable the Supabase image's
-          # baseline event triggers so they cannot intercept CREATE ROLE/GRANT.
-          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "
-            DO \$kp2disable\$ DECLARE trigger_row record;
-            BEGIN
-              FOR trigger_row IN SELECT evtname FROM pg_event_trigger LOOP
-                EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', trigger_row.evtname);
-              END LOOP;
-            END \$kp2disable\$;
-          "
+          # This cluster tests role semantics only. Disable the six baseline
+          # event triggers shipped by the pinned Supabase PostgreSQL image.
+          for trigger_name in issue_graphql_placeholder issue_pg_cron_access issue_pg_graphql_access issue_pg_net_access pgrst_ddl_watch pgrst_drop_watch; do
+            docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER EVENT TRIGGER \"$trigger_name\" DISABLE"
+          done
           docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -Atc "
             SELECT evtname || '|' || evtenabled FROM pg_event_trigger ORDER BY evtname
           " > /tmp/kp2-membership-event-triggers.disabled
