@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -173,6 +173,21 @@ def render(records: list[dict]) -> str:
         if owner_role is None or owner_role.get("superuser") is not True:
             raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
         event_names.append(name)
+    manifest_records = by_kind["snapshot_manifest"]
+    if len(manifest_records) > 1:
+        raise UnsupportedCatalog("snapshot manifest: duplicate records")
+    if manifest_records:
+        manifest = manifest_records[0]
+        if manifest.get("format_version") != 1:
+            raise UnsupportedCatalog("snapshot manifest: unsupported format version")
+        families = manifest.get("complete_families")
+        if not isinstance(families, list) or any(not isinstance(x, str) or not x for x in families):
+            raise UnsupportedCatalog("snapshot manifest: complete_families must be a non-empty-string array")
+        if len(families) != len(set(families)):
+            raise UnsupportedCatalog("snapshot manifest: duplicate complete family")
+        if "event_trigger" not in families:
+            raise UnsupportedCatalog("snapshot manifest: event_trigger family is not marked complete")
+
     inventory_markers = by_kind["event_trigger_inventory"]
     if len(inventory_markers) > 1:
         raise UnsupportedCatalog("event trigger inventory: duplicate completeness markers")
