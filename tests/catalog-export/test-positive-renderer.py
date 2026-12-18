@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
         source.read_text()
         + json.dumps({"kind":"unsupported_catalog","family":"foreign_table",
                       "identity":"external.remote_rows",
-                      "reason":"foreign table DDL is not supported"}) + "\\n"
+                      "reason":"foreign table DDL is not supported"}) + "\n"
     )
     unsupported_catalog_run = subprocess.run(
         [sys.executable, str(renderer), "--input", str(unsupported_catalog_input),
