@@ -46,6 +46,33 @@ with tempfile.TemporaryDirectory() as tmp:
                                   "--output", str(output)], text=True, capture_output=True)
         if refused.returncode != 2 or output.exists() or "DDL generation refused:" not in refused.stderr:
             raise SystemExit(f"{label} case did not fail closed cleanly: rc={refused.returncode}, stderr={refused.stderr!r}")
+    role_records = [
+        {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"role","name":"kp2_test_member","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"role","name":"postgres","managed":False,"superuser":True,"inherit":True,"create_role":True,"create_database":True,"can_login":True,"replication":True,"bypass_rls":True,"connection_limit":-1,"settings":[]},
+        {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"postgres","admin_option":True,"inherit_option":True,"set_option":True},
+        {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":False,"inherit_option":True,"set_option":True},
+    ]
+    role_input = tmp / "roles.jsonl"
+    role_output = tmp / "roles.sql"
+    role_input.write_text("\\n".join(json.dumps(x) for x in role_records) + "\\n")
+    role_run = subprocess.run([sys.executable, str(renderer), "--input", str(role_input),
+                               "--output", str(role_output)], text=True, capture_output=True)
+    if role_run.returncode != 0:
+        raise SystemExit(f"role DDL generation failed: {role_run.stderr}")
+    role_sql = role_output.read_text()
+    for token in ('CREATE ROLE "kp2_test_owner"', 'GRANTED BY "postgres"',
+                  'GRANTED BY "kp2_test_owner"', 'ADMIN TRUE', 'INHERIT TRUE', 'SET TRUE'):
+        if token not in role_sql:
+            raise SystemExit(f"role DDL missing expected token: {token}")
+    unclassified = tmp / "unclassified.jsonl"
+    unclassified.write_text(json.dumps({k:v for k,v in role_records[0].items() if k != "managed"}) + "\\n")
+    refused = subprocess.run([sys.executable, str(renderer), "--input", str(unclassified),
+                              "--output", str(tmp / "unclassified.sql")], text=True, capture_output=True)
+    if refused.returncode != 2:
+        raise SystemExit("unclassified role did not fail closed")
+    print("role_membership_ddl_generation=passed")
     print("positive_ddl_generation=passed")
     print("unsupported_catalog_family_refusal=passed")
     print("partial_output_absence=passed")
