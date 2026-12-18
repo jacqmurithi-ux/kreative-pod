@@ -74,6 +74,12 @@ with tempfile.TemporaryDirectory() as temp:
     render_case(root, "event-duplicate-tags", [owner, schema, function, bad_tags], expected=2)
     bad_event = dict(event, event="login")
     render_case(root, "event-unsupported-kind", [owner, schema, function, bad_event], expected=2)
+    bad_state = dict(event, enabled="X")
+    render_case(root, "event-unsupported-state", [owner, schema, function, bad_state], expected=2)
+    bad_args = dict(event, function_identity_args="text")
+    render_case(root, "event-function-with-arguments", [owner, schema, function, bad_args], expected=2)
+    duplicate_name = dict(event, event="sql_drop")
+    render_case(root, "event-duplicate-name", [owner, schema, function, event, duplicate_name], expected=2)
 
     extension_schema = dict(schema, name="extensions")
     extension = {
