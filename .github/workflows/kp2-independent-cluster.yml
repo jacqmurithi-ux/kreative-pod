@@ -3,6 +3,7 @@ on:
   push:
     branches: [feat/catalog-schema-exporter-fixture]
     paths:
+      - "tests/catalog-export/**"
       - "scripts/kp2_catalog_snapshot.py"
       - "tests/catalog-export/inventory-fixture.sql"
       - "tests/catalog-export/test-catalog-inventory.py"
@@ -19,6 +20,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "tests/catalog-export/**"
       - "scripts/kp2_catalog_snapshot.py"
       - "tests/catalog-export/inventory-fixture.sql"
       - "tests/catalog-export/test-catalog-inventory.py"
