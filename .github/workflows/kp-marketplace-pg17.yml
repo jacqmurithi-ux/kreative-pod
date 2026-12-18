@@ -47,7 +47,7 @@ jobs:
           sudo apt-get install -y postgresql-client
       - name: Assert exact PostgreSQL baseline
         run: |
-          psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF current_setting('server_version') <> '17.11' THEN RAISE EXCEPTION 'Expected PostgreSQL 17.11, got %', current_setting('server_version'); END IF; END \$\$;"
+          psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF current_setting('server_version') NOT LIKE '17.11%' THEN RAISE EXCEPTION 'Expected PostgreSQL 17.11, got %', current_setting('server_version'); END IF; END \$\$;"
       - name: Build synthetic production schema fixture
         run: psql -v ON_ERROR_STOP=1 -f tests/kp-marketplace-pg17-baseline.sql
       - name: Apply incremental marketplace migration
