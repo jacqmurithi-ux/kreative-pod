@@ -1,4 +1,5 @@
 {"kind":"role","name":"kp_positive_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+{"kind":"access_method","name":"heap","type":"t","handler":"heap_tableam_handler(internal)"}
 {"kind":"schema","name":"kp_positive","acl":"{}","owner":"kp_positive_owner"}
 {"kind":"type","schema":"kp_positive","name":"item_state","type_kind":"e","definition":["draft","live"],"acl":"{}","owner":"kp_positive_owner"}
 {"kind":"sequence","schema":"kp_positive","name":"item_id_seq","data_type":"bigint","increment":1,"min":1,"max":9223372036854776000,"start":1,"cache":1,"cycle":false,"acl":"{}","owner":"kp_positive_owner"}
