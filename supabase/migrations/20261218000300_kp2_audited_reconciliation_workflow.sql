@@ -55,7 +55,7 @@ begin
   select admin_role into v_role
   from public.kp_marketplace_admins
   where user_id=auth.uid();
-  if v_role not in ('finance','operations','superadmin') then raise exception 'Finance or operations administrator access required' using errcode='42501'; end if;
+  if v_role is null or v_role not in ('finance','operations','superadmin') then raise exception 'Finance or operations administrator access required' using errcode='42501'; end if;
   if p_status is not null and p_status not in ('pending','under_review','refund_required','refund_initiated','refunded','fulfilment_authorized','fulfilled','closed') then
     raise exception 'Invalid reconciliation status';
   end if;
@@ -113,7 +113,7 @@ begin
   if p_note is null or length(trim(p_note)) < 10 or length(trim(p_note)) > 1000 then
     raise exception 'A resolution note of 10 to 1000 characters is required';
   end if;
-  if p_action not in ('review','authorize_refund','confirm_refund','authorize_fulfilment') then
+  if p_action is null or p_action not in ('review','authorize_refund','confirm_refund','authorize_fulfilment') then
     raise exception 'Unsupported reconciliation action';
   end if;
 
