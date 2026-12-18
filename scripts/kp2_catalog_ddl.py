@@ -113,14 +113,13 @@ def render(records: list[dict]) -> str:
         if not isinstance(settings, list) or any(not isinstance(x, str) or "=" not in x for x in settings):
             raise UnsupportedCatalog(f"role {name}: settings must be key=value strings")
         setting_names = set()
+        parsed_settings = []
         for setting in settings:
             parameter, value = setting.split("=", 1)
             if not parameter or parameter in setting_names:
                 raise UnsupportedCatalog(f"role {name}: empty or duplicate setting name")
             setting_names.add(parameter)
-            statements.append(
-                f"ALTER ROLE {ident(name)} SET {ident(parameter)} TO {literal(value)};"
-            )
+            parsed_settings.append((parameter, value))
         attrs = [
             "SUPERUSER" if role["superuser"] else "NOSUPERUSER",
             "INHERIT" if role["inherit"] else "NOINHERIT",
@@ -155,6 +154,10 @@ def render(records: list[dict]) -> str:
             )
         else:
             raise UnsupportedCatalog(f"role {name}: explicit managed classification is required")
+        for parameter, value in parsed_settings:
+            statements.append(
+                f"ALTER ROLE {ident(name)} SET {ident(parameter)} TO {literal(value)};"
+            )
 
     role_by_name = {role["name"]: role for role in by_kind["role"]}
 
