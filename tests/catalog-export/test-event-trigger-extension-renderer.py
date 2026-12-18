@@ -36,17 +36,6 @@ event = {
     "function_name": "ddl_hook", "function_identity_args": "",
 }
 
-event_dependency = {
-    "kind": "dependency", "object_type": "event trigger",
-    "object_schema": None, "object_name": "ddl_hook_start",
-    "object_identity": "ddl_hook_start", "object_sub_id": 0,
-    "referenced_type": "function", "referenced_schema": "kp_event",
-    "referenced_name": "ddl_hook",
-    "referenced_identity": "kp_event.ddl_hook()",
-    "referenced_sub_id": 0, "dependency_type": "n",
-    "object_captured": True, "referenced_captured": True,
-}
-
 def event_dependency(event):
     return {
         "kind": "dependency", "object_type": "event trigger",
@@ -86,7 +75,7 @@ def render_case(root, label, records, expected=0, tokens=(), include_event_depen
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    sql = render_case(root, "event-trigger-positive", [owner, function_owner, schema, function, event, event_dependency], tokens=(
+    sql = render_case(root, "event-trigger-positive", [owner, function_owner, schema, function, event], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
         'CREATE EVENT TRIGGER "ddl_hook_start" ON ddl_command_start',
         "WHEN TAG IN (''CREATE TABLE'', ''ALTER TABLE'')",
