@@ -147,6 +147,22 @@ begin
     if v_case.authorized_by=v_actor then raise exception 'Refund confirmation requires a different administrator from the authoriser'; end if;
     v_refund_ref := nullif(trim(coalesce(p_provider_refund_reference,'')),'');
     if v_refund_ref is null or length(v_refund_ref)>200 then raise exception 'A valid Paystack refund reference is required'; end if;
+    update public.kp_payment_attempts
+      set status='reversed'
+      where id=v_case.payment_attempt_id and status='late_succeeded';
+    get diagnostics v_updated = row_count;
+    if v_updated <> 1 then raise exception 'Late-success payment attempt is not eligible for refund confirmation'; end if;
+
+    update public.kp_orders set status='refunded'
+      where id=v_case.order_id and status='cancelled';
+    get diagnostics v_updated = row_count;
+    if v_updated <> 1 then raise exception 'Cancelled parent order is not eligible for refund confirmation'; end if;
+
+    update public.kp_creator_orders set status='refunded'
+      where order_id=v_case.order_id and status='cancelled';
+    get diagnostics v_updated = row_count;
+    if v_updated < 1 then raise exception 'No cancelled creator orders were available to mark refunded'; end if;
+
     update public.kp_payment_reconciliations
       set status='refunded',provider_refund_reference=v_refund_ref,
           resolution_note=trim(p_note),resolved_by=v_actor,resolved_at=now(),updated_at=now()
