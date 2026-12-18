@@ -171,7 +171,7 @@ begin
  for v_item in select value from jsonb_array_elements(p_items) order by (value->>'variant_id')::uuid loop
    v_variant:=(v_item->>'variant_id')::uuid; v_qty:=(v_item->>'quantity')::integer;
    if v_qty not between 1 and 20 then raise exception 'invalid item quantity' using errcode='22023'; end if;
-   if exists(select 1 from jsonb_array_elements(p_items) x where x->>'variant_id'=v_variant::text group by x->>'variant_id' having count(*)>1) then raise exception 'duplicate variant lines are not allowed' using errcode='22023'; end if;
+   if exists(select 1 from jsonb_array_elements(p_items) as x(value) where x.value->>'variant_id'=v_variant::text group by x.value->>'variant_id' having count(*)>1) then raise exception 'duplicate variant lines are not allowed' using errcode='22023'; end if;
    select v.product_id,v.creator_id,coalesce(v.price_override_kes,p.price_kes),p.title,
           jsonb_build_object('size',v.size_label,'color',v.color_label,'attributes',v.attributes)
      into v_product,v_creator,v_price,v_title,v_snapshot
@@ -214,9 +214,11 @@ create or replace function public.kp_cancel_unpaid_checkout(p_reference text)
 returns boolean language plpgsql security definer set search_path='' as $$
 declare v_order uuid; v_status text; r record;
 begin
- select pa.order_id,o.status into v_order,v_status from public.kp_payment_attempts pa join public.kp_orders o on o.id=pa.order_id
- where pa.provider_reference=p_reference for update of o,pa;
+ select order_id into v_order from public.kp_payment_attempts where provider_reference=p_reference;
  if not found then return false; end if;
+ select status into v_status from public.kp_orders where id=v_order for update;
+ if not found then return false; end if;
+ perform 1 from public.kp_payment_attempts where provider_reference=p_reference and order_id=v_order for update;
  if v_status<>'awaiting_payment' then return false; end if;
  for r in select oi.variant_id,sum(oi.quantity)::integer qty from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id where co.order_id=v_order group by oi.variant_id order by oi.variant_id loop
   update public.kp_variant_inventory set quantity_reserved=quantity_reserved-r.qty,updated_at=now() where variant_id=r.variant_id and quantity_reserved>=r.qty;
@@ -231,11 +233,13 @@ end $$;
 
 create or replace function public.kp_finalize_paystack_payment(p_reference text,p_amount_minor bigint,p_currency text,p_provider_transaction_id text,p_payload_sha256 text)
 returns boolean language plpgsql security definer set search_path='' as $$
-declare v_attempt public.kp_payment_attempts%rowtype; v_order public.kp_orders%rowtype; r record;
+declare v_attempt public.kp_payment_attempts%rowtype; v_order public.kp_orders%rowtype; v_order_id uuid; r record;
 begin
- select * into v_attempt from public.kp_payment_attempts where provider_reference=p_reference for update;
+ select order_id into v_order_id from public.kp_payment_attempts where provider_reference=p_reference;
  if not found then raise exception 'payment attempt not found' using errcode='P0002'; end if;
- select * into v_order from public.kp_orders where id=v_attempt.order_id for update;
+ select * into v_order from public.kp_orders where id=v_order_id for update;
+ if not found then raise exception 'order not found' using errcode='P0002'; end if;
+ select * into v_attempt from public.kp_payment_attempts where provider_reference=p_reference and order_id=v_order_id for update;
  if p_currency<>'KES' or p_amount_minor<>v_attempt.amount_kes*100 then
   insert into public.kp_payment_reconciliations(order_id,payment_attempt_id,case_type,status,amount_kes,provider_reference,details)
   values(v_order.id,v_attempt.id,'amount_mismatch','open',v_attempt.amount_kes,p_reference,jsonb_build_object('provider_amount_minor',p_amount_minor,'currency',p_currency));
