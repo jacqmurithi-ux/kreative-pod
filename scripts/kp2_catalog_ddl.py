@@ -238,7 +238,7 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             if typ == "column" and not subobject:
                 raise UnsupportedCatalog(f"column privilege {schema}.{name}: subobject missing")
         grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
-        grants.append((p, f"GRANT {privilege_sql} {target} TO {to_sql}{grant_option} GRANTED BY {ident(grantor)};"))
+        grants.append((p, f"SET ROLE {ident(grantor)}; GRANT {privilege_sql} {target} TO {to_sql}{grant_option} GRANTED BY {ident(grantor)}; RESET ROLE;"))
 
     # Build a grant-option DAG per exact object and privilege. Every delegated
     # grant must follow a grant-option ACL entry held by its grantor.
