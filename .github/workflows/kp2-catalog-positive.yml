@@ -4,7 +4,10 @@ on:
     branches: [main]
     paths:
       - "scripts/kp2_catalog_ddl.py"
-      - "tests/catalog-export/positive*"\n      - "tests/catalog-export/inventory-fixture.sql"\n      - "tests/catalog-export/test-catalog-inventory.py"\n      - "scripts/kp2_catalog_snapshot.py"
+      - "tests/catalog-export/positive*"
+      - "tests/catalog-export/inventory-fixture.sql"
+      - "tests/catalog-export/test-catalog-inventory.py"
+      - "scripts/kp2_catalog_snapshot.py"
       - "tests/catalog-export/test-positive-renderer.py"
       - ".github/workflows/kp2-catalog-positive.yml"
 permissions:
