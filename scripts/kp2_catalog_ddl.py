@@ -63,8 +63,13 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
         raise UnsupportedCatalog("role record has an empty name")
     for role in sorted(roles, key=lambda x: x["name"]):
         name = role["name"]
-        if role.get("connection_limit", -1) != -1 or role.get("settings") not in (None, []):
-            raise UnsupportedCatalog(f"role {name}: connection limits or role settings are unsupported")
+        connection_limit = role.get("connection_limit", -1)
+        settings = role.get("settings") or []
+        if not isinstance(connection_limit, int) or not isinstance(settings, list):
+            raise UnsupportedCatalog(f"role {name}: malformed connection_limit or settings")
+        if any(not isinstance(setting, str) or "=" not in setting or not setting.split("=",1)[0] for setting in settings):
+            raise UnsupportedCatalog(f"role {name}: malformed role setting record")
+        settings_sql = "ARRAY[" + ", ".join(literal(setting) for setting in settings) + "]::text[]" if settings else "ARRAY[]::text[]"
         attrs = {
             "rolsuper": bool(role.get("superuser")),
             "rolinherit": bool(role.get("inherit", True)),
@@ -74,7 +79,7 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
             "rolreplication": bool(role.get("replication")),
             "rolbypassrls": bool(role.get("bypass_rls")),
         }
-        safe_create = not any(attrs[k] for k in ("rolsuper","rolcreaterole","rolcreatedb","rolcanlogin","rolreplication","rolbypassrls"))
+        safe_create = connection_limit == -1 and not settings and not any(attrs[k] for k in ("rolsuper","rolcreaterole","rolcreatedb","rolcanlogin","rolreplication","rolbypassrls"))
         options = " ".join([
             "SUPERUSER" if attrs["rolsuper"] else "NOSUPERUSER",
             "INHERIT" if attrs["rolinherit"] else "NOINHERIT",
@@ -88,9 +93,11 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
             statements.append(
                 "DO $kp_role$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="
                 + literal(name) + ") THEN CREATE ROLE " + ident(name) + " " + options
-                + "; END IF; END $kp_role$;"
+                + " CONNECTION LIMIT -1; END IF; END $kp_role$;"
             )
         checks = " AND ".join(f"{k} IS {'TRUE' if v else 'FALSE'}" for k,v in attrs.items())
+        checks += f" AND rolconnlimit = {connection_limit}"
+        checks += f" AND COALESCE(rolconfig, ARRAY[]::text[]) = {settings_sql}"
         statements.append(
             "DO $kp_role_check$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname="
             + literal(name) + " AND " + checks + ") THEN RAISE EXCEPTION "
@@ -101,7 +108,7 @@ def render_roles(roles: list[dict], memberships: list[dict]) -> list[str]:
         granted, member, grantor = m.get("granted_role"), m.get("member"), m.get("grantor")
         if not all(isinstance(x,str) and x for x in (granted,member,grantor)):
             raise UnsupportedCatalog("role membership missing granted_role, member, or grantor")
-        if not {granted,member}.issubset(known) or grantor not in known and grantor != "postgres":
+        if not {granted,member,grantor}.issubset(known):
             raise UnsupportedCatalog(f"role membership {granted} -> {member}: referenced role missing")
         opts = (["ADMIN OPTION"] if m.get("admin_option") else [])
         opts += ["INHERIT " + ("TRUE" if m.get("inherit_option",True) else "FALSE"),
