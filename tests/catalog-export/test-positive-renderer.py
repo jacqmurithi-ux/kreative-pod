@@ -32,6 +32,42 @@ with tempfile.TemporaryDirectory() as tmp:
         print("positive_fixture_record_kinds=" + ",".join(kinds))
         print("positive_fixture_record_count=" + str(len(records)))
         raise SystemExit(f"generated DDL missing expected statements: {missing}\\n--- generated SQL ---\\n{sql}")
+    # A domain default that calls a function is a cross-family dependency.
+    # The function must be emitted before CREATE DOMAIN, even though types
+    # historically occupied an earlier fixed SQL phase than routines.
+    graph_records = [dict(item) for item in records]
+    graph_records.extend([
+        {"kind":"routine","schema":"kp_positive","name":"domain_default","identity_args":"",
+         "return_type":"text","routine_kind":"f",
+         "definition":"CREATE OR REPLACE FUNCTION kp_positive.domain_default() RETURNS text LANGUAGE sql AS $f$ SELECT 'ok'::text $f$",
+         "owner":"kp_positive_owner"},
+        {"kind":"type","schema":"kp_positive","name":"domain_with_function","type_kind":"d",
+         "definition":{"base":"text","default":"kp_positive.domain_default()","not_null":False,"domain_constraints":[]},
+         "acl":"{}","owner":"kp_positive_owner"},
+        {"kind":"dependency","object_type":"type","object_schema":"kp_positive",
+         "object_name":"domain_with_function","object_identity":"kp_positive.domain_with_function",
+         "object_sub_id":0,"referenced_type":"function","referenced_schema":"kp_positive",
+         "referenced_name":"domain_default","referenced_identity":"kp_positive.domain_default()",
+         "referenced_sub_id":0,"dependency_type":"n","object_captured":True,"referenced_captured":True},
+    ])
+    graph_input = tmp / "cross-family-dependency.jsonl"
+    graph_output = tmp / "cross-family-dependency.sql"
+    graph_input.write_text("\n".join(json.dumps(item) for item in graph_records) + "\n")
+    graph_run = subprocess.run([sys.executable, str(renderer), "--input", str(graph_input),
+        "--output", str(graph_output)], text=True, capture_output=True)
+    if graph_run.returncode != 0:
+        raise SystemExit(f"cross-family dependency rendering failed: {graph_run.stderr}")
+    graph_sql = graph_output.read_text()
+    function_position = graph_sql.index("CREATE OR REPLACE FUNCTION kp_positive.domain_default()")
+    domain_position = graph_sql.index('CREATE DOMAIN "kp_positive"."domain_with_function"')
+    if function_position >= domain_position:
+        raise SystemExit(
+            "dependency scheduler emitted a domain before its function prerequisite: "
+            f"function={function_position}, domain={domain_position}"
+        )
+    if "-- KP2-EXECUTION-ORDER" not in graph_sql or "global_graph_order=passed" not in graph_sql:
+        raise SystemExit("generated SQL omitted executable dependency-order evidence")
+
     # Full snapshots must surface known unsupported catalog families with
     # a precise refusal and no partial SQL output.
     unsupported_catalog_input = tmp / "unsupported-catalog.jsonl"
