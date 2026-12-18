@@ -16,7 +16,7 @@ role = {
 base = [
     role,
     {"kind": "schema", "name": "kp_adv", "owner": "kp_adv_owner", "acl": "{}"},
-    {"kind": "access_method", "name": "heap", "type": "t", "handler": None},
+    {"kind": "access_method", "name": "heap", "type": "t", "handler": "heap_tableam_handler(internal)"},
     {"kind": "type", "schema": "kp_adv", "name": "job_label", "owner": "kp_adv_owner",
      "type_kind": "c", "acl": "{}",
      "definition": [{"name": "code", "type": "text", "collation": None},
@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as temp:
         'GENERATED ALWAYS AS (base * 2) STORED',
         "FROM pg_am am WHERE am.amname='heap'",
         "actual_type IS DISTINCT FROM 't'",
-        "actual_handler IS DISTINCT FROM NULL::text",
+        "actual_handler IS DISTINCT FROM 'heap_tableam_handler(internal)'",
     ]
     for token in required:
         if token not in sql:
