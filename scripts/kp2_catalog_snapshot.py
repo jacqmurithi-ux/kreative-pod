@@ -475,13 +475,6 @@ unsupported_catalog AS (
   WHERE child.relispartition IS FALSE AND parent.relispartition IS FALSE
     AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
-  UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_access_method',
-    'identity',a.amname,'reason','custom table or index access methods are not reconstructed') AS item
-  FROM pg_am a
-  WHERE a.amname NOT IN ('heap','btree','hash','gist','gin','spgist','brin')
-    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_am'::regclass
-      AND d.objid=a.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
 ),
 captured_objects AS (
   SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
