@@ -26,9 +26,11 @@ with tempfile.TemporaryDirectory() as tmp:
         kinds = sorted({record.get("kind") for record in records})
         print("positive_fixture_record_kinds=" + ",".join(kinds), file=sys.stderr)
         print("positive_fixture_record_count=" + str(len(records)), file=sys.stderr)
-        print("generated_positive_ddl_begin", file=sys.stderr)
-        print(sql, file=sys.stderr)
-        print("generated_positive_ddl_end", file=sys.stderr)
+        print("generated_positive_ddl_begin")
+        print(sql)
+        print("generated_positive_ddl_end")
+        print("positive_fixture_record_kinds=" + ",".join(kinds))
+        print("positive_fixture_record_count=" + str(len(records)))
         raise SystemExit(f"generated DDL missing expected statements: {missing}\\n--- generated SQL ---\\n{sql}")
     unsupported_records = [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
