@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "scripts/kp2_catalog_snapshot.py"
+      - "scripts/kp2_catalog_ddl.py"
       - "tests/catalog-export/**"
       - "docs/ops/kp2-catalog-exporter.md"
       - ".github/workflows/kp2-schema-export-restore.yml"
@@ -400,7 +401,16 @@ jobs:
             echo "::error::Credential material found in catalog evidence."
             exit 1
           fi
-          sha256sum /tmp/catalog-a.jsonl > /tmp/SHA256SUMS
+          # The current fixture intentionally contains event triggers, explicit ACLs,
+          # role memberships and an extension. The renderer must refuse the whole
+          # export by name and must not leave a partial SQL file.
+          if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
+            echo "::error::DDL renderer unexpectedly accepted unsupported fixture objects."
+            exit 1
+          fi
+          grep -q "unsupported catalog kind 'event_trigger'" /tmp/ddl-refusal.log
+          test ! -e /tmp/should-not-exist.sql
+          sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
       - name: Upload fixture-only evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -410,6 +420,7 @@ jobs:
             /tmp/snapshot-a.txt
             /tmp/snapshot-b.txt
             /tmp/catalog-a.jsonl
+            /tmp/ddl-refusal.log
             /tmp/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
