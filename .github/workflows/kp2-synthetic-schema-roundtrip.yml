@@ -68,9 +68,9 @@ jobs:
           mkdir -p kp2-synthetic-evidence
           docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_source --format=custom --schema-only --no-owner -f /tmp/source.dump
           docker exec kp2-synthetic-pg pg_restore -U postgres --exit-on-error --no-owner -d kp2_restore /tmp/source.dump
-          docker exec kp2-synthetic-pg pg_restore --list /tmp/source.dump > kp2-synthetic-evidence/source-toc.txt
+          docker exec kp2-synthetic-pg pg_restore -U postgres --list /tmp/source.dump > kp2-synthetic-evidence/source-toc.txt
           docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_restore --format=custom --schema-only --no-owner -f /tmp/restored.dump
-          docker exec kp2-synthetic-pg pg_restore --list /tmp/restored.dump > kp2-synthetic-evidence/restored-toc.txt
+          docker exec kp2-synthetic-pg pg_restore -U postgres --list /tmp/restored.dump > kp2-synthetic-evidence/restored-toc.txt
           docker cp kp2-synthetic-pg:/tmp/source.dump kp2-synthetic-evidence/source.dump
           docker cp kp2-synthetic-pg:/tmp/restored.dump kp2-synthetic-evidence/restored.dump
           cat > kp2-synthetic-evidence/inventory.sql <<'SQL'
