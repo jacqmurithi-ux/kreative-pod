@@ -128,7 +128,14 @@ types AS (
 sequences AS (
   SELECT jsonb_build_object('kind','sequence','schema',n.nspname,'name',c.relname,
     'owner',pg_get_userbyid(c.relowner),'acl',coalesce(c.relacl::text,'{}'),'data_type',format_type(q.seqtypid,NULL),'start',q.seqstart,'increment',q.seqincrement,
-    'min',q.seqmin,'max',q.seqmax,'cache',q.seqcache,'cycle',q.seqcycle) AS item
+    'min',q.seqmin,'max',q.seqmax,'cache',q.seqcache,'cycle',q.seqcycle,
+    'owned_by', (SELECT jsonb_build_object('schema',tn.nspname,'table',tc.relname,'column',ta.attname,'dependency_type',d.deptype)
+      FROM pg_depend d JOIN pg_class tc ON tc.oid=d.refobjid
+      JOIN pg_namespace tn ON tn.oid=tc.relnamespace
+      JOIN pg_attribute ta ON ta.attrelid=tc.oid AND ta.attnum=d.refobjsubid
+      WHERE d.classid='pg_class'::regclass AND d.objid=c.oid
+        AND d.refclassid='pg_class'::regclass AND d.deptype IN ('a','i')
+      ORDER BY d.deptype LIMIT 1)) AS item
   FROM pg_sequence q JOIN pg_class c ON c.oid=q.seqrelid
   JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
