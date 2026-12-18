@@ -18,6 +18,18 @@ Each payment attempt expires 15 minutes after creation by default. The service-o
 
 If Paystack later verifies a successful charge for an expired, abandoned or failed attempt, the payment attempt becomes `late_succeeded` and one `kp_payment_reconciliations` case is created. The cancelled order stays cancelled and released stock is not consumed or re-reserved automatically. This intentionally requires finance/operations review to choose a refund or an explicitly authorized fulfilment recovery. Duplicate late-success webhooks do not create duplicate cases. No automatic refund or fulfilment action is performed.
 
+## Audited reconciliation workflow
+
+The `reconciliation` Edge Function verifies a signed-in Supabase user and delegates all authorisation to the database RPCs. The browser console is `/admin/reconciliation.html`; creator membership alone does not grant access. The queue is visible only to `finance`, `operations` and `superadmin` marketplace roles. Support and ordinary customers cannot list cases or invoke resolution actions.
+
+Every case must first be taken for review by a finance or operations administrator. Refunds require a different finance administrator to authorise the refund, followed by a third action from another finance administrator confirming completion with a unique Paystack refund reference. The actual refund must be executed and independently checked in the Paystack dashboard before the completion action; this branch does not call the Paystack refund API and never claims a refund merely because it was authorised.
+
+Late-payment fulfilment requires an operations reviewer and a different operations approver. The database locks the cancelled order and all affected variant inventory in stable order, rechecks available stock, consumes stock atomically, and only then changes the parent and creator orders to paid. If stock is unavailable, the transaction fails without changing the order or case. The action authorises the order to re-enter fulfilment; it does not mark goods delivered.
+
+Each successful transition appends an immutable `kp_payment_reconciliation_events` record and a global `kp_audit_events` record with actor, role, action, prior/new status, note and (for refund confirmation) provider refund reference. Direct browser writes to the case, audit or financial tables are not granted. Database RPCs enforce role, state-transition and distinct-actor requirements even if the UI is bypassed.
+
+The local integration suite tests queue visibility, role denial, reviewer/approver separation, required refund reference, audit immutability, stock-insufficient rollback, and successful fulfilment recovery. The UI and RPCs are not production deployed.
+
 ## Required secrets (development only)
 - `PAYSTACK_SECRET_KEY`: Paystack test secret.
 - `PAYSTACK_WEBHOOK_SECRET`: test webhook signing secret beginning `whsec_` (recommended).
@@ -30,5 +42,6 @@ Never commit secrets or set them on the live Timau Union FC project. This code i
 ## Outstanding before accepting real payments
 - Configure and verify a trusted recurring invocation of `checkout-expiry` after deployment; CI only tests the worker and its authenticated handler.
 - Add customer address and delivery quote flow; current delivery charge defaults to zero.
-- Build a restricted finance/operations review interface and audited resolution workflow for reconciliation cases; refunds and fulfilment must remain manual until that workflow is approved and tested.
+- Configure and verify a trusted recurring invocation of `checkout-expiry` after deployment; CI only tests the worker and its authenticated handler.
+- Complete a deployed-but-isolated Supabase/Paystack test-mode rehearsal, including scheduler execution and operational alerting, before any live deployment.
 - Run a deployed-but-isolated Supabase/Paystack test-mode rehearsal, including scheduler execution and operational alerting, before any live deployment.
