@@ -78,7 +78,7 @@ jobs:
           grep -q '"kind":"trigger"' /tmp/catalog-a.jsonl
           grep -q '"kind":"policy"' /tmp/catalog-a.jsonl
           grep -q '"kind":"constraint"' /tmp/catalog-a.jsonl
-          grep -q '"kind":"extension"' /tmp/catalog-a.jsonl
+          grep -q '"kind":"extension"' /tmp/catalog-a.jsonl\n          grep -q '"kind":"sequence"' /tmp/catalog-a.jsonl\n          grep -q '"kind":"role_membership"' /tmp/catalog-a.jsonl\n          grep -q '"kind":"default_acl"' /tmp/catalog-a.jsonl\n          grep -q '"kind":"dependency"' /tmp/catalog-a.jsonl
           sha256sum /tmp/catalog-a.jsonl > /tmp/SHA256SUMS
       - name: Upload fixture evidence
         if: always()
