@@ -1,0 +1,16 @@
+project_id = "owvvimydkjsjlrmnzvdi"
+
+[functions.checkout]
+verify_jwt = false
+
+[functions.checkout-expiry]
+verify_jwt = false
+
+[functions.ops-alert-delivery]
+verify_jwt = false
+
+[functions.reconciliation]
+verify_jwt = true
+
+[functions.checkout-expiry-watchdog]
+verify_jwt = false
