@@ -1,5 +1,7 @@
 -- Deliberately narrow positive-path source fixture.
-CREATE SCHEMA kp_positive;
+CREATE ROLE kp_positive_owner NOLOGIN;
+CREATE SCHEMA kp_positive AUTHORIZATION kp_positive_owner;
+SET ROLE kp_positive_owner;
 CREATE TYPE kp_positive.item_state AS ENUM ('draft', 'live');
 CREATE SEQUENCE kp_positive.item_id_seq AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1 NO CYCLE;
 CREATE TABLE kp_positive.items (
@@ -16,3 +18,4 @@ ALTER TABLE kp_positive.items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kp_positive.items FORCE ROW LEVEL SECURITY;
 CREATE POLICY items_public_read ON kp_positive.items
   AS PERMISSIVE FOR SELECT TO PUBLIC USING (state = 'live'::kp_positive.item_state);
+RESET ROLE;
