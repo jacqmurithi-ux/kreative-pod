@@ -18,7 +18,9 @@ function hex(bytes: ArrayBuffer) {
 }
 async function hmac(secret: string, message: Uint8Array) {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
-  return hex(await crypto.subtle.sign("HMAC", key, message));
+  const messageBuffer = new ArrayBuffer(message.byteLength);
+  new Uint8Array(messageBuffer).set(message);
+  return hex(await crypto.subtle.sign("HMAC", key, messageBuffer));
 }
 function constantTime(a: string, b: string) {
   if (a.length !== b.length) return false;
