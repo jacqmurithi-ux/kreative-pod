@@ -22,7 +22,7 @@ type AlertRow = {
   summary: string; attributes: Record<string, string | number | boolean>; attempt_count: number;
 };
 
-async function drainAlertOutbox(admin: ReturnType<typeof createClient>, max = 10) {
+async function drainAlertOutbox(admin: ReturnType<typeof createClient<any>>, max = 10) {
   let delivered = 0, deferred = 0;
   for (let i = 0; i < max; i++) {
     const { data: row, error } = await admin.rpc("kp_ops_alert_claim", { p_lease_seconds: 30 });
