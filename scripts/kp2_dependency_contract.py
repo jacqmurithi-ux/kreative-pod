@@ -114,6 +114,10 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             raise DependencyContractError(
                 f"dependency record {index}: object_name must be null or non-empty"
             )
+        if ot == "extension" and (not isinstance(on, str) or not on.strip()):
+            raise DependencyContractError(
+                f"dependency record {index}: extension object_name is required"
+            )
         oschema = row.get("object_schema")
         if ot in {"event trigger", "extension"}:
             if oschema is not None:
@@ -130,6 +134,10 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
         if rn is not None and (not isinstance(rn, str) or not rn.strip()):
             raise DependencyContractError(
                 f"dependency record {index}: referenced_name must be null or non-empty"
+            )
+        if rt == "extension" and (not isinstance(rn, str) or not rn.strip()):
+            raise DependencyContractError(
+                f"dependency record {index}: referenced extension name is required"
             )
         code = _required_text(row, "dependency_type", index)
         rschema = row.get("referenced_schema")
