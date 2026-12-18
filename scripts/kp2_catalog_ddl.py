@@ -169,6 +169,72 @@ def render(records: list[dict]) -> str:
         value = re.sub(r"\s*\)\s*", ")", value)
         return value
 
+    constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
+    topological_rank = {
+        normalize_identity(identity): position
+        for position, identity in enumerate(dependency_plan.topological_order)
+    }
+
+    def endpoint_phase(kind: str, schema: str | None, name: str | None) -> int:
+        if kind == "language":
+            return 0
+        if kind == "schema":
+            return 10
+        if kind == "extension":
+            return 20
+        if kind in ("type", "composite type", "domain constraint"):
+            return 30
+        if kind == "sequence":
+            return 35
+        if kind in ("table", "table column"):
+            return 40
+        if kind in ("function", "procedure"):
+            return 45
+        if kind == "table constraint":
+            return 50
+        if kind == "index":
+            return 50 if (schema, name) in constraint_names else 65
+        if kind in ("view", "view column", "materialized view", "materialized view column"):
+            return 60
+        raise UnsupportedCatalog(f"dependency endpoint {kind!r} has no executable restore phase")
+
+    # Validate every normal/extension edge against the actual fixed SQL phases.
+    # Same-phase dependencies use the validated DAG, except constraint/index
+    # pairs created atomically by ALTER TABLE ADD CONSTRAINT.
+    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
+        object_phase = endpoint_phase(edge["object_type"], edge.get("object_schema"), edge.get("object_name"))
+        referenced_phase = endpoint_phase(edge["referenced_type"], edge.get("referenced_schema"), edge.get("referenced_name"))
+        if referenced_phase > object_phase:
+            raise UnsupportedCatalog(
+                "fixed renderer phases violate dependency order: "
+                f"{edge['referenced_identity']} (phase {referenced_phase}) must precede "
+                f"{edge['object_identity']} (phase {object_phase})"
+            )
+        if referenced_phase == object_phase:
+            atomic_constraint_index = (
+                edge["object_type"] == "table constraint"
+                and edge["referenced_type"] == "index"
+                and (edge.get("referenced_schema"), edge.get("referenced_name")) in constraint_names
+            )
+            if not atomic_constraint_index:
+                ref_rank = topological_rank.get(normalize_identity(edge["referenced_identity"]))
+                obj_rank = topological_rank.get(normalize_identity(edge["object_identity"]))
+                if ref_rank is None or obj_rank is None or ref_rank >= obj_rank:
+                    raise UnsupportedCatalog(
+                        "same-phase dependency is not topologically ordered: "
+                        f"{edge['referenced_identity']} -> {edge['object_identity']}"
+                    )
+
+    for edge in dependency_plan.automatic_edges:
+        signature = (edge["object_type"], edge["referenced_type"], edge["dependency_type"])
+        if signature not in {
+            ("index", "table column", "a"),
+            ("table", "table", "a"),
+            ("table constraint", "table column", "a"),
+            ("domain constraint", "type", "a"),
+        }:
+            raise UnsupportedCatalog(f"automatic dependency attachment {signature!r} has no renderer phase")
+
     extension_member_identities = {
         normalize_identity(edge["object_identity"])
         for edge in dependency_plan.prerequisite_edges
