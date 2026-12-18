@@ -5,13 +5,13 @@
 **PASS — independent-cluster synthetic catalog capture and reconciliation. This is not production recovery certification and does not prove the custom DDL renderer can reconstruct the complete inventory.**
 
 - Repository: `jacqmurithi-ux/kreative-pod`
-- Tested commit: `6b6c67995358ac1107742565edb1f6bbfdb06eaa`
+- Tested commit: `504b51b273aef176f0180ec0763fd72e871878ee`
 - PR #15: Draft, open, unmerged
-- Workflow: [Run #50394923552](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/50394923552)
+- Workflow: [Run #50395183648](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/50394923552)
 - PostgreSQL image: `supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f`
 - Both independent clusters reported PostgreSQL `170011` (17.11).
-- Artifact: `kp2-independent-cluster-evidence` (artifact ID `17268329629`)
-- Artifact SHA-256: `8a112efecec634ab257ab79979a869ad57685b2d065a470d1addb91afce2a1cf`
+- Artifact: `kp2-independent-cluster-evidence` (artifact ID `17270945226`)
+- Artifact SHA-256: `d4c286f6957052dcfdb8ef4a6c65692d421220469fadaf844106e3da914c1a08`
 
 ## Rehearsal sequence
 
