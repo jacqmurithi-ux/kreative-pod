@@ -34,7 +34,7 @@ CREATE TABLE kp_inventory.jobs (
   owner_id bigint NOT NULL REFERENCES kp_inventory.owners(id),
   state kp_inventory.job_state NOT NULL DEFAULT 'queued',
   quantity kp_inventory.positive_count NOT NULL,
-  token uuid NOT NULL DEFAULT gen_random_uuid(),
+  token uuid NOT NULL DEFAULT gen_random_uuid(),\n  fingerprint bytea NOT NULL DEFAULT extensions.digest('kp-fixture','sha256'),
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT jobs_quantity_check CHECK (quantity > 0)
 );
