@@ -155,8 +155,15 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"{label}: owner role {owner!r} is not classified")
         statements.append(f"SET ROLE {ident(owner)};\\n{sql.rstrip(';')};\\nRESET ROLE;")
 
+    def normalize_identity(value: str) -> str:
+        value = re.sub(r"\\bpg_catalog\\.", "", value)
+        value = re.sub(r"\\s*,\\s*", ",", value)
+        value = re.sub(r"\\s*\\(\\s*", "(", value)
+        value = re.sub(r"\\s*\\)\\s*", ")", value)
+        return value
+
     extension_member_identities = {
-        re.sub(r"\\bpg_catalog\\.", "", edge["object_identity"])
+        normalize_identity(edge["object_identity"])
         for edge in dependency_plan.prerequisite_edges
     }
     for edge in dependency_plan.prerequisite_edges:
@@ -369,7 +376,7 @@ def render(records: list[dict]) -> str:
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
         require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
         identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
-        if re.sub(r"\\bpg_catalog\\.", "", identity) in extension_member_identities:
+        if normalize_identity(identity) in extension_member_identities:
             continue
         definition = obj.get("definition")
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
