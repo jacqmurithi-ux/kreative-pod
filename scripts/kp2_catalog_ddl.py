@@ -1236,8 +1236,11 @@ def render(records: list[dict]) -> str:
                 return (41, rank(label.split(" ", 2)[-1]), original_index)
             if label.startswith("sequence "):
                 return (35, rank(label[len("sequence "):]), original_index)
-            if label.startswith(("relation ", "partition ")):
-                return (40, rank(label.split(" ", 1)[1]), original_index)
+            if label.startswith("partition "):
+                identity = normalize_identity(label[len("partition "):])
+                return (40, partition_rank.get(identity, rank(identity)), original_index)
+            if label.startswith("relation "):
+                return (40, rank(label[len("relation "):]), original_index)
             if label.startswith("routine "):
                 return (45, rank(label[len("routine "):]), original_index)
             if label.startswith("constraint "):
