@@ -14,7 +14,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-from kp2_dependency_contract import DependencyContractError, validate_dependencies
+from kp2_dependency_contract import DependencyContractError, topological_order, validate_dependencies
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
@@ -254,6 +254,19 @@ def render(records: list[dict]) -> str:
                         f"{edge['referenced_identity']} -> {edge['object_identity']}"
                     )
 
+    automatic_table_edges = [
+        edge for edge in dependency_plan.automatic_edges
+        if edge["object_type"] == "table" and edge["referenced_type"] == "table"
+    ]
+    try:
+        partition_order = topological_order(automatic_table_edges)
+    except DependencyContractError as exc:
+        raise UnsupportedCatalog(f"partition attachment dependency graph is invalid: {exc}") from exc
+    partition_rank = {
+        normalize_identity(identity): position
+        for position, identity in enumerate(partition_order)
+    }
+
     for edge in dependency_plan.automatic_edges:
         signature = (edge["object_type"], edge["referenced_type"], edge["dependency_type"])
         if signature not in {
@@ -263,6 +276,27 @@ def render(records: list[dict]) -> str:
             ("domain constraint", "type", "a"),
         }:
             raise UnsupportedCatalog(f"automatic dependency attachment {signature!r} has no renderer phase")
+        object_phase = endpoint_phase(edge["object_type"], edge.get("object_schema"), edge.get("object_name"))
+        referenced_phase = endpoint_phase(edge["referenced_type"], edge.get("referenced_schema"), edge.get("referenced_name"))
+        if referenced_phase > object_phase:
+            raise UnsupportedCatalog(
+                "fixed renderer phases violate automatic dependency order: "
+                f"{edge['referenced_identity']} (phase {referenced_phase}) must precede "
+                f"{edge['object_identity']} (phase {object_phase})"
+            )
+        if referenced_phase == object_phase:
+            if signature == ("table", "table", "a"):
+                ref_rank = partition_rank.get(normalize_identity(edge["referenced_identity"]))
+                obj_rank = partition_rank.get(normalize_identity(edge["object_identity"]))
+                if ref_rank is None or obj_rank is None or ref_rank >= obj_rank:
+                    raise UnsupportedCatalog(
+                        "partition parent is not ordered before child: "
+                        f"{edge['referenced_identity']} -> {edge['object_identity']}"
+                    )
+            elif signature != ("domain constraint", "type", "a"):
+                raise UnsupportedCatalog(
+                    f"same-phase automatic dependency has no deferred attachment plan: {signature!r}"
+                )
 
     extension_member_identities = set()
     extensions_by_name = {}
@@ -497,7 +531,15 @@ def render(records: list[dict]) -> str:
 
     # Tables first, with column defaults/identity and nullability. Constraints
     # are emitted later so foreign keys can refer to any table in the snapshot.
-    for key, rel in sorted(relations.items(), key=lambda pair: (bool(pair[1].get("is_partition")), topological_rank.get(normalize_identity(f"{pair[0][0]}.{pair[0][1]}"), 10**9), pair[0])):
+    for key, rel in sorted(
+        relations.items(),
+        key=lambda pair: (
+            bool(pair[1].get("is_partition")),
+            partition_rank.get(normalize_identity(f"table {pair[0][0]}.{pair[0][1]}"), 10**9),
+            topological_rank.get(normalize_identity(f"table {pair[0][0]}.{pair[0][1]}"), 10**9),
+            pair[0],
+        ),
+    ):
         schema, name = key
         kind = rel.get("relkind")
         if kind in ("v", "m"):
@@ -605,7 +647,19 @@ def render(records: list[dict]) -> str:
             seq.get("owner"), f"sequence ownership {schema}.{name}"
         )
 
-    for obj in sorted(by_kind["routine"], key=lambda x: (topological_rank.get(normalize_identity(f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"), 10**9), x["schema"], x["name"], x["identity_args"])):
+    for obj in sorted(
+        by_kind["routine"],
+        key=lambda x: (
+            topological_rank.get(
+                normalize_identity(
+                    f"{'procedure' if x.get('routine_kind') == 'p' else 'function'} "
+                    f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"
+                ),
+                10**9,
+            ),
+            x["schema"], x["name"], x["identity_args"],
+        ),
+    ):
         identity = f"{obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
