@@ -342,6 +342,146 @@ unsupported_catalog AS (
     'family','publication','identity',p.pubname,
     'reason','publication DDL is not supported') AS item
   FROM pg_publication p
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','collation',
+    'identity',n.nspname || '.' || c.collname,'reason','user-defined collation semantics are not reconstructed') AS item
+  FROM pg_collation c JOIN pg_namespace n ON n.oid=c.collnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_collation'::regclass
+      AND d.objid=c.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','conversion',
+    'identity',n.nspname || '.' || c.conname,'reason','user-defined conversion DDL is not reconstructed') AS item
+  FROM pg_conversion c JOIN pg_namespace n ON n.oid=c.connamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_conversion'::regclass
+      AND d.objid=c.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','operator',
+    'identity',pg_describe_object('pg_operator'::regclass,o.oid,0),
+    'reason','user-defined operators are not reconstructed') AS item
+  FROM pg_operator o JOIN pg_namespace n ON n.oid=o.oprnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_operator'::regclass
+      AND d.objid=o.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','operator_class',
+    'identity',pg_describe_object('pg_opclass'::regclass,o.oid,0),
+    'reason','user-defined operator classes are not reconstructed') AS item
+  FROM pg_opclass o JOIN pg_namespace n ON n.oid=o.opcnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_opclass'::regclass
+      AND d.objid=o.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','operator_family',
+    'identity',pg_describe_object('pg_opfamily'::regclass,o.oid,0),
+    'reason','user-defined operator families are not reconstructed') AS item
+  FROM pg_opfamily o JOIN pg_namespace n ON n.oid=o.opfnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_opfamily'::regclass
+      AND d.objid=o.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','text_search_object',
+    'identity',pg_describe_object('pg_ts_parser'::regclass,p.oid,0),
+    'reason','user-defined text search parsers are not reconstructed') AS item
+  FROM pg_ts_parser p JOIN pg_namespace n ON n.oid=p.prsnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_ts_parser'::regclass
+      AND d.objid=p.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','text_search_object',
+    'identity',pg_describe_object('pg_ts_template'::regclass,t.oid,0),
+    'reason','user-defined text search templates are not reconstructed') AS item
+  FROM pg_ts_template t JOIN pg_namespace n ON n.oid=t.tmplnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_ts_template'::regclass
+      AND d.objid=t.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','text_search_object',
+    'identity',pg_describe_object('pg_ts_dict'::regclass,d.oid,0),
+    'reason','user-defined text search dictionaries are not reconstructed') AS item
+  FROM pg_ts_dict d JOIN pg_namespace n ON n.oid=d.dictnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend x WHERE x.classid='pg_ts_dict'::regclass
+      AND x.objid=d.oid AND x.refclassid='pg_extension'::regclass AND x.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','text_search_object',
+    'identity',pg_describe_object('pg_ts_config'::regclass,c.oid,0),
+    'reason','user-defined text search configurations are not reconstructed') AS item
+  FROM pg_ts_config c JOIN pg_namespace n ON n.oid=c.cfgnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_ts_config'::regclass
+      AND d.objid=c.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','extended_statistics',
+    'identity',pg_describe_object('pg_statistic_ext'::regclass,s.oid,0),
+    'reason','extended statistics objects are not reconstructed') AS item
+  FROM pg_statistic_ext s JOIN pg_namespace n ON n.oid=s.stxnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_statistic_ext'::regclass
+      AND d.objid=s.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','procedural_language',
+    'identity',l.lanname,'reason','non-extension procedural languages are not reconstructed') AS item
+  FROM pg_language l
+  WHERE l.lanispl AND NOT EXISTS (SELECT 1 FROM pg_depend d
+    WHERE d.classid='pg_language'::regclass AND d.objid=l.oid
+      AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','foreign_user_mapping',
+    'identity',srv.srvname || ':' || CASE WHEN m.umuser=0 THEN 'PUBLIC' ELSE pg_get_userbyid(m.umuser) END,
+    'reason','foreign user mapping options may contain credentials and are not exported') AS item
+  FROM pg_user_mapping m JOIN pg_foreign_server srv ON srv.oid=m.umserver
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','subscription',
+    'identity',s.subname,'reason','subscription connection settings and replication state are not exported') AS item
+  FROM pg_subscription s
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','large_object',
+    'identity',l.oid::text,'reason','large-object metadata and binary contents are not included') AS item
+  FROM pg_largeobject_metadata l
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','parameter_acl',
+    'identity',p.parname,'reason','parameter ACLs are not yet reconstructed') AS item
+  FROM pg_parameter_acl p
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','security_label',
+    'identity',pg_identify_object(s.classoid,s.objoid,s.objsubid),
+    'reason','security labels are not reconstructed') AS item
+  FROM pg_seclabel s
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','shared_security_label',
+    'identity',pg_identify_object(s.classoid,s.objoid,0),
+    'reason','shared-object security labels are not reconstructed') AS item
+  FROM pg_shseclabel s
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_table_inheritance',
+    'identity',pg_describe_object('pg_class'::regclass,i.inhrelid,0),
+    'reason','non-partition table inheritance is not reconstructed') AS item
+  FROM pg_inherits i
+  JOIN pg_class child ON child.oid=i.inhrelid
+  JOIN pg_class parent ON parent.oid=i.inhparent
+  JOIN pg_namespace n ON n.oid=child.relnamespace
+  WHERE child.relispartition IS FALSE AND parent.relispartition IS FALSE
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_access_method',
+    'identity',a.amname,'reason','custom table or index access methods are not reconstructed') AS item
+  FROM pg_am a
+  WHERE a.amname NOT IN ('heap','btree','hash','gist','gin','spgist','brin')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid='pg_am'::regclass
+      AND d.objid=a.oid AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
 ),
 captured_objects AS (
   SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
