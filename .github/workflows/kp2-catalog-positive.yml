@@ -387,7 +387,7 @@ jobs:
           - Image: $IMAGE
           - Scope: isolated Supabase PostgreSQL fixture only; not production certification.
           - Verified: live read-only catalog snapshot extraction; supported dependency-edge capture and validation; view dependency capture and topological ordering; role attributes and membership grantor/options; schema/type/table/view/sequence/function ownership; owner and delegated object-ACL grantor chains; database ACLs; scoped default table privileges; generated DDL execution; source/restored catalog reconciliation.
-          - Explicitly not covered: live round-trip of non-superuser role-membership grantor chains (renderer regression only), database ACLs, extension installation/member reconstruction, event triggers, unsupported cross-boundary dependencies, complete production dependency closure, and full production baseline.
+          - Explicitly not covered: live round-trip of non-superuser role-membership grantor chains (renderer regression only), extension installation/member reconstruction, event triggers, unsupported cross-boundary dependencies, complete production dependency closure, and full production baseline.
           EOF
           (cd /tmp/kp2-evidence && LC_ALL=C find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           (cd /tmp/kp2-evidence && sha256sum SHA256SUMS > SHA256SUMS.sha256)
