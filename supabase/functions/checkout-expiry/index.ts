@@ -56,7 +56,7 @@ export async function handleExpiryRequest(req: Request) {
   const body = await req.json().catch(() => ({}));
   const watchdog = body?.mode === "watchdog";
   const secret = Deno.env.get(watchdog ? "KP_EXPIRY_WATCHDOG_SECRET" : "KP_EXPIRY_JOB_SECRET") ?? "";
-  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
   if (!secret || !constantTimeEqual(token, secret)) return json({ error: "Unauthorized" }, 401);
 
   const url = Deno.env.get("SUPABASE_URL");
