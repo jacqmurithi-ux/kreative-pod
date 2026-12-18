@@ -13,5 +13,6 @@
 {"kind":"constraint","schema":"kp_positive","relation":"items","name":"items_pkey","type":"p","definition":"PRIMARY KEY (id)","validated":true}
 {"kind":"constraint","schema":"kp_positive","relation":"items","name":"items_label_nonempty","type":"c","definition":"CHECK (length(label) > 0)","validated":true}
 {"kind":"index","schema":"kp_positive","table":"items","name":"items_label_idx","definition":"CREATE INDEX items_label_idx ON kp_positive.items USING btree (label)","valid":true,"ready":true}
-{"kind":"relation","schema":"kp_positive","name":"live_items","owner":"kp_fixture_owner","relkind":"v","view_definition":" SELECT id,\n    label\n   FROM kp_positive.items\n  WHERE (state = 'live'::kp_positive.item_state)"}
+{"kind":"relation","schema":"kp_positive","name":"a_live_items_summary","owner":"kp_fixture_owner","relkind":"v","view_definition":" SELECT id, label FROM kp_positive.live_items","view_dependencies":[{"schema":"kp_positive","name":"live_items"}],"acl":"{}"}
+{"kind":"relation","schema":"kp_positive","name":"live_items","owner":"kp_fixture_owner","relkind":"v","view_definition":" SELECT id,\n    label\n   FROM kp_positive.items\n  WHERE (state = 'live'::kp_positive.item_state)","view_dependencies":[{"schema":"kp_positive","name":"items"}]}
 {"kind":"policy","schema":"kp_positive","table":"items","name":"items_public_read","command":"r","permissive":true,"roles":["PUBLIC"],"using":"(state = 'live'::kp_positive.item_state)","check":null}
