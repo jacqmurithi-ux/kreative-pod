@@ -392,11 +392,13 @@ jobs:
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
           cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
-          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership default_acl database_acl event_trigger dependency; do
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency; do
             grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
           done
           # Role metadata must be present, but credential material must never enter evidence.
           grep -q '"kind":"role"' /tmp/catalog-a.jsonl
+          grep -q '"kind":"privilege"' /tmp/catalog-a.jsonl
+          grep -q '"owned_by"' /tmp/catalog-a.jsonl
           if grep -Eiq '"(rolpassword|password_hash|verifier)"[[:space:]]*:' /tmp/catalog-a.jsonl; then
             echo "::error::Credential material found in catalog evidence."
             exit 1
