@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -173,7 +173,17 @@ def render(records: list[dict]) -> str:
         if owner_role is None or owner_role.get("superuser") is not True:
             raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
         event_names.append(name)
-    if event_names:
+    inventory_markers = by_kind["event_trigger_inventory"]
+    if len(inventory_markers) > 1:
+        raise UnsupportedCatalog("event trigger inventory: duplicate completeness markers")
+    if inventory_markers:
+        marker = inventory_markers[0]
+        if marker.get("complete") is not True:
+            raise UnsupportedCatalog("event trigger inventory: completeness must be explicitly true")
+        if type(marker.get("count")) is not int or marker["count"] != len(event_names):
+            raise UnsupportedCatalog(
+                "event trigger inventory: captured count does not match event-trigger records"
+            )
         expected_names = "ARRAY[" + ", ".join(literal(name) for name in sorted(event_names)) + "]::text[]"
         statements.append(
             "DO $kp2eventset$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger e "
@@ -181,14 +191,14 @@ def render(records: list[dict]) -> str:
             "THEN RAISE EXCEPTION 'target has event triggers absent from source snapshot'; "
             "END IF; END $kp2eventset$;"
         )
-        for name in sorted(event_names):
-            event = next(x for x in by_kind["event_trigger"] if x.get("name") == name)
-            suspend = (
-                "DO $kp2eventdisable$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname="
-                + literal(name) + ") THEN EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', "
-                + literal(name) + "); END IF; END $kp2eventdisable$;"
-            )
-            append_owned(suspend, event["owner"], f"event trigger suspension {name}")
+    for name in sorted(event_names):
+        event = next(x for x in by_kind["event_trigger"] if x.get("name") == name)
+        suspend = (
+            "DO $kp2eventdisable$ BEGIN IF EXISTS (SELECT 1 FROM pg_event_trigger WHERE evtname="
+            + literal(name) + ") THEN EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', "
+            + literal(name) + "); END IF; END $kp2eventdisable$;"
+        )
+        append_owned(suspend, event["owner"], f"event trigger suspension {name}")
 
     def normalize_identity(value: str) -> str:
         value = re.sub(r"\bpg_catalog\.", "", value)
