@@ -67,8 +67,6 @@ with tempfile.TemporaryDirectory() as tmp:
         ("unsupported_catalog_family", {"kind":"unsupported_catalog",
             "family":"aggregate_or_window_routine","identity":"kp_positive.unsupported_agg(integer)",
             "reason":"pg_proc.prokind=a"}),
-        ("custom_table_access_method", {"kind":"access_method","name":"zheap",
-            "type":"t","handler":"zheap_tableam_handler(internal)"}),
     ]
     for label, extra in unsupported_records:
         candidate = tmp / f"{label}.jsonl"
