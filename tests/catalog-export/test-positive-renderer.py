@@ -294,7 +294,10 @@ with tempfile.TemporaryDirectory() as tmp:
     extension_run = subprocess.run([sys.executable, str(renderer), "--input", str(extension_input),
         "--output", str(extension_output)], text=True, capture_output=True)
     if extension_run.returncode != 0:
-        raise SystemExit(f"extension prerequisite rendering failed: {extension_run.stderr}")
+        raise SystemExit(
+            "extension prerequisite rendering failed: "
+            f"stderr={extension_run.stderr!r}, input={extension_input.read_text()!r}"
+        )
     extension_sql = extension_output.read_text()
     if "CREATE EXTENSION IF NOT EXISTS \"kp2_demo_ext\"" not in extension_sql:
         raise SystemExit("extension prerequisite was not installed")
