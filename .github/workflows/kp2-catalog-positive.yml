@@ -4,6 +4,7 @@ on:
     branches: [feat/catalog-exporter-ownership-acl-fixture]
     paths:
       - "scripts/kp2_catalog_ddl.py"
+      - "scripts/kp2_catalog_snapshot.py"
       - "tests/catalog-export/positive*"
       - "tests/catalog-export/role-restoration-plan.sql"
       - "tests/catalog-export/test-positive-renderer.py"
