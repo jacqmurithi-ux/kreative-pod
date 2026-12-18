@@ -1,0 +1,127 @@
+name: KP2 synthetic schema round-trip
+
+on:
+  push:
+    branches:
+      - rebuild/kreative-pod-v2
+    paths:
+      - ".github/workflows/kp2-synthetic-schema-roundtrip.yml"
+      - "tests/fixtures/kp2-schema-roundtrip.sql"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kp2-synthetic-schema-roundtrip
+  cancel-in-progress: false
+
+jobs:
+  synthetic-roundtrip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out exact commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Verify fixture contains no live connection material
+        shell: bash
+        run: |
+          set -euo pipefail
+          if grep -Ein '(postgres(ql)?://|supabase\.co|service_role|password[[:space:]]*=)' tests/fixtures/kp2-schema-roundtrip.sql; then
+            echo "::error::Fixture must remain synthetic and credential-free."
+            exit 1
+          fi
+          test -s tests/fixtures/kp2-schema-roundtrip.sql
+
+      - name: Start disposable PostgreSQL 17.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name kp2-synthetic-pg \
+            -e POSTGRES_PASSWORD=synthetic_only_password \
+            -e POSTGRES_DB=postgres \
+            postgres:17.11
+          for attempt in $(seq 1 60); do
+            if docker exec kp2-synthetic-pg pg_isready -U postgres >/dev/null 2>&1; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::Synthetic PostgreSQL did not become ready."
+          exit 1
+
+      - name: Build synthetic source schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec kp2-synthetic-pg psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE kp2_source"
+          docker exec kp2-synthetic-pg psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE kp2_restore"
+          docker exec kp2-synthetic-pg psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_fixture_reader NOLOGIN"
+          docker cp tests/fixtures/kp2-schema-roundtrip.sql kp2-synthetic-pg:/tmp/kp2-schema-roundtrip.sql
+          docker exec kp2-synthetic-pg psql -U postgres -d kp2_source -v ON_ERROR_STOP=1 -f /tmp/kp2-schema-roundtrip.sql
+          docker exec kp2-synthetic-pg psql -U postgres -d kp2_restore -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_fixture_reader NOLOGIN"
+
+      - name: Export, restore and compare object inventories
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p kp2-synthetic-evidence
+          docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_source --format=custom --schema-only --no-owner -f /tmp/source.dump
+          docker exec kp2-synthetic-pg pg_restore --exit-on-error --no-owner -d kp2_restore /tmp/source.dump
+          docker exec kp2-synthetic-pg pg_restore --list /tmp/source.dump > kp2-synthetic-evidence/source-toc.txt
+          docker exec kp2-synthetic-pg pg_dump -U postgres -d kp2_restore --format=custom --schema-only --no-owner -f /tmp/restored.dump
+          docker exec kp2-synthetic-pg pg_restore --list /tmp/restored.dump > kp2-synthetic-evidence/restored-toc.txt
+          docker cp kp2-synthetic-pg:/tmp/source.dump kp2-synthetic-evidence/source.dump
+          docker cp kp2-synthetic-pg:/tmp/restored.dump kp2-synthetic-evidence/restored.dump
+          cat > kp2-synthetic-evidence/inventory.sql <<'SQL'
+          SELECT 'schemas=' || count(*) FROM information_schema.schemata WHERE schema_name='kp2_fixture'
+          UNION ALL SELECT 'tables=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relkind='r'
+          UNION ALL SELECT 'sequences=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relkind='S'
+          UNION ALL SELECT 'indexes=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relkind='i'
+          UNION ALL SELECT 'views=' || count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relkind='v'
+          UNION ALL SELECT 'functions=' || count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='kp2_fixture'
+          UNION ALL SELECT 'triggers=' || count(*) FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND NOT t.tgisinternal
+          UNION ALL SELECT 'policies=' || count(*) FROM pg_policies WHERE schemaname='kp2_fixture'
+          UNION ALL SELECT 'rls=' || relrowsecurity::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp2_fixture' AND c.relname='products'
+          UNION ALL SELECT 'reader_select=' || has_table_privilege('kp2_fixture_reader','kp2_fixture.products','SELECT')::text
+          ORDER BY 1;
+          SQL
+          docker cp kp2-synthetic-evidence/inventory.sql kp2-synthetic-pg:/tmp/inventory.sql
+          docker exec kp2-synthetic-pg psql -U postgres -d kp2_source -X -v ON_ERROR_STOP=1 -At -f /tmp/inventory.sql > kp2-synthetic-evidence/source-inventory.txt
+          docker exec kp2-synthetic-pg psql -U postgres -d kp2_restore -X -v ON_ERROR_STOP=1 -At -f /tmp/inventory.sql > kp2-synthetic-evidence/restored-inventory.txt
+          diff -u kp2-synthetic-evidence/source-inventory.txt kp2-synthetic-evidence/restored-inventory.txt
+          grep -qx 'schemas=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'tables=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'sequences=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'views=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'functions=2' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'triggers=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'policies=1' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'rls=true' kp2-synthetic-evidence/source-inventory.txt
+          grep -qx 'reader_select=true' kp2-synthetic-evidence/source-inventory.txt
+          sha256sum kp2-synthetic-evidence/source.dump kp2-synthetic-evidence/restored.dump kp2-synthetic-evidence/source-toc.txt kp2-synthetic-evidence/restored-toc.txt kp2-synthetic-evidence/source-inventory.txt kp2-synthetic-evidence/restored-inventory.txt > kp2-synthetic-evidence/SHA256SUMS
+          sha256sum -c kp2-synthetic-evidence/SHA256SUMS
+          {
+            echo "commit=${GITHUB_SHA}"
+            echo "postgres_image=postgres:17.11"
+            echo "source=synthetic_only"
+            echo "production_connection=none"
+            echo "union_test_connection=none"
+            echo "restore=passed"
+            echo "inventory_comparison=passed"
+          } > kp2-synthetic-evidence/RESULT.txt
+
+      - name: Upload synthetic evidence
+        if: always() && hashFiles('kp2-synthetic-evidence/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-synthetic-schema-roundtrip-${{ github.run_id }}-${{ github.run_attempt }}
+          path: kp2-synthetic-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove disposable database
+        if: always()
+        shell: bash
+        run: docker rm -f kp2-synthetic-pg >/dev/null 2>&1 || true
