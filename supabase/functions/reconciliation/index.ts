@@ -48,6 +48,25 @@ export async function handleReconciliationRequest(req: Request) {
     p_provider_refund_reference: body.provider_refund_reference ?? null,
   });
   if (error) {
+    const fulfilmentBlocked = body.action === "authorize_fulfilment" &&
+      /insufficient available stock|inventory row missing|inventory changed during fulfilment/i.test(error.message);
+    if (fulfilmentBlocked) {
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? Deno.env.get("SUPABASE_SECRET_KEY");
+      if (!serviceKey) return json({ error: "Fulfilment was blocked and its operational alert could not be persisted" }, 503);
+      const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+      const { error: alertError } = await admin.rpc("kp_enqueue_ops_alert", {
+        p_dedupe_key: `fulfilment_blocked:${body.case_id}`,
+        p_event: "fulfilment_blocked",
+        p_severity: "high",
+        p_environment: (Deno.env.get("KP_ENVIRONMENT") ?? "UNLABELLED").slice(0, 40),
+        p_summary: "Late-payment fulfilment recovery was blocked by unavailable or changed inventory.",
+        p_attributes: { reconciliation_id: body.case_id, reason: "inventory_unavailable" },
+      });
+      if (alertError) {
+        console.error("Could not persist fulfilment-blocked alert", alertError.message);
+        return json({ error: "Fulfilment was blocked; operational alert persistence failed" }, 503);
+      }
+    }
     const denied = error.code === "42501" || /role required|administrator|different administrator/i.test(error.message);
     return json({ error: error.message }, denied ? 403 : 409);
   }
