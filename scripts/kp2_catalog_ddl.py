@@ -383,6 +383,12 @@ def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
         ("type", "type", "i"),
         ("view", "table", "n"),
         ("view", "view", "n"),
+        ("policy", "table", "a"),
+        ("policy", "table column", "n"),
+        ("default value", "table column", "a"),
+        ("default value", "sequence", "n"),
+        ("trigger", "table", "a"),
+        ("trigger", "function", "n"),
     }
     schemas = {x.get("name") for x in by_kind.get("schema", [])}
     for dep in by_kind.get("dependency", []):
