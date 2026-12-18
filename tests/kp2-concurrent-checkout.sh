@@ -10,7 +10,7 @@ insert into public.kp_variant_inventory(variant_id,on_hand,reserved)
 values ('30000000-0000-4000-8000-000000000003',1,0)
 on conflict (variant_id) do update set on_hand=1,reserved=0;
 SQL
-checkout_sql="select public.kp_create_checkout('[{\\"variant_id\\":\\"30000000-0000-4000-8000-000000000003\\",\\"quantity\\":1}]'::jsonb,'race@example.com',null,0);"
+checkout_sql="select public.kp_create_checkout('[{\"variant_id\":\"30000000-0000-4000-8000-000000000003\",\"quantity\":1}]'::jsonb,'race@example.com',null,0);"
 set +e
 "${PSQL[@]}" -c "$checkout_sql" >/tmp/kp-race-a.out 2>&1 & a=$!
 "${PSQL[@]}" -c "$checkout_sql" >/tmp/kp-race-b.out 2>&1 & b=$!
