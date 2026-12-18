@@ -96,7 +96,12 @@ def run_case(root, name, records, expected=0):
     result = subprocess.run([sys.executable, str(renderer), "--input", str(source),
                              "--output", str(output)], text=True, capture_output=True)
     if result.returncode != expected:
-        raise AssertionError(f"{name}: expected rc={expected}, got {result.returncode}: {result.stderr}")
+        generated = output.read_text() if output.exists() else ""
+        raise AssertionError(
+            f"{name}: expected rc={expected}, got {result.returncode}: "
+            f"stderr={result.stderr!r}, records={json.dumps(records, sort_keys=True)!r}, "
+            f"generated={generated!r}"
+        )
     if expected:
         if output.exists():
             raise AssertionError(f"{name}: refusal left partial DDL")
