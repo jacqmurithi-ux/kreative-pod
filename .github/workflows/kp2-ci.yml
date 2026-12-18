@@ -57,11 +57,16 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-checkout-assertions.sql
+      - name: Verify durable expiry scheduler leases, retry backoff and alert outbox
+        env:
+          PGPASSWORD: postgres
+        run: psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/kp2-scheduler-outbox-assertions.sql
       - name: Exercise checkout Edge Function with local Supabase and controlled Paystack HTTP
         env:
           PAYSTACK_SECRET_KEY: sk_test_local_integration
           PAYSTACK_WEBHOOK_SECRET: whsec_local_integration
           KP_EXPIRY_JOB_SECRET: local_expiry_job_secret
+          KP_EXPIRY_WATCHDOG_SECRET: local_watchdog_secret
           KP_ENVIRONMENT: LOCAL-REHEARSAL
           PAYSTACK_API_BASE_URL: http://127.0.0.1:9199
           KP_ALLOWED_ORIGIN: http://127.0.0.1:5500
