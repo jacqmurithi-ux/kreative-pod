@@ -49,6 +49,35 @@ jobs:
             done
             test "$ready" = true
           done
+      - name: Execute role and grantor-aware membership DDL on PostgreSQL 17.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/kp2-role-membership.jsonl <<'JSONL'
+          {"kind":"role","name":"kp2_test_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_reader","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_member","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"postgres","managed":false,"superuser":true,"inherit":true,"create_role":true,"create_database":true,"can_login":true,"replication":true,"bypass_rls":true,"connection_limit":-1,"settings":[]}
+          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"postgres","admin_option":true,"inherit_option":true,"set_option":true}
+          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
+          JSONL
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || mb.rolname || '|' || go.rolname || '|' ||
+                   m.admin_option || '|' || m.inherit_option || '|' || m.set_option
+            FROM pg_auth_members m
+            JOIN pg_roles gr ON gr.oid=m.roleid
+            JOIN pg_roles mb ON mb.oid=m.member
+            JOIN pg_roles go ON go.oid=m.grantor
+            WHERE gr.rolname='kp2_test_reader'
+            ORDER BY mb.rolname
+          " > /tmp/kp2-role-membership.actual
+          printf '%s\\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|postgres|t|t|t' | sort > /tmp/kp2-role-membership.expected
+          sort -o /tmp/kp2-role-membership.actual /tmp/kp2-role-membership.actual
+          diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
+          sha256sum /tmp/kp2-role-membership.sql /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+          sha256sum -c /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
       - name: Build synthetic source catalog
         shell: bash
         run: |
