@@ -16,7 +16,7 @@ class DependencyContractError(ValueError):
 # Endpoint labels emitted by PostgreSQL 17 pg_identify_object. This is an
 # allowlist, not a promise that every corresponding object DDL is implemented.
 KNOWN_ENDPOINT_TYPES = {
-    "schema", "extension", "language", "type", "composite type",
+    "schema", "extension", "language", "access method", "type", "composite type",
     "domain constraint", "function", "procedure", "table", "table column",
     "table constraint", "index", "sequence", "view", "view column", "event trigger",
     "materialized view", "materialized view column",
@@ -28,6 +28,10 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("composite type", "type", "i"),
     ("domain constraint", "type", "a"),
     ("function", "extension", "e"),
+    ("table", "extension", "e"),
+    ("type", "extension", "e"),
+    ("view", "extension", "e"),
+    ("table", "access method", "n"),
     ("extension", "extension", "n"),
     ("event trigger", "function", "n"),
     ("function", "language", "n"),
@@ -114,12 +118,12 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             raise DependencyContractError(
                 f"dependency record {index}: object_name must be null or non-empty"
             )
-        if ot == "extension" and (not isinstance(on, str) or not on.strip()):
+        if ot in {"extension", "access method"} and (not isinstance(on, str) or not on.strip()):
             raise DependencyContractError(
                 f"dependency record {index}: extension object_name is required"
             )
         oschema = row.get("object_schema")
-        if ot in {"event trigger", "extension"}:
+        if ot in {"event trigger", "extension", "access method"}:
             if oschema is not None:
                 raise DependencyContractError(
                     f"dependency record {index}: {ot} object_schema must be null"
