@@ -242,6 +242,9 @@ with tempfile.TemporaryDirectory() as tmp:
         {"kind":"schema","name":"kp2_extensions","owner":"kp2_extension_owner","acl":"{}"},
         {"kind":"extension","name":"kp2_demo_ext","version":"1.0","schema":"kp2_extensions",
          "owner":"kp2_extension_owner","relocatable":True},
+        # Deliberately place the prerequisite after its dependent in the input.
+        {"kind":"extension","name":"kp2_base_ext","version":"1.0","schema":"kp2_extensions",
+         "owner":"kp2_extension_owner","relocatable":True},
         {"kind":"routine","schema":"kp2_extensions","name":"demo_member","identity_args":"",
          "return_type":"void","routine_kind":"f",
          "definition":"CREATE OR REPLACE FUNCTION kp2_extensions.demo_member() RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$",
@@ -250,6 +253,11 @@ with tempfile.TemporaryDirectory() as tmp:
          "object_name":None,"object_identity":"kp2_extensions.demo_member()","object_sub_id":0,
          "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_demo_ext",
          "referenced_identity":"kp2_demo_ext","referenced_sub_id":0,"dependency_type":"e",
+         "object_captured":True,"referenced_captured":True},
+        {"kind":"dependency","object_type":"extension","object_schema":None,
+         "object_name":"kp2_demo_ext","object_identity":"kp2_demo_ext","object_sub_id":0,
+         "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_base_ext",
+         "referenced_identity":"kp2_base_ext","referenced_sub_id":0,"dependency_type":"n",
          "object_captured":True,"referenced_captured":True},
     ]
     extension_input = tmp / "extension-prerequisite.jsonl"
@@ -262,6 +270,8 @@ with tempfile.TemporaryDirectory() as tmp:
     extension_sql = extension_output.read_text()
     if "CREATE EXTENSION IF NOT EXISTS \"kp2_demo_ext\"" not in extension_sql:
         raise SystemExit("extension prerequisite was not installed")
+    if extension_sql.index('CREATE EXTENSION IF NOT EXISTS "kp2_base_ext"') > extension_sql.index('CREATE EXTENSION IF NOT EXISTS "kp2_demo_ext"'):
+        raise SystemExit("extension-to-extension prerequisite was not installed before its dependent extension")
     if "CREATE OR REPLACE FUNCTION kp2_extensions.demo_member" in extension_sql:
         raise SystemExit("extension-owned routine was incorrectly emitted as standalone DDL")
     if extension_sql.index("CREATE SCHEMA") > extension_sql.index("CREATE EXTENSION"):
