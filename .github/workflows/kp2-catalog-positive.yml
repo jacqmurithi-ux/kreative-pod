@@ -103,7 +103,7 @@ jobs:
           docker pull "$IMAGE"
 
           # Start, validate, and configure source completely before starting restore.
-          docker run -d --name kp2-positive-source -e POSTGRES_PASSWORD=local_positive_password \
+          docker run -d --name kp2-positive-source -p 127.0.0.1:55432:5432 -e POSTGRES_PASSWORD=local_positive_password \
             -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
             postgres -c config_file=/etc/postgresql/postgresql.conf
           wait_and_validate source
@@ -145,6 +145,51 @@ jobs:
           docker exec kp2-positive-source createdb -U supabase_admin kp_positive_source
           docker exec kp2-positive-restore createdb -U supabase_admin kp_positive_restored
           docker exec -i kp2-positive-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql > /tmp/kp2-source-fixture-restore.log 2>&1
+
+          # Exercise the real read-only catalog snapshotter against the source fixture.
+          python -m pip install "psycopg[binary]>=3,<4"
+          export DATABASE_URL="postgresql://supabase_admin:local_positive_password@127.0.0.1:55432/kp_positive_source"
+          python scripts/kp2_catalog_snapshot.py --output /tmp/kp2-live-catalog-snapshot.jsonl 2>&1 | tee /tmp/kp2-live-snapshotter.log
+          unset DATABASE_URL
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          records = [json.loads(line) for line in Path("/tmp/kp2-live-catalog-snapshot.jsonl").read_text().splitlines()]
+          wanted_roles = {"kp_fixture_owner", "kp_fixture_reader", "kp_fixture_member", "postgres"}
+          selected = []
+          for row in records:
+              kind = row["kind"]
+              if kind == "schema" and row.get("name") == "kp_positive":
+                  selected.append(row)
+              elif kind == "role" and row.get("name") in wanted_roles:
+                  selected.append(row)
+              elif kind == "role_membership" and row.get("granted_role") == "kp_fixture_reader" and row.get("member") == "kp_fixture_member":
+                  selected.append(row)
+              elif kind in {"type", "sequence", "relation", "column", "constraint", "index",
+                            "routine", "trigger", "policy", "privilege"} and row.get("schema") == "kp_positive":
+                  selected.append(row)
+          views = {(r.get("schema"), r.get("name")): r for r in selected
+                   if r.get("kind") == "relation" and r.get("relkind") == "v"}
+          expected = {
+              ("kp_positive", "live_items"): {("kp_positive", "items")},
+              ("kp_positive", "a_live_items_summary"): {("kp_positive", "live_items")},
+          }
+          for key, deps in expected.items():
+              row = views.get(key)
+              if row is None or not isinstance(row.get("view_dependencies"), list):
+                  raise SystemExit(f"snapshotter omitted view dependency metadata for {key}")
+              actual = {(d.get("schema"), d.get("name")) for d in row["view_dependencies"]}
+              if not deps.issubset(actual):
+                  raise SystemExit(f"snapshotter dependency mismatch for {key}: expected {deps}, got {actual}")
+          Path("/tmp/kp2-live-positive-snapshot.jsonl").write_text(
+              "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\\n" for r in selected)
+          )
+          print(f"live_snapshot_records={len(records)}")
+          print(f"filtered_positive_records={len(selected)}")
+          print("snapshotter_view_dependency_capture=passed")
+          PY
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-live-positive-snapshot.jsonl --output /tmp/kp2-positive.sql 2>&1 | tee /tmp/kp2-ddl-generation.log
           docker exec -i kp2-positive-restore psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql > /tmp/kp2-generated-ddl-restore.log 2>&1
       - name: Reconcile source and restored object definitions
         shell: bash
@@ -238,11 +283,14 @@ jobs:
           cp /tmp/kp2-positive-reconcile.sql /tmp/kp2-evidence/reconciliation.sql
           cp /tmp/kp2-renderer-tests.log /tmp/kp2-evidence/renderer-tests.log
           cp /tmp/kp2-ddl-generation.log /tmp/kp2-evidence/ddl-generation.log
+          cp /tmp/kp2-live-snapshotter.log /tmp/kp2-evidence/live-snapshotter.log
+          cp /tmp/kp2-live-catalog-snapshot.jsonl /tmp/kp2-evidence/full-live-catalog-snapshot.jsonl
           cp /tmp/source-role-plan.log /tmp/kp2-evidence/source-role-plan.log
           cp /tmp/restore-role-plan.log /tmp/kp2-evidence/restore-role-plan.log
           cp /tmp/kp2-source-fixture-restore.log /tmp/kp2-evidence/source-fixture-restore.log
           cp /tmp/kp2-generated-ddl-restore.log /tmp/kp2-evidence/generated-ddl-restore.log
-          cp tests/catalog-export/positive-snapshot.jsonl /tmp/kp2-evidence/source-snapshot.jsonl
+          cp /tmp/kp2-live-positive-snapshot.jsonl /tmp/kp2-evidence/source-snapshot.jsonl
+          cp tests/catalog-export/positive-snapshot.jsonl /tmp/kp2-evidence/handcrafted-positive-snapshot.jsonl
           cp tests/catalog-export/positive.sql /tmp/kp2-evidence/source-fixture.sql
           cp tests/catalog-export/role-restoration-plan.sql /tmp/kp2-evidence/role-restoration-plan.sql
           cat > /tmp/kp2-evidence/REPORT.md <<EOF
@@ -253,7 +301,7 @@ jobs:
           - PostgreSQL: 17.11 (server_version_num 170011)
           - Image: $IMAGE
           - Scope: isolated Supabase PostgreSQL fixture only; not production certification.
-          - Verified: role attributes and membership grantor/options; schema/type/table/view/sequence ownership; owner-issued table SELECT grant with grant option; generated DDL execution; source/restored catalog reconciliation.
+          - Verified: live read-only catalog snapshot extraction; view dependency capture and topological ordering; role attributes and membership grantor/options; schema/type/table/view/sequence ownership; owner-issued table SELECT grant with grant option; generated DDL execution; source/restored catalog reconciliation.
           - Explicitly not covered: non-owner grant-option chains, default ACLs, database ACLs, extensions, event triggers, complete production dependencies, and full production baseline.
           EOF
           (cd /tmp/kp2-evidence && LC_ALL=C find . -type f ! -name SHA256SUMS ! -name SHA256SUMS.sha256 -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
