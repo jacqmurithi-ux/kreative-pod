@@ -96,6 +96,11 @@ def render(records: list[dict]) -> str:
                   "can_login", "replication", "bypass_rls", "connection_limit")
         if any(field not in role for field in fields):
             raise UnsupportedCatalog(f"role {name}: incomplete role attributes")
+        boolean_fields = fields[:-1]
+        if any(type(role[field]) is not bool for field in boolean_fields):
+            raise UnsupportedCatalog(f"role {name}: role boolean attributes must be JSON booleans")
+        if type(role["connection_limit"]) is not int:
+            raise UnsupportedCatalog(f"role {name}: connection_limit must be an integer")
         if role.get("settings") not in (None, []):
             raise UnsupportedCatalog(f"role {name}: role settings are not yet reconstructable")
         attrs = [
