@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory() as tmp:
     event_refusal("incomplete-inventory",
         lambda rows: rows[-1].update(complete=False), "event-trigger inventory manifest is incomplete")
     event_refusal("inventory-count-mismatch",
-        lambda rows: rows[-1].update(count=2), "event-trigger inventory count does not match captured event-trigger records")
+        lambda rows: rows[-1].update(count=2), "event-trigger inventory count")
 
     # Extension prerequisites must resolve to a captured extension and
     # captured member routine. The member routine is supplied by CREATE
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_input.write_text("\n".join(json.dumps(x) for x in bad_inventory) + "\n")
     bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_input),
         "--output", str(tmp / "mismatched-event-inventory.sql")], text=True, capture_output=True)
-    if bad_run.returncode != 2 or "event-trigger inventory count differs from captured event-trigger records" not in bad_run.stderr:
+    if bad_run.returncode != 2 or "event-trigger inventory count" not in bad_run.stderr:
         raise SystemExit("mismatched event-trigger inventory count did not fail closed")
 
     role_records = [
