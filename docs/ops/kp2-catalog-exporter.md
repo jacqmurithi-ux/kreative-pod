@@ -54,3 +54,27 @@ The prototype must pass fixture validation, have OID-independent dependency
 identifiers, and gain DDL generation plus restore-and-reconcile tests before
 any production workflow can call it. Production credentials are not used by
 this fixture workflow.
+
+
+## Fail-closed DDL renderer (experimental)
+
+`scripts/kp2_catalog_ddl.py` is a first dependency-phased renderer for a
+restricted object set. It emits schemas, enum/domain types, standalone
+sequences, ordinary tables, supported table constraints, indexes, views,
+routines, RLS flags, policies and triggers in dependency phases. It consumes
+the JSONL snapshot only; it does not connect to a database.
+
+It refuses to write an output file when it encounters catalog kinds not yet
+reconstructed, including role creation/membership, explicit ACLs, default
+ACLs, database ACLs, extensions and event triggers. It also refuses
+partitioned/foreign/materialized relations, generated columns and identity
+sequence ownership cases. These are intentional hard stops, not objects to
+skip. The current fixture includes several such cases, so its expected result
+is a named refusal and no partial SQL file—not a successful export.
+
+The renderer is not yet an accepted restoration exporter. It does not yet
+preserve ownership, grants/grantors, role attributes, sequence ownership,
+extension-owned objects, partitioning, materialized-view state, or every
+dependency edge. The current workflow checks the refusal contract only.
+Successful executable export, isolated restore, full reconciliation and
+complete evidence manifests remain outstanding.
