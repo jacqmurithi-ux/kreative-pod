@@ -6,8 +6,9 @@ phases. Unknown edge families fail closed.
 """
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
+import heapq
 
 class DependencyContractError(ValueError):
     pass
@@ -59,6 +60,7 @@ class DependencyPlan:
     automatic_edges: tuple[dict, ...]
     internal_edges: tuple[dict, ...]
     edge_counts: dict[str, int]
+    topological_order: tuple[str, ...]
 
 def _required_text(row: dict, field: str, index: int) -> str:
     value = row.get(field)
@@ -67,6 +69,32 @@ def _required_text(row: dict, field: str, index: int) -> str:
             f"dependency record {index}: {field} must be a non-empty string"
         )
     return value
+
+def topological_order(edges: list[dict]) -> tuple[str, ...]:
+    """Return a deterministic prerequisite-first order for n/e edges."""
+    adjacency = defaultdict(set)
+    indegree = {}
+    for edge in edges:
+        prerequisite = edge["referenced_identity"]
+        dependent = edge["object_identity"]
+        indegree.setdefault(prerequisite, 0)
+        indegree.setdefault(dependent, 0)
+        if dependent not in adjacency[prerequisite]:
+            adjacency[prerequisite].add(dependent)
+            indegree[dependent] += 1
+    ready = [node for node, degree in indegree.items() if degree == 0]
+    heapq.heapify(ready)
+    ordered = []
+    while ready:
+        node = heapq.heappop(ready)
+        ordered.append(node)
+        for dependent in sorted(adjacency[node]):
+            indegree[dependent] -= 1
+            if indegree[dependent] == 0:
+                heapq.heappush(ready, dependent)
+    if len(ordered) != len(indegree):
+        raise DependencyContractError("normal dependency graph contains a cycle")
+    return tuple(ordered)
 
 def validate_dependencies(records: list[dict]) -> DependencyPlan:
     """Validate every dependency row and classify it without dropping edges."""
@@ -121,6 +149,14 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             raise DependencyContractError(
                 f"dependency record {index}: unsupported dependency type {code!r}"
             )
+        if row.get("object_captured") is not True:
+            raise DependencyContractError(
+                f"dependency record {index}: object endpoint is not captured"
+            )
+        if row.get("referenced_captured") is not True:
+            raise DependencyContractError(
+                f"dependency record {index}: referenced endpoint is not captured"
+            )
 
         signature = (ot, rt, code)
         if signature not in SUPPORTED_EDGE_SIGNATURES:
@@ -145,10 +181,12 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             internal.append(row)
         counts[code] += 1
 
+    ordered = topological_order(prerequisites + ordering)
     return DependencyPlan(
         prerequisite_edges=tuple(prerequisites),
         ordering_edges=tuple(ordering),
         automatic_edges=tuple(automatic),
         internal_edges=tuple(internal),
         edge_counts=dict(sorted(counts.items())),
+        topological_order=ordered,
     )
