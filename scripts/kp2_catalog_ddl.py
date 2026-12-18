@@ -579,7 +579,7 @@ def render(records: list[dict]) -> str:
         function = matching_functions[0]
         definition = function.get("definition")
         if not isinstance(definition, str) or not re.search(
-            r"\\bRETURNS\\s+event_trigger\\b", definition, re.IGNORECASE
+            r"\bRETURNS\s+event_trigger\b", definition, re.IGNORECASE
         ):
             raise UnsupportedCatalog(
                 f"event trigger {name}: referenced function does not return event_trigger"
