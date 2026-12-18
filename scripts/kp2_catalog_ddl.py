@@ -166,7 +166,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"{label}: missing owner identity")
         if owner not in role_by_name:
             raise UnsupportedCatalog(f"{label}: owner role {owner!r} is not classified")
-        statements.append(f"SET ROLE {ident(owner)};\\n{sql.rstrip(';')};\\nRESET ROLE;")
+        statements.append(f"SET ROLE {ident(owner)};\n{sql.rstrip(';')};\nRESET ROLE;")
 
     def normalize_identity(value: str) -> str:
         value = re.sub(r"\bpg_catalog\.", "", value)
