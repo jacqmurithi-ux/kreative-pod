@@ -130,7 +130,7 @@ with tempfile.TemporaryDirectory() as tmp:
          "enabled":"R","tags":["CREATE TABLE","ALTER TABLE"],"owner":"kp2_event_owner",
          "function_schema":"kp2_fixture","function_name":"event_fn","function_identity_args":""},
         {"kind":"dependency","object_type":"event trigger","object_schema":None,
-         "object_name":"ddl_audit","object_identity":"ddl_audit","object_sub_id":0,
+         "object_name":"ddl_audit","object_identity":"event trigger ddl_audit","object_sub_id":0,
          "referenced_type":"function","referenced_schema":"kp2_fixture","referenced_name":"event_fn",
          "referenced_identity":"kp2_fixture.event_fn()","referenced_sub_id":0,
          "dependency_type":"n","object_captured":True,"referenced_captured":True},
@@ -156,8 +156,9 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit(f"event trigger DDL missing required state/function/tag: {event_sql}")
     if event_sql.index("CREATE OR REPLACE FUNCTION") > event_sql.index("CREATE EVENT TRIGGER"):
         raise SystemExit("event trigger was emitted before its referenced function")
-    if event_sql.index("CREATE EVENT TRIGGER") < event_sql.index("ALTER EVENT TRIGGER"):
-        raise SystemExit("event trigger state was not applied after creation")
+    state_clause = 'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA'
+    if event_sql.index("CREATE EVENT TRIGGER") < event_sql.index(state_clause):
+        raise SystemExit("event trigger enabled state was not applied after creation")
     partial_event_input = tmp / "event-trigger-partial.jsonl"
     partial_event_output = tmp / "event-trigger-partial.sql"
     partial_event_input.write_text("\\n".join(json.dumps(x) for x in event_records[:-1]) + "\\n")
