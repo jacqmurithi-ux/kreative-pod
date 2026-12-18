@@ -27,6 +27,7 @@ create table if not exists public.kp_creator_applications (
   reviewed_by uuid references auth.users(id),
   review_note text
 );
+create unique index if not exists kp_creator_applications_one_per_user on public.kp_creator_applications(user_id);
 create index if not exists kp_creator_applications_user_idx on public.kp_creator_applications(user_id, submitted_at desc);
 
 create table if not exists public.kp_creators (
