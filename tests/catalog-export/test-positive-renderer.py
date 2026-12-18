@@ -193,7 +193,12 @@ with tempfile.TemporaryDirectory() as tmp:
     ], text=True, capture_output=True)
     if (incomplete_manifest_run.returncode != 2 or incomplete_manifest_output.exists()
             or "requires an event-trigger inventory marker" not in incomplete_manifest_run.stderr):
-        raise SystemExit("complete snapshot manifest without event-trigger inventory evidence did not fail closed")
+        raise SystemExit(
+            "complete snapshot manifest without event-trigger inventory evidence did not fail closed: "
+            f"rc={incomplete_manifest_run.returncode}, output_exists={incomplete_manifest_output.exists()}, "
+            f"phrase_present={'requires an event-trigger inventory marker' in incomplete_manifest_run.stderr}, "
+            f"stderr={incomplete_manifest_run.stderr!r}"
+        )
 
     def event_refusal(label, mutate, phrase):
         bad = [dict(x) for x in event_records]
