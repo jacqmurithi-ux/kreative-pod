@@ -264,6 +264,11 @@ event_triggers AS (
   JOIN pg_proc p ON p.oid=e.evtfoid
   JOIN pg_namespace pn ON pn.oid=p.pronamespace
 ),
+event_trigger_inventory AS (
+  SELECT jsonb_build_object('kind','event_trigger_inventory',
+    'complete',true,'count',count(*)::integer) AS item
+  FROM pg_event_trigger
+),
 captured_objects AS (
   SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
   FROM pg_namespace n
@@ -350,7 +355,9 @@ SELECT item FROM (
   UNION ALL SELECT item FROM role_memberships
   UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
-  UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
+  UNION ALL SELECT item FROM event_triggers
+  UNION ALL SELECT item FROM event_trigger_inventory
+  UNION ALL SELECT item FROM dependencies
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
     'complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
