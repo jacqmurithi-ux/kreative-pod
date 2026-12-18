@@ -38,6 +38,9 @@ jobs:
           node --check creator/supabase-client.js
           node --check creator/apply.js
           node --check creator/dashboard.js
+      - uses: denoland/setup-deno@v2
+      - name: Type-check checkout Edge Function
+        run: deno check supabase/functions/checkout/index.ts
       - name: Bootstrap disposable Supabase Auth-compatible test roles
         env:
           PGPASSWORD: postgres
