@@ -1,0 +1,58 @@
+name: KREATIVE POD production-baseline PostgreSQL 17.11
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20261218000600_kp_marketplace_transactions.sql"
+      - "tests/kp-marketplace-pg17-*.sql"
+      - "tests/kp-marketplace-pg17-concurrency.sh"
+      - ".github/workflows/kp-marketplace-pg17.yml"
+  push:
+    branches: [feat/production-compatible-marketplace-backend]
+    paths:
+      - "supabase/migrations/20261218000600_kp_marketplace_transactions.sql"
+      - "tests/kp-marketplace-pg17-*.sql"
+      - "tests/kp-marketplace-pg17-concurrency.sh"
+      - ".github/workflows/kp-marketplace-pg17.yml"
+permissions:
+  contents: read
+jobs:
+  production-baseline:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kp_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kp_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: kp_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+      - name: Assert exact PostgreSQL baseline
+        run: |
+          psql -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF current_setting('server_version') <> '17.11' THEN RAISE EXCEPTION 'Expected PostgreSQL 17.11, got %', current_setting('server_version'); END IF; END \$\$;"
+      - name: Build synthetic production schema fixture
+        run: psql -v ON_ERROR_STOP=1 -f tests/kp-marketplace-pg17-baseline.sql
+      - name: Apply incremental marketplace migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000600_kp_marketplace_transactions.sql
+      - name: Verify checkout, payment idempotency, expiry and alert recovery
+        run: psql -v ON_ERROR_STOP=1 -f tests/kp-marketplace-pg17-assertions.sql
+      - name: Verify concurrent last-unit reservation
+        run: bash tests/kp-marketplace-pg17-concurrency.sh
