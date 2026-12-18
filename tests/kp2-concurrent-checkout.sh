@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PGPASSWORD=postgres
-PSQL=(psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -v ON_ERROR_STOP=1 -X -qAt)
+PSQL=(psql -h 127.0.0.1 -p 55432 -U postgres -d postgres -v ON_ERROR_STOP=1 -X -qAt)
 "${PSQL[@]}" <<'SQL'
 insert into public.kp_product_variants(id,product_id,title)
 values ('30000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000001','Last unit')
