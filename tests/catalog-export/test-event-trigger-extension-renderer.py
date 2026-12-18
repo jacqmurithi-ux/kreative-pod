@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as temp:
     sql = render_case(root, "event-trigger-positive", [owner, function_owner, schema, function, event, event_dependency], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
         'CREATE EVENT TRIGGER "ddl_hook_start" ON ddl_command_start',
-        "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
+        "WHEN TAG IN (''CREATE TABLE'', ''ALTER TABLE'')",
         'EXECUTE FUNCTION "kp_event"."ddl_hook"()',
         'SET ROLE "kp_event_owner"',
         'ALTER ROLE "kp_event_owner" SET "search_path" TO \'kp_event, public\';',
