@@ -22,7 +22,7 @@ jobs:
       - uses: denoland/setup-deno@v2
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
       - name: Check browser JavaScript syntax
         run: |
           node --check assets/js/catalogue.js
@@ -47,4 +47,9 @@ jobs:
         run: bash tests/kp2-concurrent-checkout.sh
       - name: Stop isolated local Supabase stack
         if: always()
-        run: supabase stop --no-backup
+        run: |
+          if command -v supabase >/dev/null 2>&1; then
+            supabase stop --no-backup
+          else
+            echo 'Supabase CLI was not installed; no local stack was started.'
+          fi
