@@ -168,6 +168,51 @@ with tempfile.TemporaryDirectory() as tmp:
     event_refusal("duplicate-tags",
         lambda rows: rows[2].update(tags=["CREATE TABLE","CREATE TABLE"]), "duplicate event tags")
 
+    # Extension prerequisites must resolve to a captured extension and
+    # captured member routine. The member routine is supplied by CREATE
+    # EXTENSION, not emitted as a duplicate CREATE FUNCTION statement.
+    extension_records = [
+        {"kind":"role","name":"kp2_extension_owner","managed":False,"superuser":True,
+         "inherit":True,"create_role":False,"create_database":False,"can_login":True,
+         "replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"schema","name":"kp2_extensions","owner":"kp2_extension_owner","acl":"{}"},
+        {"kind":"extension","name":"kp2_demo_ext","version":"1.0","schema":"kp2_extensions",
+         "owner":"kp2_extension_owner","relocatable":True},
+        {"kind":"routine","schema":"kp2_extensions","name":"demo_member","identity_args":"",
+         "return_type":"void","routine_kind":"f",
+         "definition":"CREATE OR REPLACE FUNCTION kp2_extensions.demo_member() RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$",
+         "owner":"kp2_extension_owner"},
+        {"kind":"dependency","object_type":"function","object_schema":"kp2_extensions",
+         "object_name":None,"object_identity":"kp2_extensions.demo_member()","object_sub_id":0,
+         "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_demo_ext",
+         "referenced_identity":"kp2_demo_ext","referenced_sub_id":0,"dependency_type":"e",
+         "object_captured":True,"referenced_captured":True},
+    ]
+    extension_input = tmp / "extension-prerequisite.jsonl"
+    extension_output = tmp / "extension-prerequisite.sql"
+    extension_input.write_text("\n".join(json.dumps(x) for x in extension_records) + "\n")
+    extension_run = subprocess.run([sys.executable, str(renderer), "--input", str(extension_input),
+        "--output", str(extension_output)], text=True, capture_output=True)
+    if extension_run.returncode != 0:
+        raise SystemExit(f"extension prerequisite rendering failed: {extension_run.stderr}")
+    extension_sql = extension_output.read_text()
+    if "CREATE EXTENSION IF NOT EXISTS \"kp2_demo_ext\"" not in extension_sql:
+        raise SystemExit("extension prerequisite was not installed")
+    if "CREATE OR REPLACE FUNCTION kp2_extensions.demo_member" in extension_sql:
+        raise SystemExit("extension-owned routine was incorrectly emitted as standalone DDL")
+    if extension_sql.index("CREATE EXTENSION") > extension_sql.index("CREATE SCHEMA"):
+        raise SystemExit("extension prerequisite was emitted after ordinary schema objects")
+
+    bad_extension_records = [dict(x) for x in extension_records]
+    bad_extension_records[-1]["referenced_name"] = "missing_extension"
+    bad_extension_input = tmp / "extension-missing-prerequisite.jsonl"
+    bad_extension_input.write_text("\n".join(json.dumps(x) for x in bad_extension_records) + "\n")
+    bad_extension_output = tmp / "extension-missing-prerequisite.sql"
+    bad_extension_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_extension_input),
+        "--output", str(bad_extension_output)], text=True, capture_output=True)
+    if bad_extension_run.returncode != 2 or bad_extension_output.exists() or "uncaptured extension" not in bad_extension_run.stderr:
+        raise SystemExit("unresolved extension prerequisite did not fail closed")
+
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
