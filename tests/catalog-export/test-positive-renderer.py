@@ -23,6 +23,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY"]
     missing = [token for token in required if token not in sql]
     if missing:
+        kinds = sorted({record.get("kind") for record in records})
+        print("positive_fixture_record_kinds=" + ",".join(kinds), file=sys.stderr)
+        print("positive_fixture_record_count=" + str(len(records)), file=sys.stderr)
+        print("generated_positive_ddl_begin", file=sys.stderr)
+        print(sql, file=sys.stderr)
+        print("generated_positive_ddl_end", file=sys.stderr)
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
     unsupported_records = [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
