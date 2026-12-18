@@ -302,8 +302,8 @@ jobs:
             LEFT JOIN pg_roles gr ON gr.oid=x.grantee JOIN pg_roles go ON go.oid=x.grantor
             WHERE n.nspname='kp_positive' AND c.relname='items' AND a.attnum>0 AND NOT a.attisdropped
           UNION ALL
-          SELECT 'default_acl' || E'\\t' || pg_get_userbyid(d.defaclrole) || E'\\t' ||
-                 coalesce(n.nspname,'(global)') || E'\\t' || d.defaclobjtype || E'\\t' || d.defaclacl::text
+          SELECT 'default_acl' || E'\t' || pg_get_userbyid(d.defaclrole) || E'\t' ||
+                 coalesce(n.nspname,'(global)') || E'\t' || d.defaclobjtype::text || E'\t' || d.defaclacl::text
             FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
             WHERE pg_get_userbyid(d.defaclrole)='kp_fixture_owner'
           UNION ALL
