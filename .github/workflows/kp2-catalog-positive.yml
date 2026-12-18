@@ -60,19 +60,36 @@ jobs:
           wait_and_validate() {
             local cluster="$1"
             local name="kp2-positive-$cluster"
-            local ready=0
+            local stable=0
+            local last_start=""
+            local start_time=""
+            local version=""
+            # Supabase's image performs a temporary init-server shutdown before
+            # launching the final postmaster. Require one unchanged postmaster
+            # start timestamp across three polls to avoid racing that transition.
             for attempt in $(seq 1 90); do
-              if docker exec "$name" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
-                ready=1
-                break
+              if docker exec "$name" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1 \
+                && start_time="$(docker exec "$name" psql -X -U supabase_admin -d postgres -Atv ON_ERROR_STOP=1 -c "SELECT pg_postmaster_start_time()")"; then
+                if [ "$start_time" = "$last_start" ]; then
+                  stable=$((stable + 1))
+                else
+                  stable=1
+                  last_start="$start_time"
+                fi
+                if [ "$stable" -ge 3 ]; then
+                  version="$(docker exec "$name" psql -X -U supabase_admin -d postgres -Atv ON_ERROR_STOP=1 -c "SHOW server_version_num")"
+                  echo "$cluster server_version_num=$version postmaster_start=$start_time"
+                  test "$version" = "170011"
+                  return 0
+                fi
+              else
+                stable=0
+                last_start=""
               fi
               sleep 2
             done
-            test "$ready" = "1"
-            local version
-            version="$(docker exec "$name" psql -X -U supabase_admin -d postgres -Atv ON_ERROR_STOP=1 -c "SHOW server_version_num")"
-            echo "$cluster server_version_num=$version"
-            test "$version" = "170011"
+            echo "$cluster failed_to_reach_stable_postmaster"
+            return 1
           }
 
           apply_role_plan() {
