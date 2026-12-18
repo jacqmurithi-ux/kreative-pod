@@ -29,13 +29,13 @@ def row(signature, suffix="x"):
 # phase. The original records remain unchanged.
 fixture = [row(sig, str(i)) for i, sig in enumerate(sorted(SUPPORTED_EDGE_SIGNATURES))]
 plan = validate_dependencies(fixture)
-assert len(plan.prerequisite_edges) + len(plan.ordering_edges) + len(plan.deferred_edges) == len(fixture)
+assert len(plan.prerequisite_edges) + len(plan.ordering_edges) + len(plan.automatic_edges) + len(plan.internal_edges) == len(fixture)
 assert plan.edge_counts == {
     code: sum(1 for r in fixture if r["dependency_type"] == code)
     for code in sorted({r["dependency_type"] for r in fixture})
 }
 assert sum(plan.edge_counts.values()) == len(fixture)
-assert all(r in fixture for r in plan.prerequisite_edges + plan.ordering_edges + plan.deferred_edges)
+assert all(r in fixture for r in plan.prerequisite_edges + plan.ordering_edges + plan.automatic_edges + plan.internal_edges)
 
 # The production fixture's observed distribution is represented exactly.
 observed = (
