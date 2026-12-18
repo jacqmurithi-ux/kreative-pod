@@ -24,7 +24,7 @@ const SAFE_VALUE = /^[a-zA-Z0-9 ._:/@+-]{1,120}$/;
 function sanitizeAttributes(input: OperationalAlert["attributes"] = {}) {
   const output: Record<string, string | number | boolean> = {};
   for (const [key, value] of Object.entries(input).slice(0, 12)) {
-    if (!SAFE_KEY.test(key)) continue;
+    if (!SAFE_KEY.test(key) || /(email|phone|token|secret|password|authorization|payload|card|customer|personal)/i.test(key)) continue;
     if (typeof value === "string" && SAFE_VALUE.test(value)) output[key] = value;
     else if (typeof value === "number" && Number.isFinite(value)) output[key] = value;
     else if (typeof value === "boolean") output[key] = value;
