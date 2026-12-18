@@ -29,6 +29,7 @@ jobs:
           node --check creator/supabase-client.js
           node --check creator/apply.js
           node --check creator/dashboard.js
+          node --check admin/reconciliation.js
       - name: Type-check checkout and expiry Edge Functions
         run: |
           deno check supabase/functions/checkout/index.ts
