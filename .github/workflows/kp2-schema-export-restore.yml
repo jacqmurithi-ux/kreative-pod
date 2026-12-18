@@ -50,6 +50,12 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
+          # Ubuntu's pg_wrapper can resolve an older client from /usr/bin.
+          # Prefer the versioned PostgreSQL 17 binaries for every later step.
+          test -x /usr/lib/postgresql/17/bin/psql
+          test -x /usr/lib/postgresql/17/bin/pg_dump
+          test -x /usr/lib/postgresql/17/bin/pg_restore
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
       - name: Validate protected credential and client toolchain
         shell: bash
