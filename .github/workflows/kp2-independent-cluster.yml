@@ -1,5 +1,16 @@
 name: KP2 independent-cluster restore rehearsal
 on:
+  push:
+    branches: [feat/catalog-schema-exporter-fixture]
+    paths:
+      - "scripts/kp2_catalog_snapshot.py"
+      - "tests/catalog-export/inventory-fixture.sql"
+      - "tests/catalog-export/test-catalog-inventory.py"
+      - "tests/catalog-export/positive.sql"
+      - "tests/catalog-export/positive-snapshot.jsonl"
+      - "scripts/kp2_catalog_ddl.py"
+      - "tests/catalog-export/test-positive-renderer.py"
+      - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
     paths:
