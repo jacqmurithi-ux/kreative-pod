@@ -142,6 +142,12 @@ def render(records: list[dict]) -> str:
         required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
         if any(field not in membership for field in required):
             raise UnsupportedCatalog("role membership: incomplete grantor/options record")
+        if any(type(membership[field]) is not bool
+               for field in ("admin_option", "inherit_option", "set_option")):
+            raise UnsupportedCatalog("role membership: ADMIN, INHERIT, and SET options must be JSON booleans")
+        if any(not isinstance(membership[field], str) or not membership[field]
+               for field in ("granted_role", "member", "grantor")):
+            raise UnsupportedCatalog("role membership: role names must be non-empty strings")
         if membership["granted_role"] == membership["member"]:
             raise UnsupportedCatalog("role membership: self-membership is invalid")
         for role_name in (membership["granted_role"], membership["member"], membership["grantor"]):
@@ -173,7 +179,7 @@ def render(records: list[dict]) -> str:
     for membership in ordered_memberships:
         statements.append(
             f"GRANT {ident(membership['granted_role'])} TO {ident(membership['member'])} "
-            f"WITH ADMIN {'TRUE' if membership['admin_option'] else 'FALSE'}, "
+            f"WITH ADMIN {'OPTION' if membership['admin_option'] else 'FALSE'}, "
             f"INHERIT {'TRUE' if membership['inherit_option'] else 'FALSE'}, "
             f"SET {'TRUE' if membership['set_option'] else 'FALSE'} "
             f"GRANTED BY {ident(membership['grantor'])};"
