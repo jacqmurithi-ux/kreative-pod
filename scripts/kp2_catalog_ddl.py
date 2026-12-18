@@ -178,6 +178,8 @@ def render(records: list[dict]) -> str:
     def endpoint_phase(kind: str, schema: str | None, name: str | None) -> int:
         if kind == "language":
             return 0
+        if kind == "event trigger":
+            return 100
         if kind == "schema":
             return 10
         if kind == "extension":
@@ -243,8 +245,9 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog("extension prerequisites: missing or duplicate extension identity")
         extensions_by_name[extension_name] = extension
     routines_by_identity = {
-        normalize_identity(f"{routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"): routine
+        normalize_identity(f"function {routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"): routine
         for routine in by_kind["routine"]
+        if routine.get("routine_kind") == "f"
     }
     for edge in dependency_plan.prerequisite_edges:
         if edge.get("object_type") != "function":
