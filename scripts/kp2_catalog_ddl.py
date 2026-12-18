@@ -16,6 +16,7 @@ from pathlib import Path
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
+    "database_acl", "privilege",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -72,7 +73,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
         # Role ownership is not applicable to role records. Object ownership
         # remains fail-closed until the dedicated ownership renderer is added.
-        if kind not in ("role", "role_membership") and "owner" in item and item["owner"] is not None:
+        if kind not in ("role", "role_membership", "database_acl") and "owner" in item and item["owner"] is not None:
             raise UnsupportedCatalog(
                 f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
                 "explicit ownership is not yet reconstructable"
@@ -81,9 +82,14 @@ def render(records: list[dict]) -> str:
 
     # Roles and memberships are supported in this increment. Other catalog
     # families remain explicitly unsupported.
-    for kind in ("default_acl", "database_acl", "event_trigger", "extension"):
+    for kind in ("default_acl", "event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
+    for privilege in by_kind.get("privilege", []):
+        if privilege.get("object_type") != "database":
+            raise UnsupportedCatalog(
+                f"privilege {privilege.get('object_type')!r}: non-database ACL rendering is not yet supported"
+            )
 
     statements: list[str] = []
     role_names = set()
@@ -329,6 +335,41 @@ def render(records: list[dict]) -> str:
         if obj.get("enabled") in ("D", "R", "A"):
             mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[obj["enabled"]]
             statements.append(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])};")
+
+    # Resolve the destination database at execution time: source and target names differ.
+    for item in by_kind.get("database_acl", []):
+        owner = item.get("owner")
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog("database ACL: missing owner identity")
+        statements.append(
+            "DO $kp2dbowner$ BEGIN EXECUTE format("
+            + literal("ALTER DATABASE %I OWNER TO %I")
+            + ", current_database(), " + literal(owner)
+            + "); END $kp2dbowner$;"
+        )
+    allowed_database_privileges = {"CONNECT", "CREATE", "TEMPORARY"}
+    for item in by_kind.get("privilege", []):
+        privilege = item.get("privilege")
+        grantee = item.get("grantee")
+        grantor = item.get("grantor")
+        if privilege not in allowed_database_privileges:
+            raise UnsupportedCatalog(f"database privilege: unsupported privilege {privilege!r}")
+        if not isinstance(grantor, str) or not grantor:
+            raise UnsupportedCatalog("database privilege: missing exact grantor")
+        if not isinstance(grantee, str) or not grantee:
+            raise UnsupportedCatalog("database privilege: missing exact grantee")
+        if type(item.get("grantable")) is not bool:
+            raise UnsupportedCatalog("database privilege: grantable must be a JSON boolean")
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        grant = "GRANT " + privilege + " ON DATABASE %I TO " + recipient
+        if item["grantable"]:
+            grant += " WITH GRANT OPTION"
+        grant += " GRANTED BY %I"
+        statements.append(
+            "DO $kp2dbgrant$ BEGIN EXECUTE format("
+            + literal(grant) + ", current_database(), " + literal(grantor)
+            + "); END $kp2dbgrant$;"
+        )
 
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
