@@ -130,9 +130,9 @@ with tempfile.TemporaryDirectory() as tmp:
          "enabled":"R","tags":["CREATE TABLE","ALTER TABLE"],"owner":"kp2_event_owner",
          "function_schema":"kp2_fixture","function_name":"event_fn","function_identity_args":""},
         {"kind":"dependency","object_type":"event trigger","object_schema":None,
-         "object_name":"ddl_audit","object_identity":"event trigger ddl_audit","object_sub_id":0,
+         "object_name":"ddl_audit","object_identity":"ddl_audit","object_sub_id":0,
          "referenced_type":"function","referenced_schema":"kp2_fixture","referenced_name":"event_fn",
-         "referenced_identity":"function kp2_fixture.event_fn()","referenced_sub_id":0,
+         "referenced_identity":"kp2_fixture.event_fn()","referenced_sub_id":0,
          "dependency_type":"n","object_captured":True,"referenced_captured":True},
         {"kind":"event_trigger_inventory","complete":True,"count":1},
     ]
