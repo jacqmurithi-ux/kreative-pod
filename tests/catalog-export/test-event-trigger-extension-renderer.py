@@ -13,10 +13,17 @@ owner = {
     "create_database": False, "can_login": False, "replication": False,
     "bypass_rls": True, "connection_limit": -1, "settings": ["search_path=kp_event, public"],
 }
+function_owner = {
+    "kind": "role", "name": "kp_event_function_owner", "managed": False,
+    "superuser": False, "inherit": True, "create_role": False,
+    "create_database": False, "can_login": False, "replication": False,
+    "bypass_rls": False, "connection_limit": -1, "settings": [],
+}
 schema = {"kind": "schema", "name": "kp_event", "owner": "kp_event_owner", "acl": "{}"}
 function = {
     "kind": "routine", "schema": "kp_event", "name": "ddl_hook",
-    "identity_args": "", "owner": "kp_event_owner", "acl": "{}",
+    "identity_args": "", "return_type": "event_trigger", "routine_kind": "f",
+    "owner": "kp_event_function_owner", "acl": "{}",
     "definition": (
         "CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger "
         "LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$"
@@ -51,7 +58,7 @@ def render_case(root, label, records, expected=0, tokens=()):
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    sql = render_case(root, "event-trigger-positive", [owner, schema, function, event], tokens=(
+    sql = render_case(root, "event-trigger-positive", [owner, function_owner, schema, function, event], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
         'CREATE EVENT TRIGGER "ddl_hook_start" ON ddl_command_start',
         "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
@@ -63,7 +70,7 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("event trigger was emitted before its function")
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
-        state_sql = render_case(root, "event-state-" + state, [owner, schema, function, changed],
+        state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed],
                                 tokens=(f'ALTER EVENT TRIGGER "ddl_hook_{state}" {clause}',))
     render_case(root, "event-missing-function", [owner, schema, event], expected=2)
     bad_return = dict(function, definition=function["definition"].replace("RETURNS event_trigger", "RETURNS void"))
@@ -79,7 +86,7 @@ with tempfile.TemporaryDirectory() as temp:
     bad_args = dict(event, function_identity_args="text")
     render_case(root, "event-function-with-arguments", [owner, schema, function, bad_args], expected=2)
     duplicate_name = dict(event, event="sql_drop")
-    render_case(root, "event-duplicate-name", [owner, schema, function, event, duplicate_name], expected=2)
+    render_case(root, "event-duplicate-name", [owner, function_owner, schema, function, event, duplicate_name], expected=2)
 
     extension_schema = dict(schema, name="extensions")
     extension = {
@@ -99,17 +106,17 @@ with tempfile.TemporaryDirectory() as temp:
         "object_captured": True, "referenced_captured": True,
     }
     ext_sql = render_case(root, "extension-positive",
-        [owner, extension_schema, extension, extension_function, extension_edge],
+        [owner, function_owner, extension_schema, extension, extension_function, extension_edge],
         tokens=('CREATE EXTENSION IF NOT EXISTS "pgcrypto" WITH SCHEMA "extensions" VERSION \'1.3\'',
                 "extension pgcrypto", "SET ROLE \"kp_event_owner\""))
     if "CREATE OR REPLACE FUNCTION extensions.digest" in ext_sql:
         raise AssertionError("extension-owned function was independently recreated")
     bad_extension = dict(extension, owner="missing_owner")
     render_case(root, "extension-missing-owner",
-        [owner, extension_schema, bad_extension], expected=2)
+        [owner, function_owner, extension_schema, bad_extension], expected=2)
     bad_version = dict(extension, version="")
     render_case(root, "extension-missing-version",
-        [owner, extension_schema, bad_version], expected=2)
+        [owner, function_owner, extension_schema, bad_version], expected=2)
 
 print("event_trigger_function_dependency_owner_tags_and_enabled_state=passed")
 print("extension_version_schema_owner_and_member_suppression=passed")
