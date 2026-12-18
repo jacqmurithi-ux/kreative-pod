@@ -155,7 +155,6 @@ jobs:
           fi
           (cd /tmp && sha256sum kp-inventory.dump kp-inventory-source.jsonl kp-inventory-restored.jsonl KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
           cat /tmp/KP2-INVENTORY-SHA256SUMS
-            /tmp/KP2-CANONICAL-INVENTORY.sha256
       - name: Upload isolated inventory and reconciliation evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -168,6 +167,7 @@ jobs:
             /tmp/kp-inventory-source.jsonl
             /tmp/kp-inventory-restored.jsonl
             /tmp/KP2-INVENTORY-SHA256SUMS
+            /tmp/KP2-CANONICAL-INVENTORY.sha256
             /tmp/kp-inventory-render-refusal.log
       - name: Capture disposable database logs on failure
         if: failure()
