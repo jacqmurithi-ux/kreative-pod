@@ -87,24 +87,23 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("event trigger was emitted before its function")
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
-        changed_dependency = dict(event_dependency, object_name=changed["name"], object_identity=changed["name"])
-        state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed, changed_dependency],
+        state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed],
                                 tokens=(f'ALTER EVENT TRIGGER "ddl_hook_{state}" {clause}',))
     render_case(root, "event-missing-function", [owner, schema, event], expected=2)
     render_case(root, "event-missing-dependency", [owner, function_owner, schema, function, event],
                 expected=2, include_event_dependency=False)
     bad_return = dict(function, return_type="void")
-    render_case(root, "event-wrong-return", [owner, function_owner, schema, bad_return, event, event_dependency], expected=2)
+    render_case(root, "event-wrong-return", [owner, function_owner, schema, bad_return, event], expected=2)
     bad_owner = dict(owner, superuser=False)
     render_case(root, "event-nonsuperuser-owner", [bad_owner, function_owner, schema, function, event], expected=2)
     bad_tags = dict(event, tags=["CREATE TABLE", "CREATE TABLE"])
-    render_case(root, "event-duplicate-tags", [owner, function_owner, schema, function, bad_tags, event_dependency], expected=2)
+    render_case(root, "event-duplicate-tags", [owner, function_owner, schema, function, bad_tags], expected=2)
     bad_event = dict(event, event="login")
-    render_case(root, "event-unsupported-kind", [owner, function_owner, schema, function, bad_event, event_dependency], expected=2)
+    render_case(root, "event-unsupported-kind", [owner, function_owner, schema, function, bad_event], expected=2)
     bad_state = dict(event, enabled="X")
-    render_case(root, "event-unsupported-state", [owner, function_owner, schema, function, bad_state, event_dependency], expected=2)
+    render_case(root, "event-unsupported-state", [owner, function_owner, schema, function, bad_state], expected=2)
     bad_args = dict(event, function_identity_args="text")
-    render_case(root, "event-function-with-arguments", [owner, function_owner, schema, function, bad_args, event_dependency], expected=2)
+    render_case(root, "event-function-with-arguments", [owner, function_owner, schema, function, bad_args], expected=2)
     duplicate_name = dict(event, event="sql_drop")
     render_case(root, "event-duplicate-name", [owner, function_owner, schema, function, event, duplicate_name], expected=2)
 
