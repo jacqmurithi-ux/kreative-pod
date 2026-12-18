@@ -95,7 +95,7 @@ jobs:
             FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
           UNION ALL
           SELECT 'dependency' || E'|' || pg_describe_object(d.classid,d.objid,d.objsubid) || E'|' ||
-                 d.deptype || E'|' || pg_describe_object(d.refclassid,d.refobjid,d.refobjsubid)
+                 d.deptype::text || E'|' || pg_describe_object(d.refclassid,d.refobjid,d.refobjsubid)
             FROM pg_depend d
             WHERE (d.classid='pg_class'::regclass AND d.objid IN
                    (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'))
