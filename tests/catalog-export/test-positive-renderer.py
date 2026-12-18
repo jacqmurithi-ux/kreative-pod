@@ -239,6 +239,33 @@ with tempfile.TemporaryDirectory() as tmp:
     if bad_extension_run.returncode != 2 or bad_extension_output.exists() or "uncaptured extension" not in bad_extension_run.stderr:
         raise SystemExit("unresolved extension prerequisite did not fail closed")
 
+    # Partial role fixtures must not assert that their event-trigger
+    # inventory is complete. Full snapshots explicitly mark the family and
+    # must reject target-only event triggers even when source count is zero.
+    if "target has event triggers absent from source snapshot" in role_sql:
+        raise SystemExit("partial role-only fixture incorrectly asserted event-trigger completeness")
+    complete_event_inventory = [
+        {"kind":"snapshot_manifest","format_version":1,"complete_families":["event_trigger"]},
+        {"kind":"event_trigger_inventory","complete":True,"count":0},
+    ]
+    complete_input = tmp / "complete-empty-event-inventory.jsonl"
+    complete_output = tmp / "complete-empty-event-inventory.sql"
+    complete_input.write_text("\n".join(json.dumps(x) for x in complete_event_inventory) + "\n")
+    complete_run = subprocess.run([sys.executable, str(renderer), "--input", str(complete_input),
+        "--output", str(complete_output)], text=True, capture_output=True)
+    if complete_run.returncode != 0:
+        raise SystemExit(f"complete empty event inventory failed: {complete_run.stderr}")
+    if "target has event triggers absent from source snapshot" not in complete_output.read_text():
+        raise SystemExit("complete empty event inventory did not guard against target-only event triggers")
+    bad_inventory = [dict(x) for x in complete_event_inventory]
+    bad_inventory[1] = {"kind":"event_trigger_inventory","complete":True,"count":1}
+    bad_input = tmp / "mismatched-event-inventory.jsonl"
+    bad_input.write_text("\n".join(json.dumps(x) for x in bad_inventory) + "\n")
+    bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_input),
+        "--output", str(tmp / "mismatched-event-inventory.sql")], text=True, capture_output=True)
+    if bad_run.returncode != 2 or "count does not match" not in bad_run.stderr:
+        raise SystemExit("mismatched event-trigger inventory count did not fail closed")
+
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
