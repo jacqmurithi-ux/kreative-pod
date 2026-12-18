@@ -66,6 +66,8 @@ with tempfile.TemporaryDirectory() as tmp:
         ("role_unsupported_settings", {"kind":"role", "name":"kp_reader", "superuser":False, "can_login":False, "settings":["malformed-setting"]}),
         ("role_membership", {"kind":"role_membership", "granted_role":"kp_reader",
                              "member":"kp_member", "grantor":"postgres", "admin_option":False}),
+        ("membership_missing_admin_option", {"kind":"role_membership", "granted_role":"kp_fixture_owner",
+                             "member":"kp_fixture_member", "grantor":"kp_fixture_reader", "admin_option":False}),
         ("privilege", {"kind":"privilege", "object_type":"relation", "schema":"kp_positive",
                        "object_name":"items", "grantee":"kp_reader", "grantor":"postgres",
                        "privilege":"SELECT", "grantable":False}),
