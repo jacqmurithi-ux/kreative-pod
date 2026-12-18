@@ -276,7 +276,7 @@ access_methods AS (
   FROM pg_am am
   WHERE EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-    WHERE c.relam=am.oid AND c.relkind IN ('r','p')
+    WHERE c.relam=am.oid AND c.relkind IN ('r','p','i','I')
       AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
       AND n.nspname NOT IN ('auth','storage')
   )
@@ -342,6 +342,16 @@ unsupported_catalog AS (
     'family','publication','identity',p.pubname,
     'reason','publication DDL is not supported') AS item
   FROM pg_publication p
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_access_method',
+    'identity',am.amname,
+    'reason','custom access method is not extension-owned and cannot be recreated by KP2') AS item
+  FROM pg_am am
+  WHERE ((am.amtype='t' AND am.amname <> 'heap')
+      OR (am.amtype='i' AND am.amname NOT IN ('btree','hash','gist','gin','spgist','brin')))
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d
+      WHERE d.classid='pg_am'::regclass AND d.objid=am.oid
+        AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
   UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','collation',
     'identity',n.nspname || '.' || c.collname,'reason','user-defined collation semantics are not reconstructed') AS item
@@ -558,7 +568,7 @@ dependencies AS (
   CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
   CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
   WHERE d.deptype IN ('n','a','i','e')
-    AND (obj.schema IS NOT NULL OR obj.type IN ('event trigger','extension'))
+    AND (obj.schema IS NOT NULL OR obj.type IN ('event trigger','extension','access method'))
     AND (obj.schema IS NULL OR (
       obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
       AND obj.schema NOT IN ('auth','storage')))
