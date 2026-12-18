@@ -20,6 +20,7 @@ $$;
 GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+GRANT USAGE ON SCHEMA extensions TO kp_inventory_owner;
 CREATE SCHEMA kp_inventory AUTHORIZATION kp_inventory_owner;
 SET default_table_access_method = 'heap';
 SET ROLE kp_inventory_owner;
