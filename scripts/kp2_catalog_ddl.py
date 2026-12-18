@@ -241,6 +241,46 @@ def render(records: list[dict]) -> str:
             "END IF; END $kp2schema$;"
         )
 
+    # ALTER DEFAULT PRIVILEGES has no GRANTED BY clause. Preserve exact
+    # grantors by supporting only ACL entries granted by the default owner.
+    default_privilege_names = {
+        "r": ("TABLES", {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"}),
+        "S": ("SEQUENCES", {"USAGE", "SELECT", "UPDATE"}),
+        "f": ("FUNCTIONS", {"EXECUTE"}),
+        "T": ("TYPES", {"USAGE"}),
+    }
+    for item in by_kind.get("default_acl", []):
+        owner, grantor = item.get("owner"), item.get("grantor")
+        schema, grantee = item.get("schema"), item.get("grantee")
+        objtype, privilege = item.get("object_type"), item.get("privilege")
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog("default ACL: missing owner identity")
+        if grantor != owner:
+            raise UnsupportedCatalog(
+                f"default ACL for role {owner}: exact grantor {grantor!r} cannot be replayed; "
+                "ALTER DEFAULT PRIVILEGES has no GRANTED BY clause"
+            )
+        if objtype not in default_privilege_names:
+            raise UnsupportedCatalog(f"default ACL: unsupported object type {objtype!r}")
+        target, allowed = default_privilege_names[objtype]
+        if privilege not in allowed:
+            raise UnsupportedCatalog(f"default ACL: unsupported {target.lower()} privilege {privilege!r}")
+        if not isinstance(grantee, str) or not grantee:
+            raise UnsupportedCatalog("default ACL: missing grantee identity")
+        if type(item.get("grantable")) is not bool:
+            raise UnsupportedCatalog("default ACL: grantable must be a JSON boolean")
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        sql = f"ALTER DEFAULT PRIVILEGES FOR ROLE {ident(owner)}"
+        if schema is not None:
+            if not isinstance(schema, str) or not schema:
+                raise UnsupportedCatalog("default ACL: schema must be null or a non-empty identifier")
+            sql += f" IN SCHEMA {ident(schema)}"
+        sql += f" GRANT {privilege} ON {target} TO {recipient}"
+        if item["grantable"]:
+            sql += " WITH GRANT OPTION"
+        statements.append(f"SET ROLE {ident(owner)};\n{sql};\nRESET ROLE;")
+
+
     # Install extension prerequisites before extension-dependent objects.
     extension_names = set()
     for ext in sorted(by_kind["extension"], key=lambda x: x.get("name", "")):
@@ -525,44 +565,6 @@ def render(records: list[dict]) -> str:
             mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[obj["enabled"]]
             append_owned(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])}", table_owner, f"trigger state {obj['schema']}.{obj['table']}.{obj['name']}")
 
-    # Event triggers are created last so enabled DDL hooks cannot run during restore.
-    event_names = set()
-    for event in sorted(by_kind["event_trigger"], key=lambda x: x.get("name", "")):
-        name, event_name, owner = event.get("name"), event.get("event"), event.get("owner")
-        if not all(isinstance(v, str) and v for v in (name, event_name, owner)):
-            raise UnsupportedCatalog("event trigger: name, event and owner are required")
-        if name in event_names:
-            raise UnsupportedCatalog(f"event trigger {name}: duplicate name")
-        event_names.add(name)
-        if event_name not in {"ddl_command_start", "ddl_command_end", "sql_drop", "table_rewrite"}:
-            raise UnsupportedCatalog(f"event trigger {name}: unsupported event {event_name!r}")
-        owner_role = role_by_name.get(owner)
-        if owner_role is None or owner_role.get("superuser") is not True:
-            raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
-        tags = event.get("tags")
-        if tags is not None and (not isinstance(tags, list) or any(not isinstance(t, str) or not t for t in tags) or len(tags) != len(set(tags))):
-            raise UnsupportedCatalog(f"event trigger {name}: tags must be null or unique non-empty strings")
-        if event.get("enabled") not in {"O", "D", "R", "A"}:
-            raise UnsupportedCatalog(f"event trigger {name}: invalid enabled state")
-        fn_schema, fn_name, fn_args = event.get("function_schema"), event.get("function_name"), event.get("function_identity_args")
-        if not all(isinstance(v, str) for v in (fn_schema, fn_name, fn_args)) or fn_args.strip():
-            raise UnsupportedCatalog(f"event trigger {name}: function must be a zero-argument routine")
-        fn = next((r for r in by_kind["routine"] if r.get("schema") == fn_schema and r.get("name") == fn_name and not (r.get("identity_args") or "").strip()), None)
-        if fn is None:
-            raise UnsupportedCatalog(f"event trigger {name}: referenced function is absent from snapshot")
-        if not re.search(r"\bRETURNS\s+event_trigger\b", fn.get("definition", ""), re.I):
-            raise UnsupportedCatalog(f"event trigger {name}: referenced function does not return event_trigger")
-        sql = f"CREATE EVENT TRIGGER {ident(name)} ON {event_name}"
-        if tags is not None:
-            if not tags:
-                raise UnsupportedCatalog(f"event trigger {name}: empty tag list is not reconstructable")
-            sql += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
-        sql += f" EXECUTE FUNCTION {qname(fn_schema, fn_name)}()"
-        append_owned(sql, owner, f"event trigger {name}")
-        if event["enabled"] != "O":
-            mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[event["enabled"]]
-            append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
-
     # Resolve the destination database at execution time: source and target names differ.
     for item in by_kind.get("database_acl", []):
         owner = item.get("owner")
@@ -691,6 +693,45 @@ def render(records: list[dict]) -> str:
         if item["grantable"]:
             sql += " WITH GRANT OPTION"
         statements.append(f"SET ROLE {ident(owner)};\n{sql};\nRESET ROLE;")
+
+    # Event triggers are created last so enabled DDL hooks cannot run during restore.
+    event_names = set()
+    for event in sorted(by_kind["event_trigger"], key=lambda x: x.get("name", "")):
+        name, event_name, owner = event.get("name"), event.get("event"), event.get("owner")
+        if not all(isinstance(v, str) and v for v in (name, event_name, owner)):
+            raise UnsupportedCatalog("event trigger: name, event and owner are required")
+        if name in event_names:
+            raise UnsupportedCatalog(f"event trigger {name}: duplicate name")
+        event_names.add(name)
+        if event_name not in {"ddl_command_start", "ddl_command_end", "sql_drop", "table_rewrite"}:
+            raise UnsupportedCatalog(f"event trigger {name}: unsupported event {event_name!r}")
+        owner_role = role_by_name.get(owner)
+        if owner_role is None or owner_role.get("superuser") is not True:
+            raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
+        tags = event.get("tags")
+        if tags is not None and (not isinstance(tags, list) or any(not isinstance(t, str) or not t for t in tags) or len(tags) != len(set(tags))):
+            raise UnsupportedCatalog(f"event trigger {name}: tags must be null or unique non-empty strings")
+        if event.get("enabled") not in {"O", "D", "R", "A"}:
+            raise UnsupportedCatalog(f"event trigger {name}: invalid enabled state")
+        fn_schema, fn_name, fn_args = event.get("function_schema"), event.get("function_name"), event.get("function_identity_args")
+        if not all(isinstance(v, str) for v in (fn_schema, fn_name, fn_args)) or fn_args.strip():
+            raise UnsupportedCatalog(f"event trigger {name}: function must be a zero-argument routine")
+        fn = next((r for r in by_kind["routine"] if r.get("schema") == fn_schema and r.get("name") == fn_name and not (r.get("identity_args") or "").strip()), None)
+        if fn is None:
+            raise UnsupportedCatalog(f"event trigger {name}: referenced function is absent from snapshot")
+        if not re.search(r"\bRETURNS\s+event_trigger\b", fn.get("definition", ""), re.I):
+            raise UnsupportedCatalog(f"event trigger {name}: referenced function does not return event_trigger")
+        sql = f"CREATE EVENT TRIGGER {ident(name)} ON {event_name}"
+        if tags is not None:
+            if not tags:
+                raise UnsupportedCatalog(f"event trigger {name}: empty tag list is not reconstructable")
+            sql += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
+        sql += f" EXECUTE FUNCTION {qname(fn_schema, fn_name)}()"
+        append_owned(sql, owner, f"event trigger {name}")
+        if event["enabled"] != "O":
+            mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[event["enabled"]]
+            append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
+
 
     # Dependency rows are metadata, never executable SQL. Preserve every
     # validated edge in the generated artifact so downstream reconciliation
