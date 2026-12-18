@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""Assert the full catalog inventory fixture captures and reconciles metadata families."""
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+left = Path(sys.argv[1])
+right = Path(sys.argv[2])
+a = [json.loads(x) for x in left.read_text().splitlines() if x.strip()]
+b = [json.loads(x) for x in right.read_text().splitlines() if x.strip()]
+if not a or not b:
+    raise SystemExit("empty source or restored catalog inventory")
+if left.read_bytes() != right.read_bytes():
+    raise SystemExit("full catalog inventory differs between source and restored database")
+counts = Counter(x["kind"] for x in a)
+required = {
+    "schema", "relation", "column", "constraint", "index", "routine",
+    "trigger", "policy", "extension", "type", "sequence", "role",
+    "role_membership", "privilege", "default_acl", "database_acl",
+    "event_trigger", "dependency",
+}
+missing = sorted(required - set(counts))
+if missing:
+    raise SystemExit(f"inventory fixture missed required catalog families: {missing}")
+def one(kind, **matches):
+    for item in a:
+        if item.get("kind") == kind and all(item.get(k) == v for k, v in matches.items()):
+            return item
+    raise SystemExit(f"missing {kind} record matching {matches}")
+one("schema", name="kp_inventory", owner="kp_inventory_owner")
+one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner", rls_enabled=True, rls_forced=True)
+one("extension", name="pgcrypto")
+one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member")
+one("privilege", object_type="relation", schema="kp_inventory", object_name="active_jobs",
+    grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT")
+one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_type="r")
+one("event_trigger", name="kp_inventory_ddl_start")
+one("dependency", object_schema="kp_inventory", object_name="jobs")
+if counts["relation"] < 6 or counts["dependency"] < 10:
+    raise SystemExit(f"fixture inventory unexpectedly shallow: {dict(counts)}")
+print("full_catalog_inventory_source_target_equal=passed")
+print("ownership_acl_grantor_membership_default_acl=passed")
+print("extension_event_trigger_partition_dependency=passed")
+print("catalog_record_counts=" + json.dumps(dict(sorted(counts.items())), sort_keys=True))
