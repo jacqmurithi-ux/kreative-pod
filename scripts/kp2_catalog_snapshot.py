@@ -95,7 +95,7 @@ triggers AS (
 policies AS (
   SELECT jsonb_build_object('kind','policy','schema',n.nspname,
     'table',c.relname,'name',p.polname,'command',p.polcmd,
-    'permissive',p.polpermissive,'roles',(SELECT jsonb_agg(r.rolname ORDER BY r.rolname) FROM unnest(p.polroles) pr(oid) JOIN pg_roles r ON r.oid=pr.oid),
+    'permissive',p.polpermissive,'roles',(SELECT jsonb_agg(coalesce(r.rolname,'PUBLIC') ORDER BY coalesce(r.rolname,'PUBLIC')) FROM unnest(p.polroles) pr(oid) LEFT JOIN pg_roles r ON r.oid=pr.oid),
     'using',pg_get_expr(p.polqual,p.polrelid,true),
     'check',pg_get_expr(p.polwithcheck,p.polrelid,true)) AS item
   FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
