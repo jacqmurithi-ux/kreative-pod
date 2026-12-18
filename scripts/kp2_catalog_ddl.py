@@ -749,11 +749,36 @@ def render(records: list[dict]) -> str:
         create = f"CREATE EVENT TRIGGER {ident(name)} ON {trigger_event}"
         if tags is not None:
             create += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
+            tags_sql = "ARRAY[" + ", ".join(literal(tag) for tag in tags) + "]::text[]"
+        else:
+            tags_sql = "NULL::text[]"
         create += f" EXECUTE FUNCTION {qname(function_schema, function_name)}()"
-        append_owned(create, owner, f"event trigger {name}")
-        if enabled != "O":
-            mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[enabled]
-            append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
+        expected_function = f"{qname(function_schema, function_name)}()"
+        reconcile = (
+            "DO $kp2event$ DECLARE actual_event text; actual_tags text[]; "
+            "actual_owner text; actual_function text; BEGIN "
+            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),"
+            "format('%I.%I(%s)',pn.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) "
+            "INTO actual_event,actual_tags,actual_owner,actual_function "
+            "FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid "
+            "JOIN pg_namespace pn ON pn.oid=p.pronamespace WHERE e.evtname=" + literal(name) + "; "
+            "IF NOT FOUND THEN EXECUTE " + literal(create) + "; "
+            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),"
+            "format('%I.%I(%s)',pn.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) "
+            "INTO actual_event,actual_tags,actual_owner,actual_function "
+            "FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid "
+            "JOIN pg_namespace pn ON pn.oid=p.pronamespace WHERE e.evtname=" + literal(name) + "; "
+            "END IF; "
+            "IF actual_event IS DISTINCT FROM " + literal(trigger_event) +
+            " OR actual_tags IS DISTINCT FROM " + tags_sql +
+            " OR actual_owner IS DISTINCT FROM " + literal(owner) +
+            " OR actual_function IS DISTINCT FROM " + literal(expected_function) +
+            " THEN RAISE EXCEPTION 'event trigger " + name +
+            " differs from captured event/function/tags/owner'; END IF; END $kp2event$;"
+        )
+        append_owned(reconcile, owner, f"event trigger {name}")
+        mode = {"O": "ENABLE", "D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[enabled]
+        append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
 
     # Dependency rows are metadata, never executable SQL. Preserve every
     # validated edge in the generated artifact so downstream reconciliation
