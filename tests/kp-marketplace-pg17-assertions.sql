@@ -33,6 +33,12 @@ begin
 
  health:=public.kp_expiry_check_health(20,'ci');
  if not exists(select 1 from public.kp_ops_alert_outbox where event='expiry_scheduler_missed') then raise exception 'missed scheduler alert not recorded'; end if;
+ -- Drain the mismatch and watchdog alerts before isolating the retry/recovery case below.
+ loop
+  alert:=public.kp_ops_alert_claim(30);
+  exit when alert is null;
+  if not public.kp_ops_alert_complete((alert->>'id')::uuid,(alert->>'lease_token')::uuid) then raise exception 'could not drain preceding operational alert'; end if;
+ end loop;
  for i in 1..3 loop
   lease:=public.kp_expiry_scheduler_begin('ci-cycle-'||i||'-unique-key');
   if lease is null then raise exception 'scheduler lease not acquired'; end if;
