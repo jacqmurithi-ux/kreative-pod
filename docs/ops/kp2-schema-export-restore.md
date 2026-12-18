@@ -6,8 +6,8 @@
 
 - Manual dispatch only. It does not run on pull-request events or pushes.
 - Source credential is the repository Actions secret `KP_SCHEMA_READONLY_DATABASE_URL`. No connection string or credential is stored in Git or passed as a workflow input.
-- Source must report PostgreSQL 17.11 exactly. The source role must not be superuser, CREATEDB, CREATEROLE, replication-capable, or BYPASSRLS. Connections require TLS and set `default_transaction_read_only=on`.
-- Source operations are catalogue reads and `pg_dump --schema-only`; no application DDL/DML is issued against the source.
+- The runner is pinned to `ubuntu-24.04` and installs PostgreSQL 17 client tools from the official PGDG apt repository. `psql`, `pg_dump`, and `pg_restore` are checked to be major version 17 before connecting. Source must report PostgreSQL 17.11 exactly. The source role must not be superuser, CREATEDB, CREATEROLE, replication-capable, or BYPASSRLS. Connections require TLS and set `default_transaction_read_only=on`.
+- Every source connection requires TLS and sets `default_transaction_read_only=on`; source operations are catalogue reads and `pg_dump --schema-only`. No application DDL/DML is issued against the source.
 - Restore target is a disposable Supabase PostgreSQL 17.11 OrioleDB-capable image pinned by immutable multi-platform digest `sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f`, bound to runner loopback. The ordinary PostgreSQL heap storage path remains the default; the OrioleDB extension is not enabled by this rehearsal unless present in the source extension inventory. The pulled image digest and server version are recorded. The workflow fails if the image is not PostgreSQL 17.11.
 - Auth and Storage managed schemas are excluded from this application-schema dump. Auth users, sessions, Storage objects, database table data, project settings, secrets, and external integrations are not exported.
 - Union test project, production application data, and the existing Timau Union FC shop are not targets. No checkout, Paystack, payout, migration, or production write is performed.
