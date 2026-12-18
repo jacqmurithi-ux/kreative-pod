@@ -314,7 +314,11 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_extension_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_extension_input),
         "--output", str(bad_extension_output)], text=True, capture_output=True)
     if bad_extension_run.returncode != 2 or bad_extension_output.exists() or "uncaptured extension" not in bad_extension_run.stderr:
-        raise SystemExit("unresolved extension prerequisite did not fail closed")
+        raise SystemExit(
+            "unresolved extension prerequisite did not fail closed: "
+            f"rc={bad_extension_run.returncode}, output_exists={bad_extension_output.exists()}, "
+            f"stderr={bad_extension_run.stderr!r}"
+        )
 
     complete_event_inventory = [
         {"kind":"snapshot_manifest","format_version":1,"scope":"full_catalog",
