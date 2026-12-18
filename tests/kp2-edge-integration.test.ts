@@ -339,6 +339,79 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     if (httpFail.status !== 502) throw new Error("Provider HTTP failure was not surfaced as 502");
     const { data: httpFailStock } = await db.from("kp_variant_inventory").select("reserved").eq("variant_id", httpFailVariant).single();
     if (httpFailStock?.reserved !== 0) throw new Error("Provider HTTP failure left stock reserved");
+
+    // Exercise the durable alert outbox through its actual local HTTP receiver, including recovery.
+    const { error: deferOldAlertsError } = await db.from("kp_ops_alert_outbox")
+      .update({ next_attempt_at: new Date(Date.now() + 60 * 60_000).toISOString() })
+      .eq("status", "pending");
+    if (deferOldAlertsError) throw deferOldAlertsError;
+    const alertDedupe = `ci-http-outbox-recovery:${crypto.randomUUID()}`;
+    const { data: alertId, error: enqueueError } = await db.rpc("kp_enqueue_ops_alert", {
+      p_dedupe_key: alertDedupe,
+      p_event: "expiry_invocation_failed",
+      p_severity: "critical",
+      p_environment: "LOCAL-REHEARSAL",
+      p_summary: "Synthetic alert used to verify delivery recovery.",
+      p_attributes: { error_code: "XX000" },
+    });
+    if (enqueueError || !alertId) throw enqueueError ?? new Error("Could not enqueue HTTP outbox fixture");
+
+    let receiverMode: "reject" | "accept" = "reject";
+    let receiverPort = 0;
+    const receivedAlerts: Record<string, unknown>[] = [];
+    const receiver = Deno.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      onListen: (address) => { receiverPort = address.port; },
+    }, async (request) => {
+      if (request.headers.get("authorization") !== "Bearer local_alert_receiver_secret") {
+        return new Response("unauthorized", { status: 401 });
+      }
+      receivedAlerts.push(await request.json());
+      return new Response(receiverMode === "accept" ? "acknowledged" : "temporarily unavailable", {
+        status: receiverMode === "accept" ? 200 : 503,
+      });
+    });
+    const previousAlertUrl = Deno.env.get("KP_ALERT_WEBHOOK_URL");
+    const previousAlertSecret = Deno.env.get("KP_ALERT_WEBHOOK_SECRET");
+    try {
+      if (!receiverPort) throw new Error("Local alert receiver did not bind an ephemeral port");
+      Deno.env.set("KP_ALERT_WEBHOOK_URL", `http://127.0.0.1:${receiverPort}/alerts`);
+      Deno.env.set("KP_ALERT_WEBHOOK_SECRET", "local_alert_receiver_secret");
+      const watchdogRequest = () => handleExpiryRequest(new Request("http://local/functions/v1/checkout-expiry", {
+        method: "POST",
+        headers: { authorization: `Bearer ${watchdogSecret}`, "content-type": "application/json" },
+        body: JSON.stringify({ mode: "watchdog", limit: 100 }),
+      }));
+      const unavailableDelivery = await watchdogRequest();
+      if (unavailableDelivery.status !== 200) throw new Error("Watchdog failed while receiver was unavailable");
+      const { data: deferredAlert, error: deferredAlertError } = await db.from("kp_ops_alert_outbox")
+        .select("status,attempt_count,last_error_code").eq("id", alertId).single();
+      if (deferredAlertError || deferredAlert?.status !== "pending" ||
+          deferredAlert.attempt_count !== 1 || deferredAlert.last_error_code !== "receiver_unavailable") {
+        throw new Error("Alert delivery failure was not durably deferred for retry");
+      }
+
+      const { error: makeRetryDueError } = await db.from("kp_ops_alert_outbox")
+        .update({ next_attempt_at: new Date(Date.now() - 1000).toISOString() }).eq("id", alertId);
+      if (makeRetryDueError) throw makeRetryDueError;
+      receiverMode = "accept";
+      const recoveredDelivery = await watchdogRequest();
+      if (recoveredDelivery.status !== 200) throw new Error("Watchdog failed while recovering alert delivery");
+      const { data: deliveredAlert, error: deliveredAlertError } = await db.from("kp_ops_alert_outbox")
+        .select("status,attempt_count,delivered_at").eq("id", alertId).single();
+      if (deliveredAlertError || deliveredAlert?.status !== "delivered" ||
+          deliveredAlert.attempt_count !== 2 || !deliveredAlert.delivered_at) {
+        throw new Error("Alert outbox did not recover and persist receiver acknowledgement");
+      }
+      if (receivedAlerts.length < 2) throw new Error("Local receiver did not observe both failed and recovered delivery attempts");
+    } finally {
+      if (previousAlertUrl === undefined) Deno.env.delete("KP_ALERT_WEBHOOK_URL");
+      else Deno.env.set("KP_ALERT_WEBHOOK_URL", previousAlertUrl);
+      if (previousAlertSecret === undefined) Deno.env.delete("KP_ALERT_WEBHOOK_SECRET");
+      else Deno.env.set("KP_ALERT_WEBHOOK_SECRET", previousAlertSecret);
+      await receiver.shutdown();
+    }
   } finally {
     await mockServer.shutdown();
   }
