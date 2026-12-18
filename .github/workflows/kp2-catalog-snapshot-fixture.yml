@@ -55,6 +55,16 @@ jobs:
             -X -v ON_ERROR_STOP=1 -f tests/catalog-export/fixture.sql
           psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
             -X -v ON_ERROR_STOP=1 -c "REVOKE ALL ON ALL TABLES IN SCHEMA kp_fixture FROM kp_fixture_exporter; REVOKE ALL ON SCHEMA kp_fixture FROM kp_fixture_exporter;"
+      - name: Assert fixture exporter has no application object access
+        run: |
+          set -euo pipefail
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \\
+            -X -v ON_ERROR_STOP=1 -Atc "
+              select
+                has_schema_privilege('kp_fixture_exporter','kp_fixture','USAGE') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.orders','SELECT') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.creator_order_totals','SELECT') = false
+            " | grep -qx t
       - name: Snapshot catalogs as a role without application table privileges
         env:
           DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/postgres
