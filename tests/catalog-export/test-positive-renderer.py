@@ -31,7 +31,6 @@ with tempfile.TemporaryDirectory() as tmp:
         ("extension_installation", {"kind":"extension", "name":"pgcrypto", "version":"1.3"}),
         ("role_attributes", {"kind":"role", "name":"kp_fixture_role", "superuser":False}),
         ("membership_grantor_options", {"kind":"role_membership", "granted_role":"reader", "member":"member", "grantor":"owner", "admin_option":False, "inherit_option":True, "set_option":True}),
-        ("default_privileges", {"kind":"default_acl", "schema":"kp_positive", "owner":"owner", "object_type":"r", "acl":"{}"}),
         ("event_trigger", {"kind":"event_trigger", "name":"ddl_audit", "event":"ddl_command_start"}),
         ("partitioned_relation", {"kind":"relation", "schema":"kp_positive", "name":"partitioned", "relkind":"p", "owner":None, "acl":"{}"}),
         ("materialized_view", {"kind":"relation", "schema":"kp_positive", "name":"mat", "relkind":"m", "owner":None, "acl":"{}"}),
@@ -73,6 +72,41 @@ with tempfile.TemporaryDirectory() as tmp:
         "--output", str(tmp / "database-missing-grantor.sql")], text=True, capture_output=True)
     if bad_database_run.returncode != 2:
         raise SystemExit("database ACL without exact grantor did not fail closed")
+
+    # Structured default ACLs: positive rendering and exact-grantor refusal.
+    default_acl_records = [
+        {"kind":"default_acl","schema":"kp_acl_test","owner":"kp_acl_owner",
+         "object_type":"r","grantee":"kp_acl_reader","grantor":"kp_acl_owner",
+         "privilege":"SELECT","grantable":True},
+        {"kind":"default_acl","schema":None,"owner":"kp_acl_owner",
+         "object_type":"f","grantee":"PUBLIC","grantor":"kp_acl_owner",
+         "privilege":"EXECUTE","grantable":False},
+    ]
+    default_input = tmp / "default-acl.jsonl"
+    default_output = tmp / "default-acl.sql"
+    default_input.write_text("\\n".join(json.dumps(x) for x in default_acl_records) + "\\n")
+    default_run = subprocess.run([sys.executable, str(renderer), "--input", str(default_input),
+        "--output", str(default_output)], text=True, capture_output=True)
+    if default_run.returncode != 0:
+        raise SystemExit(f"default ACL rendering failed: {default_run.stderr}")
+    default_sql = default_output.read_text()
+    for token in ('SET ROLE "kp_acl_owner"', 'FOR ROLE "kp_acl_owner" IN SCHEMA "kp_acl_test"',
+                  'GRANT SELECT ON TABLES TO "kp_acl_reader" WITH GRANT OPTION',
+                  'GRANT EXECUTE ON FUNCTIONS TO PUBLIC'):
+        if token not in default_sql:
+            raise SystemExit(f"default ACL DDL missing expected token: {token}")
+    bad_default = tmp / "default-acl-wrong-grantor.jsonl"
+    bad_default.write_text(json.dumps({**default_acl_records[0], "grantor":"postgres"}) + "\\n")
+    bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_default),
+        "--output", str(tmp / "default-acl-wrong-grantor.sql")], text=True, capture_output=True)
+    if bad_run.returncode != 2 or "has no GRANTED BY clause" not in bad_run.stderr:
+        raise SystemExit("default ACL with non-owner grantor did not fail closed")
+    bad_type = tmp / "default-acl-unsupported-type.jsonl"
+    bad_type.write_text(json.dumps({**default_acl_records[0], "object_type":"n"}) + "\\n")
+    bad_type_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_type),
+        "--output", str(tmp / "default-acl-unsupported-type.sql")], text=True, capture_output=True)
+    if bad_type_run.returncode != 2:
+        raise SystemExit("unsupported default ACL object type did not fail closed")
 
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
@@ -120,7 +154,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("requested output does not contain the expected membership DDL")
     if decoy_output.read_text() != "DO NOT OVERWRITE\\n":
         raise SystemExit("renderer unexpectedly overwrote the decoy output file")
-    print("database_acl_target_aware_grantor_rendering=passed")
+    print("database_acl_target_aware_grantor_rendering=passed")\n    print("default_acl_structured_rendering=passed")
     print("role_membership_ddl_generation=passed")
     print("positive_ddl_generation=passed")
     print("unsupported_catalog_family_refusal=passed")
