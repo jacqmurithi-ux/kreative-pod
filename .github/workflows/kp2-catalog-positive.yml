@@ -1,0 +1,103 @@
+name: KP2 narrow positive DDL round-trip
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/kp2_catalog_ddl.py"
+      - "tests/catalog-export/positive*"
+      - "tests/catalog-export/test-positive-renderer.py"
+      - ".github/workflows/kp2-catalog-positive.yml"
+permissions:
+  contents: read
+jobs:
+  positive-ddl-roundtrip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start isolated Supabase PostgreSQL 17.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run -d --name kp2-positive-pg -e POSTGRES_PASSWORD=local_positive_password \
+            -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
+            postgres -c config_file=/etc/postgresql/postgresql.conf
+          for attempt in $(seq 1 90); do
+            docker exec kp2-positive-pg pg_isready -U supabase_admin -d postgres >/dev/null 2>&1 && break
+            sleep 2
+          done
+          test "$(docker exec kp2-positive-pg psql -U supabase_admin -d postgres -Atc "show server_version_num")" = "170011"
+      - name: Verify positive generation and negative refusal cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
+          python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-positive.sql
+          test -s /tmp/kp2-positive.sql
+      - name: Execute source fixture and generated DDL in separate databases
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec kp2-positive-pg createdb -U supabase_admin kp_positive_source
+          docker exec kp2-positive-pg createdb -U supabase_admin kp_positive_restored
+          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          docker exec -i kp2-positive-pg psql -U supabase_admin -d kp_positive_restored -X -v ON_ERROR_STOP=1 < /tmp/kp2-positive.sql
+      - name: Reconcile source and restored object definitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/kp2-positive-reconcile.sql <<'SQL'
+          SELECT 'enum' || E'\t' || t.typname || E'\t' || string_agg(e.enumlabel, ',' ORDER BY e.enumsortorder)
+            FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+            JOIN pg_enum e ON e.enumtypid=t.oid
+            WHERE n.nspname='kp_positive' GROUP BY t.typname
+          UNION ALL
+          SELECT 'sequence' || E'\t' || c.relname || E'\t' || q.seqtypid::regtype::text || E'\t' ||
+                 q.seqstart || E'\t' || q.seqincrement || E'\t' || q.seqmin || E'\t' || q.seqmax || E'\t' || q.seqcache || E'\t' || q.seqcycle
+            FROM pg_sequence q JOIN pg_class c ON c.oid=q.seqrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'
+          UNION ALL
+          SELECT 'column' || E'\t' || c.relname || E'\t' || a.attnum || E'\t' || a.attname || E'\t' ||
+                 format_type(a.atttypid,a.atttypmod) || E'\t' || a.attnotnull || E'\t' || coalesce(pg_get_expr(d.adbin,d.adrelid,true),'')
+            FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace
+            LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+            WHERE n.nspname='kp_positive' AND a.attnum>0 AND NOT a.attisdropped AND c.relkind='r'
+          UNION ALL
+          SELECT 'constraint' || E'\t' || c.relname || E'\t' || con.conname || E'\t' || pg_get_constraintdef(con.oid,true)
+            FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid
+            JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'
+          UNION ALL
+          SELECT 'index' || E'\t' || c.relname || E'\t' || pg_get_indexdef(c.oid)
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind='i'
+          UNION ALL
+          SELECT 'view' || E'\t' || c.relname || E'\t' || pg_get_viewdef(c.oid,true)
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind='v'
+          UNION ALL
+          SELECT 'rls' || E'\t' || c.relname || E'\t' || c.relrowsecurity || E'\t' || c.relforcerowsecurity
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind='r'
+          UNION ALL
+          SELECT 'policy' || E'\t' || tablename || E'\t' || policyname || E'\t' || permissive || E'\t' || roles::text || E'\t' || cmd || E'\t' || coalesce(qual,'') || E'\t' || coalesce(with_check,'')
+            FROM pg_policies WHERE schemaname='kp_positive'
+          ORDER BY 1;
+          SQL
+          for db in kp_positive_source kp_positive_restored; do
+            docker exec -i kp2-positive-pg psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At -F '|' < /tmp/kp2-positive-reconcile.sql > "/tmp/$db.inventory"
+          done
+          diff -u /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory
+          sha256sum /tmp/kp2-positive.sql /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
+          cat /tmp/KP2-POSITIVE-SHA256SUMS
+      - name: Stop isolated database
+        if: always()
+        run: docker rm -f kp2-positive-pg >/dev/null 2>&1 || true
