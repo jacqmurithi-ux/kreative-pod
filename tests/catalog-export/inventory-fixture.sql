@@ -17,7 +17,10 @@ BEGIN
   END IF;
 END
 $$;
+GRANT kp_inventory_reader TO kp_inventory_owner WITH ADMIN OPTION;
+SET ROLE kp_inventory_owner;
 GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
+RESET ROLE;
 CREATE SCHEMA IF NOT EXISTS extensions;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 GRANT USAGE ON SCHEMA extensions TO kp_inventory_owner;
