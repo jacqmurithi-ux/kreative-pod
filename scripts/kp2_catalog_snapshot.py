@@ -32,6 +32,18 @@ relations AS (
     'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
     'partition_key',CASE WHEN c.relkind='p' THEN pg_get_partkeydef(c.oid) END,
     'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
+    'view_dependencies',CASE WHEN c.relkind='v' THEN coalesce((
+      SELECT jsonb_agg(jsonb_build_object('schema',dn.nspname,'name',dc.relname)
+                       ORDER BY dn.nspname,dc.relname)
+      FROM pg_rewrite rw
+      JOIN pg_depend d ON d.classid='pg_rewrite'::regclass AND d.objid=rw.oid
+        AND d.refclassid='pg_class'::regclass AND d.deptype='n'
+      JOIN pg_class dc ON dc.oid=d.refobjid
+      JOIN pg_namespace dn ON dn.oid=dc.relnamespace
+      WHERE rw.ev_class=c.oid AND dc.relkind IN ('r','p','v')
+        AND dn.nspname !~ '^pg_' AND dn.nspname <> 'information_schema'
+        AND dn.nspname NOT IN ('auth','storage')
+    ),'[]'::jsonb) END,
     'acl',coalesce(c.relacl::text,'{}')) AS item
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   LEFT JOIN pg_am am ON am.oid=c.relam
