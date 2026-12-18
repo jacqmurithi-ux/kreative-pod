@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege", "dependency", "default_acl", "default_privilege",
+    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege", "dependency", "default_acl", "default_privilege", "database_acl", "database_privilege",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -343,6 +343,60 @@ def ordered_views(relations: list[dict]) -> list[dict]:
     return ordered
 
 
+def render_database_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
+    role_names = {r.get("name") for r in by_kind.get("role", [])}
+    superusers = {r.get("name") for r in by_kind.get("role", []) if r.get("superuser")}
+    raw = by_kind.get("database_acl", [])
+    expanded = by_kind.get("database_privilege", [])
+    if len(raw) != 1:
+        raise UnsupportedCatalog(f"expected one current database ACL record, found {len(raw)}")
+    db = raw[0]
+    database, owner = db.get("name"), db.get("owner")
+    if not isinstance(database, str) or not database or owner not in role_names:
+        raise UnsupportedCatalog("database ACL record has missing database name or owner role")
+    if not isinstance(db.get("acl"), str):
+        raise UnsupportedCatalog(f"database {database}: raw ACL missing")
+    for p in expanded:
+        if p.get("database") != database or p.get("owner") != owner:
+            raise UnsupportedCatalog("database privilege record does not match current database ACL owner/name")
+    if not expanded:
+        raise UnsupportedCatalog(f"database {database}: expanded ACL entries missing")
+    valid = {"CONNECT", "CREATE", "TEMPORARY"}
+    grants = []
+    for p in expanded:
+        grantor, grantee, privilege = p.get("grantor"), p.get("grantee"), p.get("privilege")
+        if grantor not in role_names:
+            raise UnsupportedCatalog(f"database ACL grantor {grantor!r} missing from snapshot")
+        if privilege not in valid:
+            raise UnsupportedCatalog(f"database privilege {privilege!r} unsupported")
+        if not isinstance(grantee, str) or not grantee:
+            raise UnsupportedCatalog("database ACL grantee missing")
+        if grantee != "PUBLIC" and grantee not in role_names:
+            raise UnsupportedCatalog(f"database ACL grantee role {grantee!r} missing from snapshot")
+        if grantee == "PUBLIC" and p.get("grantable"):
+            raise UnsupportedCatalog("PostgreSQL does not support database grant options for PUBLIC")
+        if grantee == owner:
+            continue
+        to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
+        if grantor != owner and grantor not in superusers:
+            parent = next((x for x in expanded if x.get("database") == database
+                           and x.get("privilege") == privilege and x.get("grantee") == grantor
+                           and x.get("grantable") is True), None)
+            if parent is None:
+                raise UnsupportedCatalog(
+                    f"database privilege {privilege}: grantor {grantor!r} lacks a matching grant-option predecessor"
+                )
+        command = f"GRANT {privilege} ON DATABASE %I TO {to_sql}{grant_option} GRANTED BY {ident(grantor)}"
+        statements = (
+            f"SET ROLE {ident(grantor)}; "
+            f"DO $kp_database_acl$ BEGIN EXECUTE format({literal(command)}, current_database()); END $kp_database_acl$; "
+            "RESET ROLE;"
+        )
+        grants.append((p, statements))
+    return [sql for _, sql in sorted(grants, key=lambda item:(item[0].get("privilege",""),item[0].get("grantee","")))]
+
+
 def render_default_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
     role_names = {r.get("name") for r in by_kind.get("role", [])}
     valid = {
@@ -490,7 +544,7 @@ def render(records: list[dict]) -> str:
         by_kind[kind].append(item)
 
     # Default ACLs, database ACLs, event triggers, and extensions remain fail-closed.
-    for kind in ("database_acl", "event_trigger", "extension"):
+    for kind in ("event_trigger", "extension"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
@@ -672,6 +726,7 @@ def render(records: list[dict]) -> str:
     statements.extend(render_owners(by_kind))
     statements.extend(render_privileges(by_kind.get("privilege", []), by_kind))
     statements.extend(render_default_privileges(by_kind))
+    statements.extend(render_database_privileges(by_kind))
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
 
