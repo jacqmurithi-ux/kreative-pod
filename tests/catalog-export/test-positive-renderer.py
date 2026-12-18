@@ -102,5 +102,6 @@ with tempfile.TemporaryDirectory() as tmp:
     print("role_membership_admin_option_chain_reconstruction=passed")
     print("default_acl_reconstruction=passed")
     print("view_dependency_topological_order=passed")
+    print("catalog_dependency_edge_validation=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
