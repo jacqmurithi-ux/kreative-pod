@@ -135,6 +135,62 @@ with tempfile.TemporaryDirectory() as temp:
     if "CREATE OR REPLACE FUNCTION extensions.digest" in ext_sql:
         raise AssertionError("extension-owned function was independently recreated")
 
+    # Extension-owned tables, views and types are created by the extension
+    # package. Their catalog records must be reconciled, not emitted twice.
+    orioledb = dict(extension, name="orioledb", version="1.0")
+    member_type = {
+        "kind": "type", "schema": "extensions", "name": "member_label",
+        "type_kind": "e", "definition": ["ready"], "owner": "kp_event_owner", "acl": "{}",
+    }
+    member_table = {
+        "kind": "relation", "schema": "extensions", "name": "member_table",
+        "relkind": "r", "access_method": "orioledb", "owner": "kp_event_owner",
+        "is_partition": False, "rls_enabled": False, "rls_forced": False, "acl": "{}",
+    }
+    member_view = {
+        "kind": "relation", "schema": "extensions", "name": "member_view",
+        "relkind": "v", "view_definition": "SELECT 1 AS id",
+        "owner": "kp_event_owner", "acl": "{}",
+    }
+    access_method = {
+        "kind": "access_method", "name": "orioledb", "type": "t",
+        "handler": "orioledb_tableam_handler()",
+    }
+
+    def extension_member_edge(family, name):
+        return {
+            "kind": "dependency", "object_type": family, "object_schema": "extensions",
+            "object_name": name, "object_identity": f"extensions.{name}", "object_sub_id": 0,
+            "referenced_type": "extension", "referenced_schema": None,
+            "referenced_name": "orioledb", "referenced_identity": "orioledb",
+            "referenced_sub_id": 0, "dependency_type": "e",
+            "object_captured": True, "referenced_captured": True,
+        }
+
+    table_access_edge = {
+        "kind": "dependency", "object_type": "table", "object_schema": "extensions",
+        "object_name": "member_table", "object_identity": "extensions.member_table", "object_sub_id": 0,
+        "referenced_type": "access method", "referenced_schema": None,
+        "referenced_name": "orioledb", "referenced_identity": "orioledb",
+        "referenced_sub_id": 0, "dependency_type": "n",
+        "object_captured": True, "referenced_captured": True,
+    }
+    member_sql = render_case(root, "extension-members-and-access-method", [
+        owner, extension_schema, orioledb, member_type, member_table, member_view, access_method,
+        extension_member_edge("type", "member_label"),
+        extension_member_edge("table", "member_table"),
+        extension_member_edge("view", "member_view"),
+        table_access_edge,
+    ], tokens=("access method orioledb missing or differs from captured type/handler",))
+    for duplicate_ddl in (
+        'CREATE TYPE "extensions"."member_label"',
+        'CREATE TABLE "extensions"."member_table"',
+        'CREATE VIEW "extensions"."member_view"',
+    ):
+        if duplicate_ddl in member_sql:
+            raise AssertionError(f"extension member was independently recreated: {duplicate_ddl}")
+
+
     # Extension-to-extension dependencies must order installation, not just
     # extension-owned routines. The prerequisite extension is emitted first.
     base_schema = dict(extension_schema, name="extensions_base")
