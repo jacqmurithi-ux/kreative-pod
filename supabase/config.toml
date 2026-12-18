@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.reconciliation]
 verify_jwt = true
+
+[functions.checkout-expiry-watchdog]
+verify_jwt = false
