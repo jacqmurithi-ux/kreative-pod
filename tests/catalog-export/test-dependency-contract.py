@@ -17,7 +17,7 @@ def row(signature, suffix="x"):
     return {
         "kind": "dependency",
         "object_type": obj,
-        "object_schema": "fixture",
+        "object_schema": None if obj == "event trigger" else "fixture",
         "object_name": "object_" + suffix,
         "object_identity": "fixture.object_" + suffix,
         "object_sub_id": 0,
