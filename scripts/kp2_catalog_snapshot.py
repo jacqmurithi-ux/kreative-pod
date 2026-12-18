@@ -244,8 +244,20 @@ default_acl_privileges AS (
 ),
 database_acl AS (
   SELECT jsonb_build_object('kind','database_acl','name',datname,
-    'owner',pg_get_userbyid(datdba),'acl',coalesce(datacl::text,'{}')) AS item
+    'owner',pg_get_userbyid(datdba),
+    'acl',coalesce(datacl,acldefault('d',datdba))::text) AS item
   FROM pg_database WHERE datname=current_database()
+),
+database_privileges AS (
+  SELECT jsonb_build_object('kind','database_privilege','database',d.datname,
+    'owner',pg_get_userbyid(d.datdba),
+    'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END,
+    'grantor',go.rolname,'privilege',a.privilege_type,'grantable',a.is_grantable) AS item
+  FROM pg_database d
+  CROSS JOIN LATERAL aclexplode(coalesce(d.datacl,acldefault('d',d.datdba))) a
+  LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+  JOIN pg_roles go ON go.oid=a.grantor
+  WHERE d.datname=current_database()
 ),
 event_triggers AS (
   SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
@@ -280,7 +292,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM role_memberships
   UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM default_acl_privileges
-  UNION ALL SELECT item FROM database_acl
+  UNION ALL SELECT item FROM database_acl UNION ALL SELECT item FROM database_privileges
   UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
 ) s
 ORDER BY item->>'kind', item::text;
