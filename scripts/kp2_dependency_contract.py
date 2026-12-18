@@ -54,6 +54,7 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("table constraint", "table column", "n"),
     ("type", "materialized view", "i"),
     ("type", "schema", "n"),
+    ("type", "function", "n"),
     ("type", "table", "i"),
     ("type", "type", "i"),
     ("type", "view", "i"),
