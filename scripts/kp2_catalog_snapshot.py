@@ -242,13 +242,72 @@ event_triggers AS (
   JOIN pg_proc p ON p.oid=e.evtfoid
   JOIN pg_namespace pn ON pn.oid=p.pronamespace
 ),
+captured_objects AS (
+  SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
+  FROM pg_namespace n
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_class'::regclass, c.oid, 0
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND c.relkind IN ('r','p','v','m','S','f','i','c')
+  UNION ALL
+  SELECT 'pg_class'::regclass, a.attrelid, a.attnum
+  FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE a.attnum>0 AND NOT a.attisdropped
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_constraint'::regclass, con.oid, 0
+  FROM pg_constraint con
+  LEFT JOIN pg_class c ON c.oid=con.conrelid
+  LEFT JOIN pg_type t ON t.oid=con.contypid
+  LEFT JOIN pg_namespace n ON n.oid=coalesce(c.relnamespace,t.typnamespace)
+  WHERE n.nspname IS NOT NULL AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_proc'::regclass, p.oid, 0
+  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_type'::regclass, t.oid, 0
+  FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_extension'::regclass, e.oid, 0 FROM pg_extension e
+  UNION ALL
+  SELECT 'pg_language'::regclass, l.oid, 0 FROM pg_language l
+  UNION ALL
+  SELECT 'pg_trigger'::regclass, t.oid, 0
+  FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE NOT t.tgisinternal AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_policy'::regclass, p.oid, 0
+  FROM pg_policy p JOIN pg_class c ON c.oid=p.polrelid
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_event_trigger'::regclass, e.oid, 0 FROM pg_event_trigger e
+),
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
     'object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,
     'object_identity',obj.identity,'object_sub_id',d.objsubid,
     'referenced_type',ref.type,'referenced_schema',ref.schema,
     'referenced_name',ref.name,'referenced_identity',ref.identity,
-    'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype) AS item
+    'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,
+    'object_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid=d.classid AND c.objid=d.objid AND c.objsubid=d.objsubid),
+    'referenced_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid=d.refclassid AND c.objid=d.refobjid AND c.objsubid=d.refobjsubid)) AS item
   FROM pg_depend d
   CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
   CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
