@@ -305,4 +305,32 @@ create policy kp_reviews_customer_insert on public.kp_reviews for insert to auth
 
 -- No browser role can write payment, ledger, payout, webhook, donation, fulfilment or audit records.
 -- Those writes are performed by narrowly scoped server-side functions after verification.
+-- Minimal API grants; RLS remains the row-level authorization boundary.
+grant usage on schema public to anon, authenticated;
+grant select on public.kp_creators, public.kp_categories, public.kp_products,
+  public.kp_product_variants, public.kp_variant_inventory, public.kp_reviews to anon, authenticated;
+grant select, insert, update on public.kp_profiles to authenticated;
+grant select, insert, update on public.kp_creator_applications to authenticated;
+grant select on public.kp_creator_memberships, public.kp_marketplace_admins to authenticated;
+grant select, insert, update on public.kp_products, public.kp_product_variants to authenticated;
+grant select on public.kp_creator_orders, public.kp_order_items, public.kp_fulfilment_events to authenticated;
+grant select on public.kp_orders to authenticated;
+grant insert on public.kp_reviews to authenticated;
+
+-- Create the private profile row when Supabase Auth creates a user.
+create or replace function public.kp_handle_new_user()
+returns trigger language plpgsql security definer
+set search_path = pg_catalog, public
+as $
+begin
+  insert into public.kp_profiles(user_id, display_name)
+  values (new.id, coalesce(new.raw_user_meta_data->>'display_name',''))
+  on conflict (user_id) do nothing;
+  return new;
+end;
+$;
+drop trigger if exists kp_on_auth_user_created on auth.users;
+create trigger kp_on_auth_user_created after insert on auth.users
+for each row execute function public.kp_handle_new_user();
+
 commit;
