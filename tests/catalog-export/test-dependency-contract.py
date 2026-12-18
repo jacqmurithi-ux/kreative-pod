@@ -17,12 +17,12 @@ def row(signature, suffix="x"):
     return {
         "kind": "dependency",
         "object_type": obj,
-        "object_schema": None if obj == "event trigger" else "fixture",
+        "object_schema": None if obj in {"event trigger", "extension"} else "fixture",
         "object_name": "object_" + suffix,
         "object_identity": "fixture.object_" + suffix,
         "object_sub_id": 0,
         "referenced_type": ref,
-        "referenced_schema": "fixture" if ref != "schema" else None,
+        "referenced_schema": None if ref in {"schema", "extension"} else "fixture",
         "referenced_name": "referenced_" + suffix,
         "referenced_identity": "fixture.referenced_" + suffix,
         "referenced_sub_id": 0,
@@ -42,6 +42,18 @@ assert plan.edge_counts == {
 }
 assert sum(plan.edge_counts.values()) == len(fixture)
 assert all(r in fixture for r in plan.prerequisite_edges + plan.ordering_edges + plan.automatic_edges + plan.internal_edges)
+
+# Extension-to-extension normal dependencies are explicit prerequisites.
+extension_chain = row(("extension", "extension", "n"), "chain")
+extension_chain.update(
+    object_name="dependent_ext", object_identity="dependent_ext",
+    referenced_name="base_ext", referenced_identity="base_ext",
+)
+extension_plan = validate_dependencies([extension_chain])
+assert extension_plan.ordering_edges == (extension_chain,)
+assert extension_plan.topological_order.index("base_ext") < extension_plan.topological_order.index("dependent_ext")
+bad_extension_edge = dict(extension_chain, referenced_name=None)
+rejects([bad_extension_edge], "referenced extension name is required")
 
 # The production fixture's observed distribution is represented exactly.
 observed = (
