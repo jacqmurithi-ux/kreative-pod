@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog", "unsupported_catalog",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -101,6 +101,18 @@ def render(records: list[dict]) -> str:
                 "explicit ownership is not yet reconstructable"
             )
         by_kind[kind].append(item)
+
+    # The snapshotter inventories known-but-unimplemented PostgreSQL object
+    # families explicitly. Refuse before emitting SQL, with precise identity.
+    for unsupported in by_kind["unsupported_catalog"]:
+        family = unsupported.get("family")
+        identity = unsupported.get("identity")
+        reason = unsupported.get("reason")
+        if not all(isinstance(value, str) and value for value in (family, identity, reason)):
+            raise UnsupportedCatalog("unsupported catalog inventory record is incomplete")
+        raise UnsupportedCatalog(
+            f"unsupported catalog family {family!r} at {identity!r}: {reason}"
+        )
 
     if len(by_kind["snapshot_manifest"]) > 1:
         raise UnsupportedCatalog("snapshot manifest is duplicated")
