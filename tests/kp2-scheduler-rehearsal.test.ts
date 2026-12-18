@@ -23,9 +23,12 @@ Deno.test("durable expiry scheduler: three cycles, persisted records, duplicate 
     throw new Error("Local Supabase and two distinct local scheduler secrets are required");
   }
 
-  const slots = [slotAt(4), slotAt(3), slotAt(2)];
+  const slots: string[] = [];
   const observed: Array<{ run_id: string; schedule_slot: string }> = [];
-  for (const scheduledFor of slots) {
+  for (let cycle = 0; cycle < 3; cycle++) {
+    const scheduledFor = slotAt(0);
+    if (slots.includes(scheduledFor)) throw new Error("Scheduler cycles did not advance to a distinct minute slot");
+    slots.push(scheduledFor);
     const response = await invoke("worker", workerSecret, { limit: 100, scheduled_for: scheduledFor });
     const body = await response.json();
     if (response.status !== 200 || !body.run_id || body.schedule_slot !== scheduledFor) {
@@ -34,6 +37,7 @@ Deno.test("durable expiry scheduler: three cycles, persisted records, duplicate 
     const watchdog = await invoke("watchdog", watchdogSecret, { mode: "watchdog", limit: 100 });
     if (watchdog.status !== 200) throw new Error(`Watchdog failed after cycle: ${await watchdog.text()}`);
     observed.push({ run_id: body.run_id, schedule_slot: body.schedule_slot });
+    if (cycle < 2) await new Promise((resolve) => setTimeout(resolve, 60_000));
   }
 
   const { data: persisted, error } = await db.from("kp_expiry_scheduler_runs")
@@ -51,7 +55,7 @@ Deno.test("durable expiry scheduler: three cycles, persisted records, duplicate 
     throw new Error(`Duplicate slot was not rejected: ${JSON.stringify(duplicateBody)}`);
   }
 
-  const recoverySlot = slotAt(5);
+  const recoverySlot = slotAt(10);
   const { data: lease, error: leaseError } = await db.rpc("kp_expiry_scheduler_begin", {
     p_schedule_slot: recoverySlot, p_lease_seconds: 120,
   });
