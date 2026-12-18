@@ -1,7 +1,7 @@
 {"kind":"role","name":"kp_fixture_owner","superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
 {"kind":"role","name":"kp_fixture_reader","superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
 {"kind":"role","name":"kp_fixture_member","superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
-{"kind":"role","name":"postgres","superuser":true,"inherit":true,"create_role":true,"create_database":true,"can_login":true,"replication":true,"bypass_rls":true,"connection_limit":-1,"settings":[],"preexisting":true}
+{"kind":"role","name":"supabase_admin","superuser":true,"inherit":true,"create_role":true,"create_database":true,"can_login":true,"replication":true,"bypass_rls":true,"connection_limit":-1,"settings":[],"preexisting":true}
 {"kind":"role_membership","granted_role":"kp_fixture_reader","member":"kp_fixture_member","grantor":"postgres","admin_option":false,"inherit_option":true,"set_option":true}
 {"kind":"schema","name":"kp_positive","owner":"kp_fixture_owner","acl":"{kp_fixture_owner=UC/kp_fixture_owner,kp_fixture_reader=U/kp_fixture_owner}"}
 {"kind":"privilege","object_type":"schema","schema":"kp_positive","object_name":"kp_positive","subobject":null,"grantee":"kp_fixture_reader","grantor":"kp_fixture_owner","privilege":"USAGE","grantable":false}
