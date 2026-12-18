@@ -4,7 +4,7 @@ declare
     'kp_profiles','kp_creator_applications','kp_creators','kp_creator_memberships',
     'kp_marketplace_admins','kp_categories','kp_products','kp_product_variants',
     'kp_variant_inventory','kp_orders','kp_creator_orders','kp_order_items',
-    'kp_payment_attempts','kp_webhook_events','kp_payment_reconciliations','kp_financial_ledger','kp_payout_batches',
+    'kp_payment_attempts','kp_webhook_events','kp_payment_reconciliations','kp_payment_reconciliation_events','kp_financial_ledger','kp_payout_batches',
     'kp_payout_items','kp_fulfilment_events','kp_reviews','kp_donations','kp_audit_events'
   ];
   missing text[];
