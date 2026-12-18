@@ -49,7 +49,13 @@ jobs:
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261218000100_kp2_marketplace_foundation.sql
-      - name: Assert schema and RLS coverage
+      - name: Assert schema, RLS and atomic inventory primitives
         env:
           PGPASSWORD: postgres
         run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f tests/kp2-assertions.sql
+      - name: Verify multi-creator checkout, server prices, payment idempotency and failed-payment release
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d kreativepod_test -v ON_ERROR_STOP=1 -f tests/kp2-checkout-assertions.sql
+      - name: Verify concurrent last-unit checkout cannot oversell
+        run: bash tests/kp2-concurrent-checkout.sh
