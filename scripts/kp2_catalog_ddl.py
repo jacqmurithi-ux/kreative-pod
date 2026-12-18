@@ -976,12 +976,11 @@ def render(records: list[dict]) -> str:
         function = routines_by_identity.get((function_schema, function_name, ""))
         if function is None:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is not captured")
-        expected_event_identity = normalize_identity(name)
         expected_function_identity = routine_identity(f"{function_schema}.{function_name}()")
         event_edges = [
             edge for edge in dependency_plan.ordering_edges
             if edge["object_type"] == "event trigger"
-            and normalize_identity(edge["object_identity"]) == expected_event_identity
+            and edge.get("object_name") == name
         ]
         if len(event_edges) != 1:
             raise UnsupportedCatalog(
