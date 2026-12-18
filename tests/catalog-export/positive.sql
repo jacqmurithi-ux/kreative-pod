@@ -24,3 +24,6 @@ ALTER TABLE kp_positive.items OWNER TO kp_fixture_owner;
 ALTER SEQUENCE kp_positive.item_id_seq OWNER TO kp_fixture_owner;
 ALTER VIEW kp_positive.live_items OWNER TO kp_fixture_owner;
 ALTER SCHEMA kp_positive OWNER TO kp_fixture_owner;
+SET ROLE kp_fixture_owner;
+GRANT SELECT ON TABLE kp_positive.items TO kp_fixture_reader WITH GRANT OPTION;
+RESET ROLE;
