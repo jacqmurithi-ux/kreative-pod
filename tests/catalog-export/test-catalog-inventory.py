@@ -55,7 +55,7 @@ one("relation", schema="kp_inventory", name="jobs", owner="kp_inventory_owner",
 one("extension", name="pgcrypto")
 one("type", schema="kp_inventory", name="job_label", type_kind="c")
 one("role_membership", granted_role="kp_inventory_reader", member="kp_inventory_member",
-    grantor="supabase_admin", admin_option=False, inherit_option=True, set_option=True)
+    grantor="kp_inventory_owner", admin_option=False, inherit_option=True, set_option=True)
 one("privilege", object_type="relation", schema="kp_inventory", object_name="active_jobs",
     grantee="kp_inventory_reader", grantor="kp_inventory_owner", privilege="SELECT")
 one("default_acl", schema="kp_inventory", owner="kp_inventory_owner", object_type="r")
