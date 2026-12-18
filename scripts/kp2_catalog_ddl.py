@@ -432,10 +432,10 @@ def render(records: list[dict]) -> str:
                 "-- KP2-DEPENDENCY " + phase + " "
                 + json.dumps(edge, sort_keys=True, separators=(",", ":"))
             )
-    header = "-- Generated fail-closed DDL; review before execution.\\n"
-    body = "\\n\\n".join(statements)
-    evidence = "\\n".join(dependency_evidence)
-    return header + body + ("\\n" if body else "") + evidence + "\\n"
+    header = "-- Generated fail-closed DDL; review before execution.\n"
+    body = "\n\n".join(statements)
+    evidence = "\n".join(dependency_evidence)
+    return header + body + ("\n" if body else "") + evidence + "\n"
 
 
 def main() -> int:
