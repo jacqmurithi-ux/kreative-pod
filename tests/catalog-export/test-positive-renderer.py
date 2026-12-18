@@ -32,6 +32,30 @@ with tempfile.TemporaryDirectory() as tmp:
     delegated_grant = sql.index('GRANT SELECT ON TABLE "kp_positive"."items" TO "kp_fixture_member" GRANTED BY "kp_fixture_reader"')
     if owner_grant >= delegated_grant:
         raise SystemExit("delegated ACL grant was emitted before its grant-option predecessor")
+
+    # Exercise a non-superuser membership grantor with a captured ADMIN OPTION parent.
+    chain_records = list(records)
+    chain_records.extend([
+        {"kind":"role","name":"kp_fixture_admin","superuser":False,"inherit":True,
+         "create_role":False,"create_database":False,"can_login":False,"replication":False,
+         "bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"role_membership","granted_role":"kp_fixture_reader","member":"kp_fixture_admin",
+         "grantor":"postgres","admin_option":True,"inherit_option":True,"set_option":True},
+        {"kind":"role_membership","granted_role":"kp_fixture_reader","member":"kp_fixture_member",
+         "grantor":"kp_fixture_admin","admin_option":False,"inherit_option":True,"set_option":True},
+    ])
+    chain_input = tmp / "membership-chain.jsonl"
+    chain_output = tmp / "membership-chain.sql"
+    chain_input.write_text("".join(json.dumps(x) + "\\n" for x in chain_records))
+    chain_run = subprocess.run([sys.executable, str(renderer), "--input", str(chain_input),
+                                "--output", str(chain_output)], text=True, capture_output=True)
+    if chain_run.returncode != 0:
+        raise SystemExit(f"non-superuser membership grantor chain failed: {chain_run.stderr}")
+    chain_sql = chain_output.read_text()
+    parent_pos = chain_sql.index('GRANT "kp_fixture_reader" TO "kp_fixture_admin" WITH ADMIN OPTION')
+    child_pos = chain_sql.index('GRANT "kp_fixture_reader" TO "kp_fixture_member" WITH INHERIT TRUE, SET TRUE GRANTED BY "kp_fixture_admin"')
+    if parent_pos >= child_pos:
+        raise SystemExit("delegated membership grant was emitted before ADMIN OPTION predecessor")
     for label, extra in [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("ACL", {"kind":"schema", "name":"kp_acl", "acl":"{kp_acl=UC/kp_acl}"}),
@@ -73,6 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print("explicit_acl_fail_closed=passed")
     print("owner_granted_acl_reconstruction=passed")
     print("delegated_grantor_chain_reconstruction=passed")
+    print("role_membership_admin_option_chain_reconstruction=passed")
     print("default_acl_reconstruction=passed")
     print("view_dependency_topological_order=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
