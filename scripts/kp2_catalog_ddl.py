@@ -1308,7 +1308,8 @@ def render(records: list[dict]) -> str:
                 identity = label[len("extension "):]
                 return (20, min(rank(identity), rank("extension " + identity)), original_index)
             if label.startswith("access method "):
-                return (25, rank(label[len("access method "):]), original_index)
+                identity = label[len("access method "):]
+                return (25, min(rank(identity), rank("access method " + identity)), original_index)
             if label.startswith(("enum ", "domain ", "composite type ")):
                 return (30, rank(label.split(" ", 1)[1]), original_index)
             if label.startswith(("sequence ownership ", "identity sequence ")):
