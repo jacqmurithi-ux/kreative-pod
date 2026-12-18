@@ -436,7 +436,7 @@ def render(records: list[dict]) -> str:
         fn = next((r for r in by_kind["routine"] if r.get("schema") == fn_schema and r.get("name") == fn_name and not (r.get("identity_args") or "").strip()), None)
         if fn is None:
             raise UnsupportedCatalog(f"event trigger {name}: referenced function is absent from snapshot")
-        if not re.search(r"\\bRETURNS\\s+event_trigger\\b", fn.get("definition", ""), re.I):
+        if not re.search(r"\bRETURNS\s+event_trigger\b", fn.get("definition", ""), re.I):
             raise UnsupportedCatalog(f"event trigger {name}: referenced function does not return event_trigger")
         sql = f"CREATE EVENT TRIGGER {ident(name)} ON {event_name}"
         if tags is not None:
