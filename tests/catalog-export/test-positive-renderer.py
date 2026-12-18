@@ -72,6 +72,26 @@ with tempfile.TemporaryDirectory() as tmp:
                               "--output", str(tmp / "unclassified.sql")], text=True, capture_output=True)
     if refused.returncode != 2:
         raise SystemExit("unclassified role did not fail closed")
+    # CLI regression: --output must control the exact file written, and a
+    # separate pre-existing file must remain untouched.
+    requested_output = tmp / "requested-membership-output.sql"
+    decoy_output = tmp / "bootstrap-decoy.sql"
+    decoy_output.write_text("DO NOT OVERWRITE\\n")
+    cli_run = subprocess.run(
+        [sys.executable, str(renderer), "--input", str(role_input),
+         "--output", str(requested_output)],
+        text=True, capture_output=True,
+    )
+    if cli_run.returncode != 0:
+        raise SystemExit(f"CLI output-path invocation failed: {cli_run.stderr}")
+    if not requested_output.is_file() or requested_output.stat().st_size == 0:
+        raise SystemExit("--output did not create a non-empty requested file")
+    if f"output={requested_output}" not in cli_run.stdout.splitlines():
+        raise SystemExit(f"renderer did not report requested output path: {cli_run.stdout!r}")
+    if "GRANTED BY \"kp2_test_grantor\"" not in requested_output.read_text():
+        raise SystemExit("requested output does not contain the expected membership DDL")
+    if decoy_output.read_text() != "DO NOT OVERWRITE\\n":
+        raise SystemExit("renderer unexpectedly overwrote the decoy output file")
     print("role_membership_ddl_generation=passed")
     print("positive_ddl_generation=passed")
     print("unsupported_catalog_family_refusal=passed")
