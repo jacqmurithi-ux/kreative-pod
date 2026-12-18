@@ -651,7 +651,7 @@ def render(records: list[dict]) -> str:
         if item["grantable"]:
             grant_sql += " WITH GRANT OPTION"
         grant_sql += f" GRANTED BY {ident(grantor)}"
-        statements.append(f"SET ROLE {ident(grantor)};\\n{grant_sql};\\nRESET ROLE;")
+        statements.append(f"SET ROLE {ident(grantor)};\n{grant_sql};\nRESET ROLE;")
 
     # ALTER DEFAULT PRIVILEGES has no GRANTED BY clause. Preserve exact
     # grantors by supporting only ACL entries granted by the default owner.
