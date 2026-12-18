@@ -195,6 +195,11 @@ jobs:
           docker exec kp2-cluster-source createdb -U supabase_admin kp_inventory_source
           docker exec -i kp2-cluster-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
           docker exec kp2-cluster-source psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_source TO kp_inventory_snapshot"
+      - name: Validate PostgreSQL dependency contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-dependency-contract.py
       - name: Render and execute KP2 inventory DDL on independent target
         shell: bash
         run: |
