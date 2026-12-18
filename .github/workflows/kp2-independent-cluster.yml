@@ -57,7 +57,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker exec kp2-cluster-source pg_dumpall -U supabase_admin --roles-only --no-role-passwords > /tmp/kp2-cluster-roles.sql
+          docker exec kp2-cluster-source pg_dumpall -U supabase_admin --roles-only --no-role-passwords | grep "kp_inventory_" > /tmp/kp2-cluster-roles.sql
           test -s /tmp/kp2-cluster-roles.sql
           docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-cluster-roles.sql
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE kp_inventory_snapshot PASSWORD 'fixture_snapshot_password'"
