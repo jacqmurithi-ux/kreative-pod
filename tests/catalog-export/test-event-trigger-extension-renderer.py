@@ -11,7 +11,7 @@ owner = {
     "kind": "role", "name": "kp_event_owner", "managed": False,
     "superuser": True, "inherit": False, "create_role": False,
     "create_database": False, "can_login": False, "replication": False,
-    "bypass_rls": True, "connection_limit": -1, "settings": [],
+    "bypass_rls": True, "connection_limit": -1, "settings": ["search_path=kp_event, public"],
 }
 schema = {"kind": "schema", "name": "kp_event", "owner": "kp_event_owner", "acl": "{}"}
 function = {
@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory() as temp:
         "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
         'EXECUTE FUNCTION "kp_event"."ddl_hook"()',
         'SET ROLE "kp_event_owner"',
+        'ALTER ROLE "kp_event_owner" SET "search_path" TO \'kp_event, public\';',
     ))
     if sql.index('CREATE OR REPLACE FUNCTION') > sql.index('CREATE EVENT TRIGGER'):
         raise AssertionError("event trigger was emitted before its function")
