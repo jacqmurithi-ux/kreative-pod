@@ -140,9 +140,31 @@ jobs:
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-restored.jsonl
           python tests/catalog-export/test-catalog-inventory.py \
             /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl
+          if python scripts/kp2_catalog_ddl.py --input /tmp/kp-inventory-source.jsonl --output /tmp/kp-inventory-must-not-render.sql 2>/tmp/kp-inventory-render-refusal.log; then
+            echo "::error::Renderer accepted a catalog inventory containing unsupported ownership, grants, extensions or dependencies."
+            exit 1
+          else
+            rc=$?
+            test "$rc" -eq 2
+            grep -q "DDL generation refused:" /tmp/kp-inventory-render-refusal.log
+            test ! -e /tmp/kp-inventory-must-not-render.sql
+          fi
           sha256sum /tmp/kp-inventory.dump /tmp/kp-inventory-source.jsonl \
             /tmp/kp-inventory-restored.jsonl > /tmp/KP2-INVENTORY-SHA256SUMS
           cat /tmp/KP2-INVENTORY-SHA256SUMS
+      - name: Upload isolated inventory and reconciliation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-full-catalog-inventory-evidence
+          if-no-files-found: ignore
+          path: |
+            /tmp/kp-inventory.dump
+            /tmp/kp-inventory-pg_dump.log
+            /tmp/kp-inventory-source.jsonl
+            /tmp/kp-inventory-restored.jsonl
+            /tmp/KP2-INVENTORY-SHA256SUMS
+            /tmp/kp-inventory-render-refusal.log
       - name: Capture disposable database logs on failure
         if: failure()
         run: docker logs kp2-positive-pg || true
