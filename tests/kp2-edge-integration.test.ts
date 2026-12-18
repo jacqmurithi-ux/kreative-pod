@@ -121,6 +121,40 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     }
     verifyMode = "success";
 
+    // Expired reservations are released by the service-only expiry worker.
+    // A later verified success is captured for manual reconciliation, never auto-fulfilled.
+    const lateVariant = await makeVariant();
+    const lateInit = await checkout(lateVariant);
+    if (lateInit.status !== 200) throw new Error("Could not initialize late-payment fixture");
+    const lateRef = (await lateInit.json()).reference as string;
+    const { error: expirySetupError } = await db.from("kp_payment_attempts")
+      .update({ expires_at: new Date(Date.now() - 60_000).toISOString() })
+      .eq("provider_reference", lateRef);
+    if (expirySetupError) throw expirySetupError;
+    const { data: expiryCount, error: expiryError } = await db.rpc("kp_expire_unpaid_checkouts", { p_limit: 100 });
+    if (expiryError || expiryCount !== 1) throw new Error(`Expiry worker did not expire exactly one checkout: ${expiryError?.message ?? expiryCount}`);
+    const { data: expiredAttempt } = await db.from("kp_payment_attempts").select("status,order_id").eq("provider_reference", lateRef).single();
+    const { data: expiredOrder } = await db.from("kp_orders").select("status").eq("id", expiredAttempt!.order_id).single();
+    const { data: expiredStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", lateVariant).single();
+    if (expiredAttempt?.status !== "expired" || expiredOrder?.status !== "cancelled" || expiredStock?.reserved !== 0 || expiredStock?.on_hand !== 3) {
+      throw new Error("Expiry did not cancel the unpaid order and release its reservation");
+    }
+
+    const lateBody = JSON.stringify({ event: "charge.success", data: { reference: lateRef } });
+    const lateSuccess = await webhook(lateRef, await signedHeader(lateBody));
+    if (lateSuccess.status !== 200) throw new Error(`Late successful payment was not acknowledged: ${lateSuccess.status}`);
+    const { data: lateAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateRef).single();
+    const { data: lateOrder } = await db.from("kp_orders").select("status").eq("id", expiredAttempt!.order_id).single();
+    const { data: lateCase } = await db.from("kp_payment_reconciliations").select("status,case_type,amount_kes,currency").eq("provider_reference", lateRef).single();
+    const { data: lateStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", lateVariant).single();
+    if (lateAttempt?.status !== "late_succeeded" || lateOrder?.status !== "cancelled" || lateCase?.status !== "pending" || lateCase?.case_type !== "late_success_after_expiry" || lateCase?.amount_kes !== 500 || lateCase?.currency !== "KES" || lateStock?.reserved !== 0 || lateStock?.on_hand !== 3) {
+      throw new Error("Late payment was not safely queued without consuming stock or reopening the cancelled order");
+    }
+    const duplicateLate = await webhook(lateRef, await signedHeader(lateBody));
+    if (duplicateLate.status !== 200) throw new Error("Duplicate late-success webhook was not acknowledged");
+    const { count: lateCaseCount } = await db.from("kp_payment_reconciliations").select("id", { count: "exact", head: true }).eq("provider_reference", lateRef);
+    if (lateCaseCount !== 1) throw new Error("Duplicate late-success webhook created multiple reconciliation cases");
+
     // A provider HTTP failure must also release reservations.
     mockMode = "http-failure";
     const httpFailVariant = await makeVariant();
