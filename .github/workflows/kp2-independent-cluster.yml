@@ -102,7 +102,9 @@ jobs:
             SELECT evtname || '|' || evtenabled FROM pg_event_trigger ORDER BY evtname
           " > /tmp/kp2-membership-event-triggers.disabled
           cat /tmp/kp2-membership-event-triggers.disabled
-          if grep -v '|D          {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          test "$(cut -d'|' -f2 /tmp/kp2-membership-event-triggers.disabled | sort -u)" = "D"
+          cat > /tmp/kp2-role-membership.jsonl <<'JSONL'
+          {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_reader","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_member","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_grantor","managed":false,"superuser":true,"inherit":false,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":true,"connection_limit":-1,"settings":[]}
