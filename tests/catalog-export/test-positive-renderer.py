@@ -289,7 +289,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if "target has event triggers absent from source snapshot" not in complete_output.read_text():
         raise SystemExit("complete empty event inventory did not guard against target-only event triggers")
     bad_inventory = [dict(x) for x in complete_event_inventory]
-    bad_inventory[0] = {"kind":"event_trigger_inventory","complete":True,"count":1}
+    bad_inventory[1] = {"kind":"event_trigger_inventory","complete":True,"count":1}
     bad_input = tmp / "mismatched-event-inventory.jsonl"
     bad_input.write_text("\n".join(json.dumps(x) for x in bad_inventory) + "\n")
     bad_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_input),
