@@ -85,6 +85,10 @@ with tempfile.TemporaryDirectory() as temp:
     ))
     if sql.index('CREATE OR REPLACE FUNCTION') > sql.index('CREATE EVENT TRIGGER'):
         raise AssertionError("event trigger was emitted before its function")
+    if not sql.startswith("-- Generated fail-closed DDL; review before execution.\\nBEGIN;"):
+        raise AssertionError("generated restore DDL is not transaction-wrapped")
+    if "\\nCOMMIT;\\n-- KP2-DEPENDENCY-PHASE-CHECK passed" not in sql:
+        raise AssertionError("generated restore DDL does not commit after all object phases")
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
         state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed],
