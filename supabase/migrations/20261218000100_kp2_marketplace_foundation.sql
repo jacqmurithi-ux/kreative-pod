@@ -515,4 +515,27 @@ revoke all on function public.kp_finalize_paystack_payment(text,jsonb) from publ
 grant execute on function public.kp_create_checkout(jsonb,text,uuid,integer) to service_role;
 grant execute on function public.kp_finalize_paystack_payment(text,jsonb) to service_role;
 
+
+create or replace function public.kp_cancel_unpaid_checkout(p_reference text)
+returns boolean language plpgsql security definer
+set search_path = pg_catalog, public
+as $
+declare v_order uuid;
+begin
+  select order_id into v_order from public.kp_payment_attempts
+   where provider_reference=p_reference and status in ('initiated','pending') for update;
+  if not found then return false; end if;
+  update public.kp_payment_attempts set status='abandoned' where provider_reference=p_reference and status in ('initiated','pending');
+  update public.kp_orders set status='cancelled' where id=v_order and status='awaiting_payment';
+  update public.kp_creator_orders set status='cancelled' where order_id=v_order and status='awaiting_payment';
+  update public.kp_variant_inventory i
+    set reserved=i.reserved-oi.quantity,updated_at=now()
+  from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id
+  where co.order_id=v_order and i.variant_id=oi.variant_id and i.reserved>=oi.quantity;
+  return true;
+end;
+$;
+revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
+grant execute on function public.kp_cancel_unpaid_checkout(text) to service_role;
+
 commit;
