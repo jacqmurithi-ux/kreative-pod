@@ -94,7 +94,7 @@ jobs:
             docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER EVENT TRIGGER \"$trigger_name\" DISABLE"
           done
           docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -Atc "
-            SELECT evtname || '|' || evtenabled FROM pg_event_trigger ORDER BY evtname
+            SELECT evtname || '|' || evtenabled::text FROM pg_event_trigger ORDER BY evtname
           " > /tmp/kp2-membership-event-triggers.disabled
           cat /tmp/kp2-membership-event-triggers.disabled
           test "$(cut -d'|' -f2 /tmp/kp2-membership-event-triggers.disabled | sort -u)" = "D"
