@@ -5,7 +5,8 @@
 {"kind":"schema","name":"kp_positive","owner":"kp_fixture_owner","acl":"{}"}
 {"kind":"type","schema":"kp_positive","name":"item_state","owner":"kp_fixture_owner","type_kind":"e","definition":["draft","live"],"acl":"{}"}
 {"kind":"sequence","schema":"kp_positive","name":"item_id_seq","owner":"kp_fixture_owner","data_type":"bigint","increment":1,"min":1,"max":9223372036854775807,"start":1,"cache":1,"cycle":false,"acl":"{}","owned_by":{"schema":"kp_positive","table":"items","column":"id","dependency_type":"a"}}
-{"kind":"relation","schema":"kp_positive","name":"items","owner":"kp_fixture_owner","relkind":"r","access_method":"heap","rls_enabled":true,"rls_forced":true,"acl":"{}"}
+{"kind":"relation","schema":"kp_positive","name":"items","owner":"kp_fixture_owner","relkind":"r","access_method":"heap","rls_enabled":true,"rls_forced":true,"acl":"{kp_fixture_owner=arwdDxt/kp_fixture_owner,kp_fixture_reader=r*/kp_fixture_owner}"}
+{"kind":"privilege","object_type":"relation","schema":"kp_positive","object_name":"items","subobject":null,"grantee":"kp_fixture_reader","grantor":"kp_fixture_owner","privilege":"SELECT","grantable":true}
 {"kind":"column","schema":"kp_positive","relation":"items","ordinal":1,"name":"id","type":"bigint","not_null":true,"default":"nextval('kp_positive.item_id_seq'::regclass)","acl":"{}"}
 {"kind":"column","schema":"kp_positive","relation":"items","ordinal":2,"name":"state","type":"kp_positive.item_state","not_null":true,"acl":"{}"}
 {"kind":"column","schema":"kp_positive","relation":"items","ordinal":3,"name":"label","type":"text","not_null":true,"acl":"{}"}
