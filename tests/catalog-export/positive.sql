@@ -9,6 +9,7 @@ CREATE TABLE kp_positive.items (
   CONSTRAINT items_pkey PRIMARY KEY (id),
   CONSTRAINT items_label_nonempty CHECK (length(label) > 0)
 ) USING heap;
+ALTER SEQUENCE kp_positive.item_id_seq OWNED BY kp_positive.items.id;
 CREATE INDEX items_label_idx ON kp_positive.items USING btree (label);
 CREATE VIEW kp_positive.live_items AS
   SELECT id, label FROM kp_positive.items WHERE state = 'live'::kp_positive.item_state;
