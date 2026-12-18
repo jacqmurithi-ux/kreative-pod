@@ -1,11 +1,13 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { handleCheckoutRequest } from "../supabase/functions/checkout/index.ts";
 import { handleExpiryRequest } from "../supabase/functions/checkout-expiry/index.ts";
+import { handleReconciliationRequest } from "../supabase/functions/reconciliation/index.ts";
 
 const api = Deno.env.get("SUPABASE_URL")!;
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const secret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET")!;
 const expirySecret = Deno.env.get("KP_EXPIRY_JOB_SECRET")!;
+const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
 const db = createClient(api, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
 let mockMode = "success";
@@ -69,8 +71,46 @@ async function webhook(reference: string, signature?: string) {
   }));
 }
 
+async function createAdmin(role: "finance" | "operations" | "support" | "superadmin") {
+  const email = `${role}-${crypto.randomUUID()}@kp2.test`;
+  const password = "LocalTestPassword!2026";
+  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !data.user) throw new Error(`Could not create ${role} test user: ${error?.message}`);
+  const { error: roleError } = await db.from("kp_marketplace_admins").insert({ user_id: data.user.id, admin_role: role });
+  if (roleError) throw roleError;
+  const browser = createClient(api, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: session, error: loginError } = await browser.auth.signInWithPassword({ email, password });
+  if (loginError || !session.session) throw new Error(`Could not sign in ${role} test user: ${loginError?.message}`);
+  return { id: data.user.id, token: session.session.access_token, role };
+}
+async function reconciliation(token: string, method: "GET" | "POST", body?: Record<string, unknown>) {
+  return await handleReconciliationRequest(new Request("http://local/functions/v1/reconciliation", {
+    method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }));
+}
+async function makeLatePaymentCase() {
+  const variant = await makeVariant();
+  const init = await checkout(variant);
+  if (init.status !== 200) throw new Error("Could not initialize reconciliation fixture");
+  const reference = (await init.json()).reference as string;
+  const { error } = await db.from("kp_payment_attempts").update({ expires_at: new Date(Date.now() - 60_000).toISOString() }).eq("provider_reference", reference);
+  if (error) throw error;
+  const expired = await handleExpiryRequest(new Request("http://local/functions/v1/checkout-expiry", {
+    method: "POST", headers: { authorization: `Bearer ${expirySecret}`, "content-type": "application/json" }, body: JSON.stringify({ limit: 100 }),
+  }));
+  const expiredBody = await expired.json();
+  if (expired.status !== 200 || expiredBody.expired_count !== 1) throw new Error("Could not expire reconciliation fixture");
+  const successBody = JSON.stringify({ event: "charge.success", data: { reference } });
+  const success = await webhook(reference, await signedHeader(successBody));
+  if (success.status !== 200) throw new Error("Could not create late-success reconciliation fixture");
+  const { data: row, error: rowError } = await db.from("kp_payment_reconciliations").select("id,order_id").eq("provider_reference", reference).single();
+  if (rowError || !row) throw rowError ?? new Error("Reconciliation fixture was not created");
+  return { id: row.id as string, orderId: row.order_id as string, variant, reference };
+}
+
 Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retries and stock safety", async () => {
-  if (!api || !serviceKey || !secret || !expirySecret) throw new Error("Local Supabase and test secrets must be provided");
+  if (!api || !serviceKey || !secret || !expirySecret || !anonKey) throw new Error("Local Supabase and test secrets must be provided");
   startMock();
   try {
     // A connection failure during initialization must cancel the order and release its reservation.
@@ -161,6 +201,129 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     if (duplicateLate.status !== 200) throw new Error("Duplicate late-success webhook was not acknowledged");
     const { count: lateCaseCount } = await db.from("kp_payment_reconciliations").select("id", { count: "exact", head: true }).eq("provider_reference", lateRef);
     if (lateCaseCount !== 1) throw new Error("Duplicate late-success webhook created multiple reconciliation cases");
+
+    // Audited two-person finance refund workflow through the actual admin Edge Function.
+    const financeReviewer = await createAdmin("finance");
+    const financeAuthorizer = await createAdmin("finance");
+    const financeConfirmer = await createAdmin("finance");
+    const operationsReviewer = await createAdmin("operations");
+    const operationsApprover = await createAdmin("operations");
+    const supportUser = await createAdmin("support");
+    const { data: nonAdminUser, error: nonAdminError } = await db.auth.admin.createUser({
+      email: `customer-${crypto.randomUUID()}@kp2.test`, password: "LocalTestPassword!2026", email_confirm: true,
+    });
+    if (nonAdminError || !nonAdminUser.user) throw nonAdminError ?? new Error("Could not create non-admin test user");
+    const nonAdminClient = createClient(api, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+    const { data: nonAdminSession, error: nonAdminLoginError } = await nonAdminClient.auth.signInWithPassword({
+      email: nonAdminUser.user.email!, password: "LocalTestPassword!2026",
+    });
+    if (nonAdminLoginError || !nonAdminSession.session) throw nonAdminLoginError ?? new Error("Could not sign in non-admin test user");
+
+    const forbiddenList = await reconciliation(nonAdminSession.session.access_token, "GET");
+    if (forbiddenList.status !== 403) throw new Error("Non-admin user could read reconciliation queue");
+    const supportList = await reconciliation(supportUser.token, "GET");
+    if (supportList.status !== 403) throw new Error("Support role could read finance reconciliation queue");
+    const queueResponse = await reconciliation(financeReviewer.token, "GET");
+    const queueData = await queueResponse.json();
+    if (queueResponse.status !== 200 || queueData.actor_role !== "finance" || !queueData.cases.some((item: any) => item.id === lateCase.id)) {
+      throw new Error("Finance administrator could not list reconciliation cases");
+    }
+
+    const reviewRefund = await reconciliation(financeReviewer.token, "POST", {
+      case_id: lateCase.id, action: "review", note: "Reviewed provider verification and order cancellation evidence.",
+    });
+    if (reviewRefund.status !== 200) throw new Error(`Finance review failed: ${await reviewRefund.text()}`);
+    const selfApprove = await reconciliation(financeReviewer.token, "POST", {
+      case_id: lateCase.id, action: "authorize_refund", note: "Attempted self approval should be blocked.",
+    });
+    if (selfApprove.status !== 403) throw new Error("A reviewer was able to authorise their own refund");
+    const wrongRoleRefund = await reconciliation(operationsApprover.token, "POST", {
+      case_id: lateCase.id, action: "authorize_refund", note: "Operations cannot authorise a refund.",
+    });
+    if (wrongRoleRefund.status !== 403) throw new Error("Operations role was able to authorise a refund");
+    const authorizeRefund = await reconciliation(financeAuthorizer.token, "POST", {
+      case_id: lateCase.id, action: "authorize_refund", note: "Refund approved after independent finance review.",
+    });
+    if (authorizeRefund.status !== 200) throw new Error(`Finance refund authorisation failed: ${await authorizeRefund.text()}`);
+    const samePersonConfirm = await reconciliation(financeAuthorizer.token, "POST", {
+      case_id: lateCase.id, action: "confirm_refund", note: "Same-person confirmation must be rejected.", provider_refund_reference: "RF-SAME",
+    });
+    if (samePersonConfirm.status !== 403) throw new Error("Refund authoriser was able to confirm their own refund");
+    const missingRefundRef = await reconciliation(financeConfirmer.token, "POST", {
+      case_id: lateCase.id, action: "confirm_refund", note: "Refund confirmation missing provider evidence.",
+    });
+    if (missingRefundRef.status !== 409) throw new Error("Refund was marked complete without Paystack refund reference");
+    const confirmRefund = await reconciliation(financeConfirmer.token, "POST", {
+      case_id: lateCase.id, action: "confirm_refund", note: "Paystack dashboard refund independently verified.",
+      provider_refund_reference: "RFD-KP2-LOCAL-001",
+    });
+    if (confirmRefund.status !== 200) throw new Error(`Independent refund confirmation failed: ${await confirmRefund.text()}`);
+    const { data: refundCase } = await db.from("kp_payment_reconciliations")
+      .select("status,reviewed_by,authorized_by,resolved_by,provider_refund_reference")
+      .eq("id", lateCase.id).single();
+    if (refundCase?.status !== "refunded" || refundCase.reviewed_by !== financeReviewer.id ||
+        refundCase.authorized_by !== financeAuthorizer.id || refundCase.resolved_by !== financeConfirmer.id ||
+        refundCase.provider_refund_reference !== "RFD-KP2-LOCAL-001") {
+      throw new Error("Refund case did not retain separate reviewer, authoriser and confirmer identities");
+    }
+    const { data: refundEvents, error: refundEventsError } = await db.from("kp_payment_reconciliation_events")
+      .select("action,from_status,to_status,actor_user_id").eq("reconciliation_id", lateCase.id).order("created_at");
+    if (refundEventsError || refundEvents?.length !== 3 ||
+        refundEvents[0].action !== "review" || refundEvents[1].action !== "authorize_refund" || refundEvents[2].action !== "confirm_refund") {
+      throw new Error("Refund audit trail is incomplete or out of order");
+    }
+    const { count: globalAuditCount } = await db.from("kp_audit_events").select("id", { count: "exact", head: true })
+      .eq("entity_id", lateCase.id).eq("entity_type", "payment_reconciliation");
+    if (globalAuditCount !== 3) throw new Error("Global audit log did not record each refund workflow action");
+    const { error: immutableError } = await db.from("kp_payment_reconciliation_events")
+      .update({ note: "tampered" }).eq("reconciliation_id", lateCase.id);
+    if (!immutableError) throw new Error("Append-only reconciliation audit event could be modified");
+
+    // Operations fulfilment requires a different reviewer/approver and rechecks stock atomically.
+    const fulfilmentCase = await makeLatePaymentCase();
+    const reviewFulfilment = await reconciliation(operationsReviewer.token, "POST", {
+      case_id: fulfilmentCase.id, action: "review", note: "Reviewed late payment and cancellation records.",
+    });
+    if (reviewFulfilment.status !== 200) throw new Error("Operations review failed");
+    const wrongRoleFulfilment = await reconciliation(financeAuthorizer.token, "POST", {
+      case_id: fulfilmentCase.id, action: "authorize_fulfilment", note: "Finance cannot authorise fulfilment.",
+    });
+    if (wrongRoleFulfilment.status !== 403) throw new Error("Finance role was able to authorise fulfilment");
+    const selfFulfilment = await reconciliation(operationsReviewer.token, "POST", {
+      case_id: fulfilmentCase.id, action: "authorize_fulfilment", note: "Self approval must be rejected.",
+    });
+    if (selfFulfilment.status !== 403) throw new Error("Operations reviewer was able to approve their own fulfilment");
+    const { error: stockZeroError } = await db.from("kp_variant_inventory").update({ on_hand: 0 }).eq("variant_id", fulfilmentCase.variant);
+    if (stockZeroError) throw stockZeroError;
+    const noStock = await reconciliation(operationsApprover.token, "POST", {
+      case_id: fulfilmentCase.id, action: "authorize_fulfilment", note: "Attempted recovery while stock is unavailable.",
+    });
+    if (noStock.status !== 409) throw new Error("Fulfilment was authorised without available inventory");
+    const { data: stillCancelled } = await db.from("kp_orders").select("status").eq("id", fulfilmentCase.orderId).single();
+    const { data: stillPendingCase } = await db.from("kp_payment_reconciliations").select("status").eq("id", fulfilmentCase.id).single();
+    if (stillCancelled?.status !== "cancelled" || stillPendingCase?.status !== "under_review") {
+      throw new Error("Failed fulfilment attempt partially changed order or reconciliation state");
+    }
+    const { error: restoreStockError } = await db.from("kp_variant_inventory").update({ on_hand: 3 }).eq("variant_id", fulfilmentCase.variant);
+    if (restoreStockError) throw restoreStockError;
+    const approveFulfilment = await reconciliation(operationsApprover.token, "POST", {
+      case_id: fulfilmentCase.id, action: "authorize_fulfilment", note: "Stock rechecked and fulfilment recovery approved.",
+    });
+    if (approveFulfilment.status !== 200) throw new Error(`Operations fulfilment authorisation failed: ${await approveFulfilment.text()}`);
+    const { data: fulfilledOrder } = await db.from("kp_orders").select("status").eq("id", fulfilmentCase.orderId).single();
+    const { data: fulfilledCreatorOrders } = await db.from("kp_creator_orders").select("status").eq("order_id", fulfilmentCase.orderId);
+    const { data: consumedStock } = await db.from("kp_variant_inventory").select("on_hand,reserved").eq("variant_id", fulfilmentCase.variant).single();
+    const { data: fulfilmentState } = await db.from("kp_payment_reconciliations").select("status,reviewed_by,authorized_by").eq("id", fulfilmentCase.id).single();
+    if (fulfilledOrder?.status !== "paid" || !fulfilledCreatorOrders?.length ||
+        fulfilledCreatorOrders.some((row: any) => row.status !== "paid") ||
+        consumedStock?.on_hand !== 2 || consumedStock?.reserved !== 0 ||
+        fulfilmentState?.status !== "fulfilment_authorized" ||
+        fulfilmentState.reviewed_by !== operationsReviewer.id || fulfilmentState.authorized_by !== operationsApprover.id) {
+      throw new Error("Authorised fulfilment did not atomically restore order state and consume stock");
+    }
+    const { count: fulfilmentAuditCount } = await db.from("kp_payment_reconciliation_events")
+      .select("id", { count: "exact", head: true }).eq("reconciliation_id", fulfilmentCase.id);
+    if (fulfilmentAuditCount !== 2) throw new Error("Fulfilment review/approval audit trail is incomplete");
 
     // A provider HTTP failure must also release reservations.
     mockMode = "http-failure";
