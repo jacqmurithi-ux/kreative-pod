@@ -266,6 +266,10 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog("snapshot manifest: event_trigger family is not marked complete")
 
     inventory_markers = by_kind["event_trigger_inventory"]
+    if manifest_records and not inventory_markers:
+        raise UnsupportedCatalog(
+            "snapshot manifest: complete event_trigger family requires an event-trigger inventory marker"
+        )
     if len(inventory_markers) > 1:
         raise UnsupportedCatalog("event trigger inventory: duplicate completeness markers")
     if inventory_markers:
