@@ -26,4 +26,31 @@ begin
   if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='kp_variant_inventory' and column_name='reserved') then
     raise exception 'Variant reservation field missing';
   end if;
-end $$;
+end $;
+
+-- Exercise atomic stock reservation and release against fixture rows.
+insert into public.kp_creators(id,display_name,slug,status)
+values ('10000000-0000-4000-8000-000000000001','CI Creator','ci-creator','active');
+insert into public.kp_products(id,creator_id,title,slug,price_kes,status)
+values ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','CI Product','ci-product',500,'published');
+insert into public.kp_product_variants(id,product_id,title)
+values ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Default');
+insert into public.kp_variant_inventory(variant_id,on_hand,reserved)
+values ('30000000-0000-4000-8000-000000000001',5,0);
+
+do $
+begin
+  if not public.kp_reserve_variant_stock('30000000-0000-4000-8000-000000000001',3) then
+    raise exception 'Expected reservation of 3 units to succeed';
+  end if;
+  if public.kp_reserve_variant_stock('30000000-0000-4000-8000-000000000001',3) then
+    raise exception 'Oversell prevention failed';
+  end if;
+  if not public.kp_release_variant_stock('30000000-0000-4000-8000-000000000001',2) then
+    raise exception 'Expected release of 2 units to succeed';
+  end if;
+  if (select reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001') <> 1 then
+    raise exception 'Reservation balance did not reconcile';
+  end if;
+end $;
+
