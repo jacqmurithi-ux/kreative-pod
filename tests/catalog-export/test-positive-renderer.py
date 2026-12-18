@@ -157,7 +157,8 @@ with tempfile.TemporaryDirectory() as tmp:
     if event_sql.index("CREATE OR REPLACE FUNCTION") > event_sql.index("CREATE EVENT TRIGGER"):
         raise SystemExit("event trigger was emitted before its referenced function")
     state_clause = 'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA'
-    if event_sql.index("CREATE EVENT TRIGGER") < event_sql.index(state_clause):
+    create_clause = 'CREATE EVENT TRIGGER \\"ddl_audit\\"'
+    if event_sql.index(create_clause) > event_sql.index(state_clause):
         raise SystemExit("event trigger enabled state was not applied after creation")
     partial_event_input = tmp / "event-trigger-partial.jsonl"
     partial_event_output = tmp / "event-trigger-partial.sql"
