@@ -230,7 +230,7 @@ with tempfile.TemporaryDirectory() as tmp:
     event_refusal("incomplete-inventory",
         lambda rows: rows[-1].update(complete=False), "event-trigger inventory manifest is incomplete")
     event_refusal("inventory-count-mismatch",
-        lambda rows: rows[-1].update(count=2), "event-trigger inventory count differs from captured event-trigger records")
+        lambda rows: rows[-1].update(count=2), "event-trigger inventory count does not match captured event-trigger records")
 
     # Extension prerequisites must resolve to a captured extension and
     # captured member routine. The member routine is supplied by CREATE
