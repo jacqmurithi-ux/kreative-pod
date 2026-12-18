@@ -1,6 +1,6 @@
 -- Representative PostgreSQL 17 / Supabase-style schema fixture.
 -- No application/customer data. Designed to exercise catalog object families.
-CREATE SCHEMA kp_fixture;
+CREATE ROLE kp_fixture_reader NOLOGIN;\nCREATE SCHEMA kp_fixture;
 CREATE TYPE kp_fixture.order_state AS ENUM ('pending', 'paid', 'fulfilled');
 CREATE DOMAIN kp_fixture.nonnegative_amount AS numeric(12,2) CHECK (VALUE >= 0);
 CREATE SEQUENCE kp_fixture.audit_seq START 41 INCREMENT 3;
