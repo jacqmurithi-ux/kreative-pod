@@ -260,6 +260,10 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", required=True)
     parser.add_argument("--exclude-schema", action="append", default=[])
+    parser.add_argument(
+        "--managed-role", action="append", default=[],
+        help="Exact role name to create on restore; repeatable and intended for controlled fixtures.",
+    )
     args = parser.parse_args()
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
@@ -352,6 +356,14 @@ def main() -> int:
     excluded = set(args.exclude_schema)
     if excluded:
         rows = [r for r in rows if r.get("schema") not in excluded]
+    managed = set(args.managed_role)
+    found_roles = {r.get("name") for r in rows if r.get("kind") == "role"}
+    missing = managed - found_roles
+    if missing:
+        raise RuntimeError("requested managed roles absent from snapshot: " + ", ".join(sorted(missing)))
+    for row in rows:
+        if row.get("kind") == "role":
+            row["managed"] = row["name"] in managed
     payload = b"".join((json.dumps(r, sort_keys=True, separators=(",", ":"))+"\n").encode() for r in rows)
     Path(args.output).write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
