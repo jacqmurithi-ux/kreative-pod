@@ -202,6 +202,8 @@ jobs:
         shell: bash
         env:
           PGPASSWORD: local_only_restore_password
+          PGSSLMODE: require
+          PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -euo pipefail
           cat > kp2-supabase-recovery-evidence/object-inventory.sql <<'SQL'
@@ -273,7 +275,8 @@ jobs:
             echo "workflow_run=$GITHUB_RUN_ID"
             echo "workflow_attempt=$GITHUB_RUN_ATTEMPT"
             echo "source_role_readonly_assertion=required"
-            echo "source_server_version=17.11"
+            echo "source_server_version=17.11_assertion_required"
+            echo "restore_server_version=17.11_assertion_required"
             echo "restore_image=$RESTORE_IMAGE"
             echo "production_writes=not_performed"
             echo "union_test_changes=not_performed"
