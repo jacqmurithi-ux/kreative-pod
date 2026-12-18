@@ -88,6 +88,323 @@ jobs:
             ORDER BY e.evtname
           " > /tmp/kp2-membership-event-triggers.before
           cat /tmp/kp2-membership-event-triggers.before
+          # This cluster tests role semantics only. Disable the Supabase image's
+          # baseline event triggers so they cannot intercept CREATE ROLE/GRANT.
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "
+            DO \$kp2disable\$ DECLARE trigger_row record;
+            BEGIN
+              FOR trigger_row IN SELECT evtname FROM pg_event_trigger LOOP
+                EXECUTE format('ALTER EVENT TRIGGER %I DISABLE', trigger_row.evtname);
+              END LOOP;
+            END \$kp2disable\$;
+          "
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -Atc "
+            SELECT evtname || '|' || evtenabled FROM pg_event_trigger ORDER BY evtname
+          " > /tmp/kp2-membership-event-triggers.disabled
+          cat /tmp/kp2-membership-event-triggers.disabled
+          if grep -v '|D          {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_reader","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_member","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_grantor","managed":false,"superuser":true,"inherit":false,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":true,"connection_limit":-1,"settings":[]}
+          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_owner","grantor":"kp2_test_grantor","admin_option":true,"inherit_option":true,"set_option":true}
+          {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
+          JSONL
+          cat > /tmp/kp2-role-bootstrap.jsonl <<'JSONL'
+          {"kind":"role","name":"kp2_test_owner","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_reader","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          {"kind":"role","name":"kp2_test_member","managed":true,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
+          JSONL
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-bootstrap.jsonl --output /tmp/kp2-role-bootstrap.sql
+          docker exec -i kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-bootstrap.sql
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_test_grantor WITH SUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION BYPASSRLS CONNECTION LIMIT -1"
+          # Explicit fixture scaffolding: establish ADMIN OPTION for the designated
+          # grantor before KP2 emits any GRANTED BY kp2_test_grantor statement.
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT kp2_test_reader TO kp2_test_grantor WITH ADMIN OPTION"
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' ||
+                   CASE WHEN m.admin_option THEN 't' ELSE 'f' END || '|' ||
+                   CASE WHEN m.inherit_option THEN 't' ELSE 'f' END || '|' ||
+                   CASE WHEN m.set_option THEN 't' ELSE 'f' END
+            FROM pg_auth_members m
+            JOIN pg_roles gr ON gr.oid=m.roleid
+            JOIN pg_roles mb ON mb.oid=m.member
+            JOIN pg_roles go ON go.oid=m.grantor
+            WHERE gr.rolname='kp2_test_reader' AND mb.rolname='kp2_test_grantor'
+          " > /tmp/kp2-role-membership-grantor-precondition.actual
+          test "$(wc -l < /tmp/kp2-role-membership-grantor-precondition.actual)" -eq 1
+          awk -F'|' 'NF==9 && $1=="kp2_test_reader" && $2 ~ /^[0-9]+$/ && $3=="kp2_test_grantor" && $4 ~ /^[0-9]+$/ && $5=="supabase_admin" && $6 ~ /^[0-9]+$/ && $7=="t" && $8=="f" && $9=="t" {ok=1} END {exit !ok}' /tmp/kp2-role-membership-grantor-precondition.actual
+          membership_sql=/tmp/kp2-role-membership.sql
+          membership_render_log=/tmp/kp2-role-membership-render.log
+          membership_render_status=/tmp/kp2-role-membership-render.exit-status
+          # Remove stale output first: only this invocation may satisfy the checks.
+          rm -f "$membership_sql" "$membership_render_log" "$membership_render_status" /tmp/kp2-role-membership-before-execution.sha256
+          # Preserve both output streams and the real process status, including failures.
+          set +e
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output "$membership_sql" >"$membership_render_log" 2>&1
+          render_status=$?
+          set -e
+          printf "%s" "$render_status" > "$membership_render_status"; printf "\n" >> "$membership_render_status"
+          cat "$membership_render_log"
+          printf "membership_renderer_exit_status=%s" "$render_status"; printf "\n"
+          if [ "$render_status" -ne 0 ]; then
+            echo "membership renderer failed; diagnostic output archived" >&2
+            exit "$render_status"
+          fi
+          test -s "$membership_sql"
+          grep -Fx "output=$membership_sql" "$membership_render_log"
+          sha256sum "$membership_sql" > /tmp/kp2-role-membership-before-execution.sha256
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
+          test -s "$membership_sql"
+          docker exec -i kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < "$membership_sql"
+          sha256sum -c /tmp/kp2-role-membership-before-execution.sha256
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' ||
+                   CASE WHEN m.admin_option THEN 't' ELSE 'f' END || '|' ||
+                   CASE WHEN m.inherit_option THEN 't' ELSE 'f' END || '|' ||
+                   CASE WHEN m.set_option THEN 't' ELSE 'f' END
+            FROM pg_auth_members m
+            JOIN pg_roles gr ON gr.oid=m.roleid
+            JOIN pg_roles mb ON mb.oid=m.member
+            JOIN pg_roles go ON go.oid=m.grantor
+            WHERE gr.rolname='kp2_test_reader'
+            ORDER BY mb.rolname
+          " > /tmp/kp2-role-membership.actual
+          docker exec kp2-cluster-membership psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' ||
+                   CASE WHEN mb.rolname IN ('kp2_test_grantor','kp2_test_owner') THEN 't' ELSE 'f' END || '|' ||
+                   CASE WHEN mb.rolname='kp2_test_grantor' THEN 'f' ELSE 't' END || '|t'
+            FROM pg_roles gr CROSS JOIN pg_roles mb CROSS JOIN pg_roles go
+            WHERE gr.rolname='kp2_test_reader'
+              AND ((mb.rolname='kp2_test_grantor' AND go.rolname='supabase_admin')
+                OR (mb.rolname='kp2_test_owner' AND go.rolname='kp2_test_grantor')
+                OR (mb.rolname='kp2_test_member' AND go.rolname='kp2_test_owner'))
+            ORDER BY mb.rolname
+          " > /tmp/kp2-role-membership.expected
+          diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
+          sha256sum /tmp/kp2-role-membership.jsonl /tmp/kp2-role-membership.sql /tmp/kp2-role-membership-grantor-precondition.actual /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+          sha256sum -c /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+      - name: Execute structured default ACL DDL and reconcile source/target PostgreSQL 17.11 records
+        shell: bash
+        run: |
+          set -euo pipefail
+          for container in kp2-cluster-source kp2-cluster-target; do
+            docker exec "$container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_acl_owner NOLOGIN; CREATE ROLE kp2_acl_reader NOLOGIN; CREATE SCHEMA kp2_acl_test AUTHORIZATION kp2_acl_owner"
+          done
+          docker exec kp2-cluster-source psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "SET ROLE kp2_acl_owner; ALTER DEFAULT PRIVILEGES IN SCHEMA kp2_acl_test GRANT SELECT ON TABLES TO kp2_acl_reader WITH GRANT OPTION; RESET ROLE"
+          cat > /tmp/kp2-default-acl.jsonl <<'JSONL'
+          {"kind":"default_acl","schema":"kp2_acl_test","owner":"kp2_acl_owner","object_type":"r","grantee":"kp2_acl_reader","grantor":"kp2_acl_owner","privilege":"SELECT","grantable":true}
+          JSONL
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-default-acl.jsonl --output /tmp/kp2-default-acl.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-default-acl.sql
+          for spec in "kp2-cluster-source:source" "kp2-cluster-target:target"; do
+            container="${spec%%:*}"
+            side="${spec#*:}"
+            docker exec "$container" psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+              SELECT pg_get_userbyid(d.defaclrole) || '|' || n.nspname || '|' ||
+                     d.defaclobjtype::text || '|' || gr.rolname || '|' || go.rolname || '|' ||
+                     a.privilege_type || '|' || CASE WHEN a.is_grantable THEN 't' ELSE 'f' END
+              FROM pg_default_acl d
+              JOIN pg_namespace n ON n.oid=d.defaclnamespace
+              CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+              JOIN pg_roles gr ON gr.oid=a.grantee
+              JOIN pg_roles go ON go.oid=a.grantor
+              WHERE pg_get_userbyid(d.defaclrole)='kp2_acl_owner'
+                AND n.nspname='kp2_acl_test'
+            " > "/tmp/kp2-default-acl.${side}.actual"
+          done
+          printf '%s\n' 'kp2_acl_owner|kp2_acl_test|r|kp2_acl_reader|kp2_acl_owner|SELECT|t' > /tmp/kp2-default-acl.expected
+          diff -u /tmp/kp2-default-acl.expected /tmp/kp2-default-acl.source.actual
+          diff -u /tmp/kp2-default-acl.expected /tmp/kp2-default-acl.target.actual
+          diff -u /tmp/kp2-default-acl.source.actual /tmp/kp2-default-acl.target.actual
+          sha256sum /tmp/kp2-default-acl.jsonl /tmp/kp2-default-acl.sql /tmp/kp2-default-acl.expected /tmp/kp2-default-acl.source.actual /tmp/kp2-default-acl.target.actual > /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+          sha256sum -c /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
+          echo "default_acl_postgresql_17_11_source_target_reconciliation=passed"
+      - name: Build synthetic source catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec kp2-cluster-source createdb -U supabase_admin kp_inventory_source
+          docker exec -i kp2-cluster-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/inventory-fixture.sql
+          docker exec kp2-cluster-source psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_source TO kp_inventory_snapshot"
+      - name: Validate PostgreSQL dependency contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-dependency-contract.py
+      - name: Validate extension and event-trigger renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-event-trigger-extension-renderer.py
+      - name: Validate grantor-aware object privilege renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-object-privilege-renderer.py
+      - name: Validate advanced PostgreSQL object renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-advanced-object-renderer.py
+      - name: Execute extension and event-trigger restore on independent PostgreSQL 17.11 clusters
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec kp2-cluster-source createdb -U supabase_admin kp2_event_source
+          docker exec kp2-cluster-target createdb -U supabase_admin kp2_event_target
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin; CREATE SCHEMA kp_event AUTHORIZATION supabase_admin; CREATE EXTENSION pgcrypto WITH SCHEMA extensions VERSION '1.3'; CREATE FUNCTION kp_event.ddl_hook() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN RETURN; END \$\$; CREATE EVENT TRIGGER kp2_event_hook ON ddl_command_start WHEN TAG IN ('CREATE TABLE','ALTER TABLE') EXECUTE FUNCTION kp_event.ddl_hook()"
+          : > /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','role','name',rolname,'managed',false,'superuser',rolsuper,'inherit',rolinherit,'create_role',rolcreaterole,'create_database',rolcreatedb,'can_login',rolcanlogin,'replication',rolreplication,'bypass_rls',rolbypassrls,'connection_limit',rolconnlimit,'settings',coalesce(to_jsonb(rolconfig),'[]'::jsonb)) FROM pg_roles WHERE rolname='supabase_admin'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','schema','name',nspname,'owner',pg_get_userbyid(nspowner),'acl',coalesce(nspacl::text,'{}')) FROM pg_namespace WHERE nspname IN ('extensions','kp_event') ORDER BY nspname" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','extension','name',e.extname,'version',e.extversion,'schema',n.nspname,'owner',pg_get_userbyid(e.extowner),'relocatable',e.extrelocatable) FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='pgcrypto'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','routine','schema',n.nspname,'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),'return_type',format_type(p.prorettype,NULL),'routine_kind',p.prokind,'definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner),'acl',coalesce(p.proacl::text,'{}')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='extensions' AND p.proname='digest' AND pg_get_function_identity_arguments(p.oid)='bytea, text'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','dependency','object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,'object_identity',obj.identity,'object_sub_id',d.objsubid,'referenced_type',ref.type,'referenced_schema',ref.schema,'referenced_name',ref.name,'referenced_identity',ref.identity,'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,'object_captured',true,'referenced_captured',true) FROM pg_depend d CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref JOIN pg_proc p ON d.classid='pg_proc'::regclass AND p.oid=d.objid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE d.deptype='e' AND d.refclassid='pg_extension'::regclass AND d.refobjid=(SELECT oid FROM pg_extension WHERE extname='pgcrypto') AND n.nspname='extensions' AND p.proname='digest' AND pg_get_function_identity_arguments(p.oid)='bytea, text'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','routine','schema',n.nspname,'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),'return_type',pg_get_function_result(p.oid),'routine_kind',p.prokind,'definition',pg_get_functiondef(p.oid),'owner',pg_get_userbyid(p.proowner),'acl',coalesce(p.proacl::text,'{}')) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='kp_event' AND p.proname='ddl_hook'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,'owner',pg_get_userbyid(e.evtowner),'function_schema',n.nspname,'function_name',p.proname,'function_identity_args',pg_get_function_identity_arguments(p.oid)) FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE e.evtname='kp2_event_hook'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','dependency','object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,'object_identity',obj.identity,'object_sub_id',d.objsubid,'referenced_type',ref.type,'referenced_schema',ref.schema,'referenced_name',ref.name,'referenced_identity',ref.identity,'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,'object_captured',true,'referenced_captured',true) FROM pg_depend d CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref JOIN pg_event_trigger e ON d.classid='pg_event_trigger'::regclass AND e.oid=d.objid JOIN pg_proc p ON d.refclassid='pg_proc'::regclass AND p.oid=d.refobjid WHERE e.evtname='kp2_event_hook' AND p.proname='ddl_hook' AND d.deptype='n'" >> /tmp/kp2-event-trigger-extension.jsonl
+          docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','dependency','object_type',obj.type,'object_schema',obj.schema,'object_name',obj.name,'object_identity',obj.identity,'object_sub_id',d.objsubid,'referenced_type',ref.type,'referenced_schema',ref.schema,'referenced_name',ref.name,'referenced_identity',ref.identity,'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,'object_captured',true,'referenced_captured',true) FROM pg_depend d CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref WHERE d.classid='pg_event_trigger'::regclass AND d.objid=(SELECT oid FROM pg_event_trigger WHERE evtname='kp2_event_hook') AND d.deptype='n'" >> /tmp/kp2-event-trigger-extension.jsonl
+          echo '{"kind":"event_trigger_inventory","complete":true,"count":1}' >> /tmp/kp2-event-trigger-extension.jsonl
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-event-trigger-extension.jsonl --output /tmp/kp2-event-trigger-extension.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d kp2_event_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-event-trigger-extension.sql
+          cat > /tmp/kp2-event-trigger-extension-reconcile.sql <<'SQL'
+          SELECT jsonb_build_object(
+            'event_trigger',(SELECT jsonb_build_object('name',e.evtname,'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,'owner',pg_get_userbyid(e.evtowner),'function_schema',n.nspname,'function_name',p.proname,'function_args',pg_get_function_identity_arguments(p.oid))
+              FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid JOIN pg_namespace n ON n.oid=p.pronamespace WHERE e.evtname='kp2_event_hook'),
+            'extension',(SELECT jsonb_build_object('name',e.extname,'version',e.extversion,'schema',n.nspname,'owner',pg_get_userbyid(e.extowner),'relocatable',e.extrelocatable)
+              FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='pgcrypto'),
+            'extension_members',(SELECT jsonb_agg(obj.identity ORDER BY obj.identity)
+              FROM pg_depend d CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
+              WHERE d.deptype='e' AND d.classid='pg_proc'::regclass
+                AND d.refclassid='pg_extension'::regclass
+                AND d.refobjid=(SELECT oid FROM pg_extension WHERE extname='pgcrypto')),
+            'function',(SELECT jsonb_build_object('owner',pg_get_userbyid(p.proowner),'definition',pg_get_functiondef(p.oid))
+              FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='kp_event' AND p.proname='ddl_hook')
+          )::text;
+          SQL
+          for spec in "kp2-cluster-source:kp2_event_source" "kp2-cluster-target:kp2_event_target"; do
+            container="${spec%%:*}"; db="${spec#*:}"
+            docker exec -i "$container" psql -U supabase_admin -d "$db" -X -At < /tmp/kp2-event-trigger-extension-reconcile.sql > "/tmp/$db.event-extension.actual"
+          done
+          diff -u /tmp/kp2_event_source.event-extension.actual /tmp/kp2_event_target.event-extension.actual
+          sha256sum /tmp/kp2-event-trigger-extension.jsonl /tmp/kp2-event-trigger-extension.sql /tmp/kp2_event_source.event-extension.actual /tmp/kp2_event_target.event-extension.actual > /tmp/KP2-EVENT-EXTENSION-SHA256SUMS
+          sha256sum -c /tmp/KP2-EVENT-EXTENSION-SHA256SUMS
+          echo "postgresql_17_11_extension_and_event_trigger_source_target_reconciliation=passed"
+      - name: Render and execute KP2 inventory DDL on independent target
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-source.jsonl
+          python tests/catalog-export/test-dependency-contract.py /tmp/kp2-independent-source.jsonl
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-independent-source.jsonl --output /tmp/kp2-independent-inventory.sql > /tmp/kp2-independent-render.log 2>&1
+          test -s /tmp/kp2-independent-inventory.sql
+          docker exec kp2-cluster-target createdb -U supabase_admin kp_inventory_target
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d kp_inventory_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-independent-inventory.sql
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-target.jsonl
+      - name: Execute custom KP2 DDL across independent clusters
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/kp2_catalog_ddl.py --input tests/catalog-export/positive-snapshot.jsonl --output /tmp/kp2-independent-custom.sql
+          test -s /tmp/kp2-independent-custom.sql
+          docker exec kp2-cluster-source createdb -U supabase_admin kp_positive_source
+          docker exec kp2-cluster-target createdb -U supabase_admin kp_positive_target
+          docker exec -i kp2-cluster-source psql -U supabase_admin -d kp_positive_source -X -v ON_ERROR_STOP=1 < tests/catalog-export/positive.sql
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d kp_positive_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-independent-custom.sql
+          cat > /tmp/kp2-positive-cluster-reconcile.sql <<'SQL'
+          SELECT 'schema_owner' || E'|' || n.nspname || E'|' || pg_get_userbyid(n.nspowner) || E'|' || coalesce(n.nspacl::text,'')
+            FROM pg_namespace n WHERE n.nspname='kp_positive'
+          UNION ALL
+          SELECT 'relation_owner_acl' || E'|' || c.relname || E'|' || pg_get_userbyid(c.relowner) || E'|' || coalesce(c.relacl::text,'')
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname='kp_positive' AND c.relkind IN ('r','v','S')
+          UNION ALL
+          SELECT 'type_owner_acl' || E'|' || t.typname || E'|' || pg_get_userbyid(t.typowner) || E'|' || coalesce(t.typacl::text,'')
+            FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+            WHERE n.nspname='kp_positive' AND t.typtype='e'
+          UNION ALL
+          SELECT 'extension' || E'|' || e.extname || E'|' || e.extversion || E'|' || n.nspname
+            FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace
+          UNION ALL
+          SELECT 'dependency' || E'|' || pg_describe_object(d.classid,d.objid,d.objsubid) || E'|' ||
+                 d.deptype::text || E'|' || pg_describe_object(d.refclassid,d.refobjid,d.refobjsubid)
+            FROM pg_depend d
+            WHERE (d.classid='pg_class'::regclass AND d.objid IN
+                   (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='kp_positive'))
+               OR (d.classid='pg_type'::regclass AND d.objid IN
+                   (SELECT t.oid FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname='kp_positive'))
+            ORDER BY 1;
+          SQL
+          for spec in "kp2-cluster-source:kp_positive_source" "kp2-cluster-target:kp_positive_target"; do
+            container="${spec%%:*}"
+            db="${spec#*:}"
+            docker exec -i "$container" psql -U supabase_admin -d "$db" -X -v ON_ERROR_STOP=1 -At < /tmp/kp2-positive-cluster-reconcile.sql > "/tmp/${db}.catalog"
+          done
+          diff -u /tmp/kp_positive_source.catalog /tmp/kp_positive_target.catalog
+          sha256sum /tmp/kp2-independent-custom.sql /tmp/kp_positive_source.catalog /tmp/kp_positive_target.catalog > /tmp/KP2-CUSTOM-INDEPENDENT-SHA256SUMS
+          sha256sum -c /tmp/KP2-CUSTOM-INDEPENDENT-SHA256SUMS
+      - name: Capture and reconcile both independent cluster catalogs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-source.jsonl
+          DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-target.jsonl
+          python -c "import json; p='/tmp/kp2-independent-source.jsonl'; r=[json.loads(x) for x in open(p)]; m={x['name']:x['managed'] for x in r if x['kind']=='role'}; assert all(m[x] is True for x in ['kp_inventory_owner','kp_inventory_reader','kp_inventory_member','kp_inventory_snapshot']); assert m['postgres'] is False; print('managed_role_classification=passed')"
+          python tests/catalog-export/test-catalog-inventory.py /tmp/kp2-independent-source.jsonl /tmp/kp2-independent-target.jsonl /tmp/KP2-INDEPENDENT-CANONICAL.sha256
+          (cd /tmp && sha256sum kp2-independent-source.jsonl kp2-independent-target.jsonl KP2-INDEPENDENT-CANONICAL.sha256 > KP2-INDEPENDENT-SHA256SUMS && sha256sum -c KP2-INDEPENDENT-SHA256SUMS)
+      - name: Upload independent-cluster evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-independent-cluster-evidence
+          if-no-files-found: ignore
+          path: |
+            /tmp/kp2-role-bootstrap.jsonl
+            /tmp/kp2-role-bootstrap.sql
+            /tmp/kp2-membership-event-triggers.before
+            /tmp/kp2-membership-event-triggers.disabled
+            /tmp/kp2-role-membership.jsonl
+            /tmp/kp2-role-membership-render.log
+            /tmp/kp2-role-membership-render.exit-status
+            /tmp/kp2-role-membership.sql
+            /tmp/kp2-role-membership-grantor-precondition.actual
+            /tmp/kp2-role-membership.expected
+            /tmp/kp2-role-membership.actual
+            /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+            /tmp/kp2-default-acl.jsonl
+            /tmp/kp2-default-acl.sql
+            /tmp/kp2-default-acl.expected
+            /tmp/kp2-default-acl.source.actual
+            /tmp/kp2-default-acl.target.actual
+            /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+            /tmp/kp2-event-trigger-extension.jsonl
+            /tmp/kp2-event-trigger-extension.sql
+            /tmp/kp2_event_source.event-extension.actual
+            /tmp/kp2_event_target.event-extension.actual
+            /tmp/KP2-EVENT-EXTENSION-SHA256SUMS
+            /tmp/kp2-independent-inventory.sql
+            /tmp/kp2-independent-render.log
+            /tmp/kp2-independent-source.jsonl
+            /tmp/kp2-independent-target.jsonl
+            /tmp/KP2-INDEPENDENT-CANONICAL.sha256
+            /tmp/KP2-INDEPENDENT-SHA256SUMS
+      - name: Capture cluster logs on failure
+        if: failure()
+        run: |
+          docker logs kp2-cluster-source || true
+          docker logs kp2-cluster-target || true
+      - name: Stop disposable clusters
+        if: always()
+        run: docker rm -f kp2-cluster-source kp2-cluster-target kp2-cluster-membership >/dev/null 2>&1 || true
+ /tmp/kp2-membership-event-triggers.disabled; then
+            echo "membership fixture event triggers were not all disabled" >&2
+            exit 1
+          fi
           cat > /tmp/kp2-role-membership.jsonl <<'JSONL'
           {"kind":"role","name":"kp2_test_owner","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
           {"kind":"role","name":"kp2_test_reader","managed":false,"superuser":false,"inherit":true,"create_role":false,"create_database":false,"can_login":false,"replication":false,"bypass_rls":false,"connection_limit":-1,"settings":[]}
