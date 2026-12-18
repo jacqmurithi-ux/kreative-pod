@@ -144,7 +144,7 @@ jobs:
             sleep 2
           done
           docker exec kp2-supabase-restore pg_isready -U supabase_admin -d postgres
-          docker inspect --format='{{index .RepoDigests 0}}' kp2-supabase-restore \
+          docker image inspect --format='{{index .RepoDigests 0}}' "$RESTORE_IMAGE" \
             > kp2-supabase-recovery-evidence/restore-image-digest.txt
           docker exec kp2-supabase-restore psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
             "select current_setting('server_version_num')" \
