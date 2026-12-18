@@ -31,7 +31,6 @@ with tempfile.TemporaryDirectory() as tmp:
         ("extension_installation", {"kind":"extension", "name":"pgcrypto", "version":"1.3"}),
         ("role_attributes", {"kind":"role", "name":"kp_fixture_role", "superuser":False}),
         ("membership_grantor_options", {"kind":"role_membership", "granted_role":"reader", "member":"member", "grantor":"owner", "admin_option":False, "inherit_option":True, "set_option":True}),
-        ("event_trigger", {"kind":"event_trigger", "name":"ddl_audit", "event":"ddl_command_start"}),
         ("partitioned_relation", {"kind":"relation", "schema":"kp_positive", "name":"partitioned", "relkind":"p", "owner":None, "acl":"{}"}),
         ("materialized_view", {"kind":"relation", "schema":"kp_positive", "name":"mat", "relkind":"m", "owner":None, "acl":"{}"}),
         ("composite_type", {"kind":"type", "schema":"kp_positive", "name":"composite", "type_kind":"c", "definition":{}, "acl":"{}"}),
@@ -107,6 +106,67 @@ with tempfile.TemporaryDirectory() as tmp:
         "--output", str(tmp / "default-acl-unsupported-type.sql")], text=True, capture_output=True)
     if bad_type_run.returncode != 2:
         raise SystemExit("unsupported default ACL object type did not fail closed")
+
+    # Event triggers require a captured superuser owner and an exact
+    # zero-argument event_trigger-returning function. They are emitted after
+    # their function definition, with tag filters and enabled state preserved.
+    event_records = [
+        {"kind":"role","name":"kp2_event_owner","managed":False,"superuser":True,
+         "inherit":True,"create_role":False,"create_database":False,"can_login":True,
+         "replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"routine","schema":"kp2_fixture","name":"event_fn","identity_args":"",
+         "return_type":"event_trigger","routine_kind":"f",
+         "definition":"CREATE OR REPLACE FUNCTION kp2_fixture.event_fn() RETURNS event_trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN; END $f$",
+         "owner":"kp2_event_owner"},
+        {"kind":"event_trigger","name":"ddl_audit","event":"ddl_command_start",
+         "enabled":"R","tags":["CREATE TABLE","ALTER TABLE"],"owner":"kp2_event_owner",
+         "function_schema":"kp2_fixture","function_name":"event_fn","function_identity_args":""},
+    ]
+    event_input = tmp / "event-trigger.jsonl"
+    event_output = tmp / "event-trigger.sql"
+    event_input.write_text("\\n".join(json.dumps(x) for x in event_records) + "\\n")
+    event_run = subprocess.run([sys.executable, str(renderer), "--input", str(event_input),
+        "--output", str(event_output)], text=True, capture_output=True)
+    if event_run.returncode != 0:
+        raise SystemExit(f"event trigger rendering failed: {event_run.stderr}")
+    event_sql = event_output.read_text()
+    required_event_tokens = (
+        "RETURNS event_trigger",
+        'CREATE EVENT TRIGGER "ddl_audit" ON ddl_command_start',
+        "WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')",
+        'EXECUTE FUNCTION "kp2_fixture"."event_fn"()',
+        'ALTER EVENT TRIGGER "ddl_audit" ENABLE REPLICA',
+    )
+    if any(token not in event_sql for token in required_event_tokens):
+        raise SystemExit(f"event trigger DDL missing required state/function/tag: {event_sql}")
+    if event_sql.index("CREATE OR REPLACE FUNCTION") > event_sql.index("CREATE EVENT TRIGGER"):
+        raise SystemExit("event trigger was emitted before its referenced function")
+    if event_sql.index("CREATE EVENT TRIGGER") < event_sql.index("ALTER EVENT TRIGGER"):
+        raise SystemExit("event trigger state was not applied after creation")
+
+    def event_refusal(label, mutate, phrase):
+        bad = [dict(x) for x in event_records]
+        mutate(bad)
+        path = tmp / f"event-trigger-{label}.jsonl"
+        output = tmp / f"event-trigger-{label}.sql"
+        path.write_text("\\n".join(json.dumps(x) for x in bad) + "\\n")
+        result = subprocess.run([sys.executable, str(renderer), "--input", str(path),
+            "--output", str(output)], text=True, capture_output=True)
+        if result.returncode != 2 or output.exists() or phrase not in result.stderr:
+            raise SystemExit(f"event trigger {label} did not fail closed: {result.stderr!r}")
+
+    event_refusal("missing-function",
+        lambda rows: rows.pop(1), "referenced function is not captured")
+    event_refusal("wrong-return-type",
+        lambda rows: rows[1].update(return_type="text"), "not an event_trigger function")
+    event_refusal("non-superuser-owner",
+        lambda rows: rows[0].update(superuser=False), "not a captured superuser")
+    event_refusal("bad-enabled-state",
+        lambda rows: rows[2].update(enabled="X"), "invalid enabled state")
+    event_refusal("invalid-tag-event",
+        lambda rows: rows[2].update(event="sql_drop"), "WHEN TAG is not valid")
+    event_refusal("duplicate-tags",
+        lambda rows: rows[2].update(tags=["CREATE TABLE","CREATE TABLE"]), "duplicate event tags")
 
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
