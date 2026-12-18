@@ -30,11 +30,37 @@ jobs:
           docker run -d --name kp2-positive-pg -e POSTGRES_PASSWORD=local_positive_password \
             -e POSTGRES_USER=supabase_admin -e POSTGRES_DB=postgres "$IMAGE" \
             postgres -c config_file=/etc/postgresql/postgresql.conf
+          init_complete=false
           for attempt in $(seq 1 90); do
-            docker exec kp2-positive-pg pg_isready -U supabase_admin -d postgres >/dev/null 2>&1 && break
+            if docker logs kp2-positive-pg 2>&1 | grep -q "PostgreSQL init process complete"; then
+              init_complete=true
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' kp2-positive-pg)" != "true" ]]; then
+              docker logs kp2-positive-pg
+              echo "::error::Disposable PostgreSQL container exited before initialization completed."
+              exit 1
+            fi
             sleep 2
           done
-          test "$(docker exec kp2-positive-pg psql -U supabase_admin -d postgres -Atc "show server_version_num")" = "170011"
+          if [[ "$init_complete" != "true" ]]; then
+            docker logs kp2-positive-pg
+            echo "::error::Timed out waiting for PostgreSQL initialization to complete."
+            exit 1
+          fi
+          ready=false
+          for attempt in $(seq 1 45); do
+            if docker exec kp2-positive-pg pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+              version="$(docker exec kp2-positive-pg psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "show server_version_num" 2>/dev/null || true)"
+              if [[ "$version" == "170011" ]]; then ready=true; break; fi
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "true" ]]; then
+            docker logs kp2-positive-pg
+            echo "::error::PostgreSQL 17.11 did not become ready after initialization."
+            exit 1
+          fi
       - name: Verify positive generation and negative refusal cases
         shell: bash
         run: |
@@ -98,6 +124,9 @@ jobs:
           diff -u /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory
           sha256sum /tmp/kp2-positive.sql /tmp/kp_positive_source.inventory /tmp/kp_positive_restored.inventory > /tmp/KP2-POSITIVE-SHA256SUMS
           cat /tmp/KP2-POSITIVE-SHA256SUMS
+      - name: Capture disposable database logs on failure
+        if: failure()
+        run: docker logs kp2-positive-pg || true
       - name: Stop isolated database
         if: always()
         run: docker rm -f kp2-positive-pg >/dev/null 2>&1 || true
