@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -18,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, validate_dependenci
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency",
+    "database_acl", "default_acl", "privilege", "dependency", "extension", "event_trigger",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -79,18 +80,13 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
         # Role ownership is not applicable to role records. Object ownership
         # remains fail-closed until the dedicated ownership renderer is added.
-        if kind not in ("role", "role_membership", "database_acl", "default_acl") and "owner" in item and item["owner"] is not None:
+        if kind not in ("role", "role_membership", "database_acl", "default_acl", "schema", "type", "sequence", "relation", "routine", "extension", "event_trigger") and "owner" in item and item["owner"] is not None:
             raise UnsupportedCatalog(
                 f"{kind} {item.get('schema', '')}.{item.get('name', '')}: "
                 "explicit ownership is not yet reconstructable"
             )
         by_kind[kind].append(item)
 
-    # Roles and memberships are supported in this increment. Other catalog
-    # families remain explicitly unsupported.
-    for kind in ("event_trigger", "extension"):
-        if by_kind.get(kind):
-            raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
     for privilege in by_kind.get("privilege", []):
         if privilege.get("object_type") != "database":
             raise UnsupportedCatalog(
@@ -150,6 +146,26 @@ def render(records: list[dict]) -> str:
         else:
             raise UnsupportedCatalog(f"role {name}: explicit managed classification is required")
 
+    role_by_name = {role["name"]: role for role in by_kind["role"]}
+
+    def append_owned(sql: str, owner: str, label: str) -> None:
+        if not isinstance(owner, str) or not owner:
+            raise UnsupportedCatalog(f"{label}: missing owner identity")
+        if owner not in role_by_name:
+            raise UnsupportedCatalog(f"{label}: owner role {owner!r} is not classified")
+        statements.append(f"SET ROLE {ident(owner)};\\n{sql.rstrip(';')};\\nRESET ROLE;")
+
+    extension_member_identities = {
+        re.sub(r"\\bpg_catalog\\.", "", edge["object_identity"])
+        for edge in dependency_plan.prerequisite_edges
+    }
+    for edge in dependency_plan.prerequisite_edges:
+        if edge.get("object_type") != "function":
+            raise UnsupportedCatalog(
+                f"extension-owned object family {edge.get('object_type')!r} "
+                "has no dedicated extension-member identity renderer"
+            )
+
     for membership in by_kind["role_membership"]:
         required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
         if any(field not in membership for field in required):
@@ -199,7 +215,34 @@ def render(records: list[dict]) -> str:
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
     for obj in schemas:
         require_default_acl(obj, f"schema {obj['name']}")
-        statements.append(f"CREATE SCHEMA {ident(obj['name'])};")
+        append_owned(f"CREATE SCHEMA {ident(obj['name'])}", obj.get("owner"), f"schema {obj['name']}")
+
+    # Install extension prerequisites before extension-dependent objects.
+    extension_names = set()
+    for ext in sorted(by_kind["extension"], key=lambda x: x.get("name", "")):
+        name, version, schema, owner = (ext.get("name"), ext.get("version"), ext.get("schema"), ext.get("owner"))
+        if not all(isinstance(v, str) and v for v in (name, version, schema, owner)):
+            raise UnsupportedCatalog("extension: name, version, schema and owner are required")
+        if name in extension_names:
+            raise UnsupportedCatalog(f"extension {name}: duplicate record")
+        extension_names.add(name)
+        if type(ext.get("relocatable")) is not bool:
+            raise UnsupportedCatalog(f"extension {name}: relocatable must be a JSON boolean")
+        owner_role = role_by_name.get(owner)
+        if owner_role is None or owner_role.get("superuser") is not True:
+            raise UnsupportedCatalog(f"extension {name}: owner {owner!r} is not a captured superuser")
+        create = f"CREATE EXTENSION IF NOT EXISTS {ident(name)} WITH SCHEMA {ident(schema)} VERSION {literal(version)}"
+        append_owned(create, owner, f"extension {name}")
+        check = (
+            "DO $kp2ext$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_extension e "
+            "JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname=" + literal(name) +
+            " AND e.extversion=" + literal(version) + " AND n.nspname=" + literal(schema) +
+            " AND pg_get_userbyid(e.extowner)=" + literal(owner) +
+            " AND e.extrelocatable=" + str(ext["relocatable"]).lower() +
+            ") THEN RAISE EXCEPTION 'extension " + name +
+            " does not match captured version/schema/owner/relocatability'; END IF; END $kp2ext$;"
+        )
+        statements.append(check)
 
     # Enum and domain types are currently supported; all other type kinds fail.
     for obj in sorted(by_kind["type"], key=lambda x: (x["schema"], x["name"])):
@@ -209,7 +252,7 @@ def render(records: list[dict]) -> str:
             labels = obj.get("definition")
             if not isinstance(labels, list) or not labels:
                 raise UnsupportedCatalog(f"enum {name}: missing labels")
-            statements.append(f"CREATE TYPE {name} AS ENUM ({', '.join(literal(x) for x in labels)});")
+            append_owned(f"CREATE TYPE {name} AS ENUM ({', '.join(literal(x) for x in labels)})", obj.get("owner"), f"enum {name}")
         elif obj.get("type_kind") == "d":
             definition = obj.get("definition") or {}
             base = definition.get("base")
@@ -222,7 +265,7 @@ def render(records: list[dict]) -> str:
                 sql += " NOT NULL"
             for constraint in definition.get("domain_constraints") or []:
                 sql += f" CONSTRAINT {ident(constraint['name'])} {constraint['definition']}"
-            statements.append(sql + ";")
+            append_owned(sql, obj.get("owner"), f"domain {name}")
         else:
             raise UnsupportedCatalog(f"type {name}: unsupported type_kind {obj.get('type_kind')!r}")
 
@@ -231,10 +274,11 @@ def render(records: list[dict]) -> str:
         data_type = obj.get("data_type")
         if not data_type:
             raise UnsupportedCatalog(f"sequence {name}: missing data type")
-        statements.append(
+        append_owned(
             f"CREATE SEQUENCE {name} AS {data_type} INCREMENT BY {obj['increment']} "
             f"MINVALUE {obj['min']} MAXVALUE {obj['max']} START WITH {obj['start']} "
-            f"CACHE {obj['cache']}" + (" CYCLE;" if obj.get("cycle") else " NO CYCLE;")
+            f"CACHE {obj['cache']}" + (" CYCLE" if obj.get("cycle") else " NO CYCLE"),
+            obj.get("owner"), f"sequence {name}"
         )
 
     relations = {(x["schema"], x["name"]): x for x in by_kind["relation"]}
@@ -274,7 +318,7 @@ def render(records: list[dict]) -> str:
                 part += " NOT NULL"
             defs.append(part)
         prefix = "CREATE TABLE" if kind == "r" else "CREATE TABLE"
-        statements.append(f"{prefix} {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n) USING heap;")
+        append_owned(f"{prefix} {qname(schema, name)} (\n  " + ",\n  ".join(defs) + "\n) USING heap", rel.get("owner"), f"relation {schema}.{name}")
         if rel.get("rls_enabled"):
             statements.append(f"ALTER TABLE {qname(schema, name)} ENABLE ROW LEVEL SECURITY;")
         if rel.get("rls_forced"):
@@ -288,7 +332,8 @@ def render(records: list[dict]) -> str:
         sql = f"ALTER TABLE {qname(obj['schema'], obj['relation'])} ADD CONSTRAINT {ident(obj['name'])} {obj['definition']}"
         if not obj.get("validated", True):
             sql += " NOT VALID"
-        statements.append(sql + ";")
+        rel_owner = relations.get((obj["schema"], obj["relation"]), {}).get("owner")
+        append_owned(sql, rel_owner, f"constraint {obj['schema']}.{obj['relation']}.{obj['name']}")
 
     # Index records backed by constraints are already recreated by ADD CONSTRAINT.
     constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
@@ -300,21 +345,25 @@ def render(records: list[dict]) -> str:
         definition = obj.get("definition")
         if not definition or not definition.upper().startswith("CREATE "):
             raise UnsupportedCatalog(f"index {obj['schema']}.{obj['name']}: missing CREATE definition")
-        statements.append(definition + ";")
+        table_owner = relations.get((obj["schema"], obj.get("table")), {}).get("owner")
+        append_owned(definition, table_owner, f"index {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["relation"], key=lambda x: (x["schema"], x["name"])):
         if obj.get("relkind") == "v":
             definition = obj.get("view_definition")
             if not definition:
                 raise UnsupportedCatalog(f"view {obj['schema']}.{obj['name']}: missing definition")
-            statements.append(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition};")
+            append_owned(f"CREATE VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}", obj.get("owner"), f"view {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["routine"], key=lambda x: (x["schema"], x["name"], x["identity_args"])):
         require_default_acl(obj, f"routine {obj['schema']}.{obj['name']}")
+        identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
+        if re.sub(r"\\bpg_catalog\\.", "", identity) in extension_member_identities:
+            continue
         definition = obj.get("definition")
         if not definition or not definition.lstrip().upper().startswith(("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION", "CREATE PROCEDURE", "CREATE OR REPLACE PROCEDURE")):
             raise UnsupportedCatalog(f"routine {obj['schema']}.{obj['name']}: unsupported or missing definition")
-        statements.append(definition.rstrip(";") + ";")
+        append_owned(definition.rstrip(";"), obj.get("owner"), f"routine {obj['schema']}.{obj['name']}")
 
     for obj in sorted(by_kind["policy"], key=lambda x: (x["schema"], x["table"], x["name"])):
         cmd = {"r": "SELECT", "a": "INSERT", "w": "UPDATE", "d": "DELETE", "*": "ALL"}.get(obj.get("command"))
@@ -329,7 +378,8 @@ def render(records: list[dict]) -> str:
             sql += f" USING ({obj['using']})"
         if obj.get("check") is not None:
             sql += f" WITH CHECK ({obj['check']})"
-        statements.append(sql + ";")
+        table_owner = relations.get((obj["schema"], obj["table"]), {}).get("owner")
+        append_owned(sql, table_owner, f"policy {obj['schema']}.{obj['table']}.{obj['name']}")
 
     for obj in sorted(by_kind["trigger"], key=lambda x: (x["schema"], x["table"], x["name"])):
         if obj.get("internal"):
@@ -337,10 +387,49 @@ def render(records: list[dict]) -> str:
         definition = obj.get("definition")
         if not definition:
             raise UnsupportedCatalog(f"trigger {obj['schema']}.{obj['table']}.{obj['name']}: missing definition")
-        statements.append(definition + ";")
+        table_owner = relations.get((obj["schema"], obj["table"]), {}).get("owner")
+        append_owned(definition, table_owner, f"trigger {obj['schema']}.{obj['table']}.{obj['name']}")
         if obj.get("enabled") in ("D", "R", "A"):
             mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[obj["enabled"]]
-            statements.append(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])};")
+            append_owned(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])}", table_owner, f"trigger state {obj['schema']}.{obj['table']}.{obj['name']}")
+
+    # Event triggers are created last so enabled DDL hooks cannot run during restore.
+    event_names = set()
+    for event in sorted(by_kind["event_trigger"], key=lambda x: x.get("name", "")):
+        name, event_name, owner = event.get("name"), event.get("event"), event.get("owner")
+        if not all(isinstance(v, str) and v for v in (name, event_name, owner)):
+            raise UnsupportedCatalog("event trigger: name, event and owner are required")
+        if name in event_names:
+            raise UnsupportedCatalog(f"event trigger {name}: duplicate name")
+        event_names.add(name)
+        if event_name not in {"ddl_command_start", "ddl_command_end", "sql_drop", "table_rewrite"}:
+            raise UnsupportedCatalog(f"event trigger {name}: unsupported event {event_name!r}")
+        owner_role = role_by_name.get(owner)
+        if owner_role is None or owner_role.get("superuser") is not True:
+            raise UnsupportedCatalog(f"event trigger {name}: owner {owner!r} is not a captured superuser")
+        tags = event.get("tags")
+        if tags is not None and (not isinstance(tags, list) or any(not isinstance(t, str) or not t for t in tags) or len(tags) != len(set(tags))):
+            raise UnsupportedCatalog(f"event trigger {name}: tags must be null or unique non-empty strings")
+        if event.get("enabled") not in {"O", "D", "R", "A"}:
+            raise UnsupportedCatalog(f"event trigger {name}: invalid enabled state")
+        fn_schema, fn_name, fn_args = event.get("function_schema"), event.get("function_name"), event.get("function_identity_args")
+        if not all(isinstance(v, str) for v in (fn_schema, fn_name, fn_args)) or fn_args.strip():
+            raise UnsupportedCatalog(f"event trigger {name}: function must be a zero-argument routine")
+        fn = next((r for r in by_kind["routine"] if r.get("schema") == fn_schema and r.get("name") == fn_name and not (r.get("identity_args") or "").strip()), None)
+        if fn is None:
+            raise UnsupportedCatalog(f"event trigger {name}: referenced function is absent from snapshot")
+        if not re.search(r"\\bRETURNS\\s+event_trigger\\b", fn.get("definition", ""), re.I):
+            raise UnsupportedCatalog(f"event trigger {name}: referenced function does not return event_trigger")
+        sql = f"CREATE EVENT TRIGGER {ident(name)} ON {event_name}"
+        if tags is not None:
+            if not tags:
+                raise UnsupportedCatalog(f"event trigger {name}: empty tag list is not reconstructable")
+            sql += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
+        sql += f" EXECUTE FUNCTION {qname(fn_schema, fn_name)}()"
+        append_owned(sql, owner, f"event trigger {name}")
+        if event["enabled"] != "O":
+            mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[event["enabled"]]
+            append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
 
     # Resolve the destination database at execution time: source and target names differ.
     for item in by_kind.get("database_acl", []):
