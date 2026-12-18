@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory() as tmp:
         ("partitioned_relation", {"kind":"relation", "schema":"kp_positive", "name":"partitioned", "relkind":"p", "owner":None, "acl":"{}"}),
         ("materialized_view", {"kind":"relation", "schema":"kp_positive", "name":"mat", "relkind":"m", "owner":None, "acl":"{}"}),
         ("composite_type", {"kind":"type", "schema":"kp_positive", "name":"composite", "type_kind":"c", "definition":{}, "acl":"{}"}),
+        ("unsupported_catalog_family", {"kind":"unsupported_catalog",
+            "family":"aggregate_or_window_routine","identity":"kp_positive.unsupported_agg(integer)",
+            "reason":"pg_proc.prokind=a"}),
     ]
     for label, extra in unsupported_records:
         candidate = tmp / f"{label}.jsonl"
