@@ -118,7 +118,7 @@ jobs:
 
           for cluster in source restore; do
             docker exec "kp2-positive-$cluster" psql -X -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -Atc \
-              "SELECT rolname || ':' || rolsuper || ':' || rolcreatedb || ':' || rolcreaterole || ':' || rolcanlogin || ':' || rolreplication || ':' || rolbypassrls FROM pg_roles WHERE rolname LIKE 'kp_fixture_%' ORDER BY rolname" \
+              "SELECT rolname || ':' || rolsuper || ':' || rolcreatedb || ':' || rolcreaterole || ':' || rolcanlogin || ':' || rolreplication || ':' || rolbypassrls FROM pg_roles WHERE rolname LIKE 'kp_fixture_%' OR rolname='postgres' ORDER BY rolname" \
               > "/tmp/$cluster.roles"
           done
           diff -u /tmp/source.roles /tmp/restore.roles
