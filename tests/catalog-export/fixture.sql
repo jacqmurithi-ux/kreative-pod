@@ -1,6 +1,6 @@
 -- Representative PostgreSQL 17 / Supabase-style schema fixture.
 -- No application/customer data. Designed to exercise catalog object families.
-CREATE ROLE kp_fixture_reader NOLOGIN;
+CREATE ROLE kp_fixture_reader NOLOGIN;\nCREATE ROLE kp_fixture_member NOLOGIN;\nGRANT kp_fixture_reader TO kp_fixture_member;
 CREATE SCHEMA kp_fixture;
 CREATE TYPE kp_fixture.order_state AS ENUM ('pending', 'paid', 'fulfilled');
 CREATE DOMAIN kp_fixture.nonnegative_amount AS numeric(12,2) CHECK (VALUE >= 0);
@@ -44,5 +44,5 @@ CREATE POLICY orders_read_paid ON kp_fixture.orders
   FOR SELECT TO PUBLIC USING (state = 'paid');
 COMMENT ON TABLE kp_fixture.orders IS 'Synthetic fixture only; contains no customer data.';
 GRANT USAGE ON SCHEMA kp_fixture TO kp_fixture_reader;
-GRANT SELECT ON kp_fixture.creator_order_totals TO kp_fixture_reader;
+GRANT SELECT ON kp_fixture.creator_order_totals TO kp_fixture_reader;\nALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin IN SCHEMA kp_fixture\n  GRANT SELECT ON TABLES TO kp_fixture_reader;
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
