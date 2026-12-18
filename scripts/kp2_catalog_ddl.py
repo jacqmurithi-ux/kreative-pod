@@ -15,7 +15,7 @@ from pathlib import Path
 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
-    "index", "routine", "trigger", "policy", "role", "role_membership",
+    "index", "routine", "trigger", "policy", "role", "role_membership", "privilege",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -145,6 +145,101 @@ def render_owners(by_kind: dict[str, list[dict]]) -> list[str]:
     return out
 
 
+def validate_acl_coverage(by_kind: dict[str, list[dict]]) -> None:
+    privileges = by_kind.get("privilege", [])
+    for kind in ("schema", "type", "sequence", "relation", "routine", "column"):
+        for obj in by_kind.get(kind, []):
+            acl = obj.get("acl")
+            if acl not in (None, "{}", []):
+                schema = obj.get("schema")
+                name = obj.get("relation") if kind == "column" else obj.get("name")
+                subobject = obj.get("name") if kind == "column" else None
+                if not any(p.get("object_type") == kind and p.get("schema") == schema
+                           and p.get("object_name") == name
+                           and (p.get("subobject") or None) == subobject for p in privileges):
+                    raise UnsupportedCatalog(f"{kind} {schema}.{name}: explicit ACL has no expanded privilege records")
+
+
+def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) -> list[str]:
+    owners: dict[tuple[str, str, str, str], str] = {}
+    for kind in ("schema", "type", "sequence", "relation", "routine"):
+        for obj in by_kind.get(kind, []):
+            owners[(kind, obj.get("schema", ""), obj.get("name", ""), "")] = obj.get("owner")
+    for col in by_kind.get("column", []):
+        rel = next((r for r in by_kind.get("relation", [])
+                    if r.get("schema") == col.get("schema") and r.get("name") == col.get("relation")), None)
+        if rel:
+            owners[("column", col["schema"], col["relation"], col["name"])] = rel.get("owner")
+    allowed = {
+        "schema": {"USAGE", "CREATE"},
+        "relation": {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"},
+        "sequence": {"USAGE", "SELECT", "UPDATE"},
+        "column": {"SELECT", "INSERT", "UPDATE", "REFERENCES"},
+        "type": {"USAGE"},
+        "routine": {"EXECUTE"},
+    }
+    role_names = {r.get("name") for r in by_kind.get("role", [])}
+    statements: list[str] = []
+    for p in sorted(privileges, key=lambda x: (
+        x.get("object_type", ""), x.get("schema", ""), x.get("object_name", ""),
+        x.get("subobject") or "", x.get("grantee", ""), x.get("privilege", ""), x.get("grantor", "")
+    )):
+        typ, privilege = p.get("object_type"), p.get("privilege")
+        if typ not in allowed or privilege not in allowed[typ]:
+            raise UnsupportedCatalog(f"privilege {typ}.{privilege}: unsupported object type or privilege")
+        schema, name, grantor = p.get("schema"), p.get("object_name"), p.get("grantor")
+        subobject = p.get("subobject") or ""
+        if not all(isinstance(x, str) and x for x in (schema, name, grantor)):
+            raise UnsupportedCatalog("privilege record missing schema, object_name, or grantor")
+        owner = owners.get((typ, schema, name, subobject if typ == "column" else ""))
+        if owner is None or owner != grantor:
+            raise UnsupportedCatalog(
+                f"privilege {typ} {schema}.{name}: grantor {grantor!r} is not the captured object owner; "
+                "grant-option chain reconstruction remains unsupported"
+            )
+        grantee = p.get("grantee")
+        if not isinstance(grantee, str) or not grantee:
+            raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: invalid grantee")
+        if grantee != "PUBLIC" and grantee not in role_names:
+            raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: grantee role {grantee!r} missing from snapshot")
+        # Owner ACL entries are implicit in PostgreSQL's ownership model.
+        if grantee == owner:
+            continue
+        to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        if typ == "schema":
+            target = f"ON SCHEMA {ident(name)}"
+            privilege_sql = privilege
+        elif typ == "sequence":
+            target = f"ON SEQUENCE {qname(schema, name)}"
+            privilege_sql = privilege
+        elif typ == "type":
+            target = f"ON TYPE {qname(schema, name)}"
+            privilege_sql = privilege
+        elif typ == "routine":
+            routine = next((r for r in by_kind.get("routine", [])
+                            if r.get("schema") == schema and r.get("name") == name
+                            and r.get("identity_args") == subobject), None)
+            if routine is None or routine.get("routine_kind") not in ("f", "p"):
+                raise UnsupportedCatalog(f"routine privilege {schema}.{name}: routine identity missing")
+            keyword = "FUNCTION" if routine["routine_kind"] == "f" else "PROCEDURE"
+            target = f"ON {keyword} {qname(schema, name)}({subobject})"
+            privilege_sql = privilege
+        else:
+            relation = next((r for r in by_kind.get("relation", [])
+                             if r.get("schema") == schema and r.get("name") == name), None)
+            if relation is None or relation.get("relkind") not in ("r", "p", "v"):
+                raise UnsupportedCatalog(f"relation privilege {schema}.{name}: target missing or unsupported")
+            target = f"ON TABLE {qname(schema, name)}"
+            privilege_sql = f"{privilege} ({ident(subobject)})" if typ == "column" else privilege
+            if typ == "column" and not subobject:
+                raise UnsupportedCatalog(f"column privilege {schema}.{name}: subobject missing")
+        grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
+        statements.append(
+            f"SET ROLE {ident(grantor)}; GRANT {privilege_sql} {target} TO {to_sql}{grant_option}; RESET ROLE;"
+        )
+    return statements
+
+
 def render(records: list[dict]) -> str:
     by_kind: dict[str, list[dict]] = defaultdict(list)
     for item in records:
@@ -154,10 +249,11 @@ def render(records: list[dict]) -> str:
         by_kind[kind].append(item)
 
     # Default ACLs, database ACLs, event triggers, and extensions remain fail-closed.
-    for kind in ("default_acl", "database_acl", "event_trigger", "extension", "dependency", "privilege"):
+    for kind in ("default_acl", "database_acl", "event_trigger", "extension", "dependency"):
         if by_kind.get(kind):
             raise UnsupportedCatalog(f"unsupported catalog kind '{kind}'")
 
+    validate_acl_coverage(by_kind)
     statements: list[str] = []
     statements.extend(render_roles(by_kind.get("role", []), by_kind.get("role_membership", [])))
     schemas = sorted(by_kind["schema"], key=lambda x: x["name"])
@@ -338,6 +434,7 @@ def render(records: list[dict]) -> str:
             statements.append(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])};")
 
     statements.extend(render_owners(by_kind))
+    statements.extend(render_privileges(by_kind.get("privilege", []), by_kind))
     return "-- Generated fail-closed DDL; review before execution.\n" + "\n\n".join(statements) + "\n"
 
 
