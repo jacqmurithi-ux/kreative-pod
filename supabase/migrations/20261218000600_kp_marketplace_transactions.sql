@@ -278,7 +278,7 @@ end $$;
 create or replace function public.kp_process_paystack_webhook(
  p_event_key text,p_event_type text,p_reference text,p_amount_minor bigint,p_currency text,
  p_provider_transaction_id text,p_payload_sha256 text
-) returns boolean language plpgsql security definer set search_path='' as $
+) returns boolean language plpgsql security definer set search_path='' as $$
 declare e public.kp_webhook_events%rowtype; ok boolean;
 begin
  insert into public.kp_webhook_events(event_key,event_type,provider_reference,payload_sha256)
@@ -290,7 +290,7 @@ begin
  update public.kp_webhook_events set processed_at=now(),
   processing_error_code=case when ok then null else 'payment_reconciliation_required' end where id=e.id;
  return ok;
-end $;
+end $$;
 revoke all on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) from public,anon,authenticated;
 grant execute on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) to service_role;
 
@@ -378,7 +378,7 @@ end $$;
 -- Admin reconciliation actions are bound to the existing private admin registry.
 -- Refund authorization and confirmation must be performed by different active admins.
 create or replace function public.kp_reconcile_payment_case(p_case_id uuid,p_action text,p_note text,p_provider_refund_reference text default null)
-returns jsonb language plpgsql security definer set search_path='' as $
+returns jsonb language plpgsql security definer set search_path='' as $$
 declare c public.kp_payment_reconciliations%rowtype; actor uuid:=auth.uid(); d jsonb;
 begin
  if actor is null or not private.kp_is_marketplace_admin() then raise exception 'marketplace administrator access required' using errcode='42501'; end if;
@@ -403,24 +403,24 @@ begin
  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
  values(actor,'payment_reconciliation_'||p_action,'payment_reconciliation',c.id,jsonb_build_object('note',btrim(p_note),'provider_refund_reference',p_provider_refund_reference));
  return jsonb_build_object('case_id',c.id,'action',p_action);
-end $;
+end $$;
 
 
 create or replace function public.kp_list_payment_reconciliations(p_status text default null)
 returns setof public.kp_payment_reconciliations
-language plpgsql security definer set search_path='' as $
+language plpgsql security definer set search_path='' as $$
 begin
  if auth.uid() is null or not private.kp_is_marketplace_admin() then
   raise exception 'marketplace administrator access required' using errcode='42501';
  end if;
  return query select * from public.kp_payment_reconciliations
   where p_status is null or status=p_status order by opened_at desc limit 250;
-end $;
+end $$;
 revoke all on function public.kp_list_payment_reconciliations(text) from public,anon;
 grant execute on function public.kp_list_payment_reconciliations(text) to authenticated,service_role;
 
 create or replace function public.kp_reconciliation_alert_after_insert()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if new.status='open' then
   perform public.kp_enqueue_ops_alert('payment_reconciliation:'||new.id::text,'payment_reconciliation_open','high','production',
@@ -428,10 +428,10 @@ begin
     jsonb_build_object('case_id',new.id,'case_type',new.case_type,'amount_kes',new.amount_kes));
  end if;
  return new;
-end $;
+end $$;
 
 create or replace function public.kp_reconciliation_alert_after_update()
-returns trigger language plpgsql security definer set search_path='' as $
+returns trigger language plpgsql security definer set search_path='' as $$
 begin
  if new.status='refund_required' and old.status is distinct from new.status then
   perform public.kp_enqueue_ops_alert('refund_required:'||new.id::text,'refund_awaiting_confirmation','high','production',
@@ -439,7 +439,7 @@ begin
     jsonb_build_object('case_id',new.id,'amount_kes',new.amount_kes));
  end if;
  return new;
-end $;
+end $$;
 
 create trigger kp_payment_reconciliation_alert_insert after insert on public.kp_payment_reconciliations
 for each row execute function public.kp_reconciliation_alert_after_insert();
