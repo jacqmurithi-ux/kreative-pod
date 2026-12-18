@@ -17,3 +17,10 @@ ALTER TABLE kp_positive.items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kp_positive.items FORCE ROW LEVEL SECURITY;
 CREATE POLICY items_public_read ON kp_positive.items
   AS PERMISSIVE FOR SELECT TO PUBLIC USING (state = 'live'::kp_positive.item_state);
+
+-- Explicit ownership restoration for the isolated role/owner fixture.
+ALTER TYPE kp_positive.item_state OWNER TO kp_fixture_owner;
+ALTER SEQUENCE kp_positive.item_id_seq OWNER TO kp_fixture_owner;
+ALTER TABLE kp_positive.items OWNER TO kp_fixture_owner;
+ALTER VIEW kp_positive.live_items OWNER TO kp_fixture_owner;
+ALTER SCHEMA kp_positive OWNER TO kp_fixture_owner;
