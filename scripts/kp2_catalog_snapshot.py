@@ -124,7 +124,7 @@ types AS (
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
-    AND t.typtype IN ('e','d')
+    AND (t.typtype IN ('e','d') OR (t.typtype='c' AND EXISTS (SELECT 1 FROM pg_class tc WHERE tc.oid=t.typrelid AND tc.relkind='c')))
 ),
 sequences AS (
   SELECT jsonb_build_object('kind','sequence','schema',n.nspname,'name',c.relname,
