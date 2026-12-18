@@ -189,7 +189,7 @@ privileges AS (
     WHERE p.proacl IS NOT NULL AND n.nspname !~ '^pg_'
       AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
   ) x
-  CROSS JOIN LATERAL aclexplode(coalesce(x.acl, '{}'::aclitem[])) a
+  CROSS JOIN LATERAL aclexplode(x.acl) a
   LEFT JOIN pg_roles gr ON gr.oid=a.grantee
   LEFT JOIN pg_roles grantor ON grantor.oid=a.grantor
 ),
