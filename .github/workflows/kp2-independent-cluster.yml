@@ -331,6 +331,11 @@ jobs:
             /tmp/kp2-default-acl.source.actual
             /tmp/kp2-default-acl.target.actual
             /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+            /tmp/kp2-event-trigger-extension.jsonl
+            /tmp/kp2-event-trigger-extension.sql
+            /tmp/kp2_event_source.event-extension.actual
+            /tmp/kp2_event_target.event-extension.actual
+            /tmp/KP2-EVENT-EXTENSION-SHA256SUMS
             /tmp/kp2-independent-inventory.sql
             /tmp/kp2-independent-render.log
             /tmp/kp2-independent-source.jsonl
