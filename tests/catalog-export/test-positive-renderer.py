@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as tmp:
          "create_role":False,"create_database":False,"can_login":False,"replication":False,
          "bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role_membership","granted_role":"kp_fixture_reader","member":"kp_fixture_admin",
-         "grantor":"postgres","admin_option":True,"inherit_option":True,"set_option":True},
+         "grantor":"supabase_admin","admin_option":True,"inherit_option":True,"set_option":True},
         {"kind":"role_membership","granted_role":"kp_fixture_reader","member":"kp_fixture_member",
          "grantor":"kp_fixture_admin","admin_option":False,"inherit_option":True,"set_option":True},
     ])
