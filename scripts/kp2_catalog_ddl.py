@@ -418,6 +418,35 @@ def validate_dependencies(by_kind: dict[str, list[dict]]) -> None:
             raise UnsupportedCatalog("dependency record has no object_identity")
         if not isinstance(dep.get("referenced_identity"), str) or not dep["referenced_identity"]:
             raise UnsupportedCatalog("dependency record has no referenced_identity")
+        if ref_type == "schema":
+            if dep.get("referenced_name") not in schemas:
+                raise UnsupportedCatalog(f"dependency references uncaptured schema {dep.get('referenced_name')!r}")
+        elif ref_type in ("table", "view"):
+            target = next((r for r in by_kind.get("relation", [])
+                           if r.get("schema") == ref_schema and r.get("name") == dep.get("referenced_name")), None)
+            if target is None or (ref_type == "view" and target.get("relkind") != "v"):
+                raise UnsupportedCatalog(f"dependency references uncaptured {ref_type} {ref_schema}.{dep.get('referenced_name')}")
+        elif ref_type == "table column":
+            table_name = dep.get("referenced_name")
+            identity = dep["referenced_identity"]
+            if identity.startswith("column ") and " of table " in identity:
+                column_name = identity.split("column ",1)[1].split(" of table ",1)[0]
+            else:
+                column_name = identity.rsplit(".",1)[-1]
+            table = (ref_schema, table_name)
+            if not any(r.get("schema") == ref_schema and r.get("name") == table_name for r in by_kind.get("relation", [])):
+                raise UnsupportedCatalog(f"dependency references uncaptured table {ref_schema}.{table_name}")
+            if not any(x.get("schema") == ref_schema and x.get("relation") == table_name and x.get("name") == column_name
+                       for x in by_kind.get("column", [])):
+                raise UnsupportedCatalog(f"dependency references uncaptured column {ref_schema}.{table_name}.{column_name}")
+        elif ref_type == "type" and ref_schema != "pg_catalog":
+            if not any(t.get("schema") == ref_schema and t.get("name") == dep.get("referenced_name")
+                       for t in by_kind.get("type", [])):
+                raise UnsupportedCatalog(f"dependency references uncaptured type {ref_schema}.{dep.get('referenced_name')}")
+        elif ref_type == "sequence":
+            if not any(s.get("schema") == ref_schema and s.get("name") == dep.get("referenced_name")
+                       for s in by_kind.get("sequence", [])):
+                raise UnsupportedCatalog(f"dependency references uncaptured sequence {ref_schema}.{dep.get('referenced_name')}")
 
 
 def render(records: list[dict]) -> str:
