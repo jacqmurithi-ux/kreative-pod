@@ -883,11 +883,12 @@ def render(records: list[dict]) -> str:
         mode = {"O": "ENABLE", "D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[enabled]
         append_owned(f"ALTER EVENT TRIGGER {ident(name)} {mode}", owner, f"event trigger state {name}")
 
-    # Dependency rows are metadata, never executable SQL. Preserve every
-    # validated edge in the generated artifact so downstream reconciliation
-    # can account for it; the fixed object-family phases above remain the
-    # execution order until a complete identity-to-DDL graph is available.
+    # Dependency rows are metadata, never executable SQL. The phase gate above
+    # proves that every normal/extension edge is compatible with the emitted
+    # SQL phases; same-phase object families use the dependency DAG for ordering.
+    # Automatic and internal edges are applied by their owning object statements.
     dependency_evidence = [
+        "-- KP2-DEPENDENCY-PHASE-CHECK passed",
         "-- KP2-EXECUTION-PHASES roles=0 schemas=10 default_acl=15 extensions=20 "
         "types=30 sequences=35 tables=40 routines=45 constraints=50 "
         "views=60 indexes=65 policies_triggers=70 object_acl=90 event_triggers=100"
