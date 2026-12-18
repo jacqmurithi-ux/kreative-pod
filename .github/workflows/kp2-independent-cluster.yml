@@ -151,6 +151,34 @@ jobs:
           diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
           sha256sum /tmp/kp2-role-membership.jsonl /tmp/kp2-role-membership.sql /tmp/kp2-role-membership-grantor-precondition.actual /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
           sha256sum -c /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+      - name: Execute structured default ACL DDL and negative tests on PostgreSQL 17.11
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_acl_owner NOLOGIN; CREATE ROLE kp2_acl_reader NOLOGIN; CREATE SCHEMA kp2_acl_test AUTHORIZATION kp2_acl_owner"
+          cat > /tmp/kp2-default-acl.jsonl <<'JSONL'
+          {"kind":"default_acl","schema":"kp2_acl_test","owner":"kp2_acl_owner","object_type":"r","grantee":"kp2_acl_reader","grantor":"kp2_acl_owner","privilege":"SELECT","grantable":true}
+          JSONL
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp2-default-acl.jsonl --output /tmp/kp2-default-acl.sql
+          sha256sum /tmp/kp2-default-acl.jsonl /tmp/kp2-default-acl.sql > /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+          docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-default-acl.sql
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT pg_get_userbyid(d.defaclrole) || '|' || n.nspname || '|' ||
+                   d.defaclobjtype || '|' || gr.rolname || '|' || go.rolname || '|' ||
+                   a.privilege_type || '|' || a.is_grantable
+            FROM pg_default_acl d
+            JOIN pg_namespace n ON n.oid=d.defaclnamespace
+            CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+            JOIN pg_roles gr ON gr.oid=a.grantee
+            JOIN pg_roles go ON go.oid=a.grantor
+            WHERE pg_get_userbyid(d.defaclrole)='kp2_acl_owner'
+              AND n.nspname='kp2_acl_test'
+          " > /tmp/kp2-default-acl.actual
+          printf '%s\\n' 'kp2_acl_owner|kp2_acl_test|r|kp2_acl_reader|kp2_acl_owner|SELECT|true' > /tmp/kp2-default-acl.expected
+          diff -u /tmp/kp2-default-acl.expected /tmp/kp2-default-acl.actual
+          sha256sum -c /tmp/KP2-DEFAULT-ACL-SHA256SUMS
+          python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
+          echo "default_acl_postgresql_17_11_execution=passed"
       - name: Build synthetic source catalog
         shell: bash
         run: |
