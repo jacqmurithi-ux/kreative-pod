@@ -220,6 +220,7 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
     }
     role_names = {r.get("name") for r in by_kind.get("role", [])}
     role_names = {r.get("name") for r in by_kind.get("role", [])}
+    superusers = {r.get("name") for r in by_kind.get("role", []) if r.get("superuser")}
     grants: list[tuple[dict, str]] = []
     for p in privileges:
         typ, privilege = p.get("object_type"), p.get("privilege")
@@ -283,7 +284,7 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             owner = owners.get((row["object_type"], row["schema"], row["object_name"],
                                 (row.get("subobject") or "") if row["object_type"] == "column" else ""))
             grantor = row["grantor"]
-            if grantor == owner:
+            if grantor == owner or grantor in superusers:
                 ready.append((row, sql))
                 continue
             parent = next((candidate for candidate, _ in grants
