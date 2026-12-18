@@ -152,6 +152,7 @@
   async function verifySession() {
     if (!client || !config?.url || !config?.publishableKey) {
       loginStatus.textContent = window.KP_SUPABASE_ERROR || "Development Supabase configuration is unavailable.";
+      document.querySelector("#login-form button").disabled = true;
       return;
     }
     const { data } = await client.auth.getSession();
