@@ -110,7 +110,7 @@ extensions AS (
 ),
 types AS (
   SELECT jsonb_build_object('kind','type','schema',n.nspname,'name',t.typname,
-    'type_kind',t.typtype,'definition',CASE
+    'type_kind',t.typtype,'acl',coalesce(t.typacl::text,'{}'),'definition',CASE
       WHEN t.typtype='e' THEN (SELECT jsonb_agg(en.enumlabel ORDER BY en.enumsortorder)
                                FROM pg_enum en WHERE en.enumtypid=t.oid)
       WHEN t.typtype='d' THEN jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
@@ -131,6 +131,27 @@ sequences AS (
   JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
+),
+role_memberships AS (
+  SELECT jsonb_build_object('kind','role_membership','granted_role',gr.rolname,
+    'member',mb.rolname,'grantor',go.rolname,'admin_option',m.admin_option,
+    'inherit_option',m.inherit_option,'set_option',m.set_option) AS item
+  FROM pg_auth_members m
+  JOIN pg_roles gr ON gr.oid=m.roleid
+  JOIN pg_roles mb ON mb.oid=m.member
+  JOIN pg_roles go ON go.oid=m.grantor
+),
+default_acls AS (
+  SELECT jsonb_build_object('kind','default_acl','schema',
+    CASE WHEN d.defaclnamespace=0 THEN NULL ELSE n.nspname END,
+    'owner',pg_get_userbyid(d.defaclrole),'object_type',d.defaclobjtype,
+    'acl',d.defaclacl::text) AS item
+  FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+),
+database_acl AS (
+  SELECT jsonb_build_object('kind','database_acl','name',datname,
+    'owner',pg_get_userbyid(datdba),'acl',coalesce(datacl::text,'{}')) AS item
+  FROM pg_database WHERE datname=current_database()
 ),
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
