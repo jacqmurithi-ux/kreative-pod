@@ -683,6 +683,7 @@ def render(records: list[dict]) -> str:
                 extension_rank_by_name[dependent] = min(
                     extension_rank_by_name.get(dependent, rank), rank
                 )
+    rendered_extension_names = set()
     for ext in sorted(
         by_kind["extension"],
         key=lambda x: (extension_rank_by_name.get(x.get("name"), 10**9), x.get("name", "")),
@@ -690,9 +691,9 @@ def render(records: list[dict]) -> str:
         name, version, schema, owner = (ext.get("name"), ext.get("version"), ext.get("schema"), ext.get("owner"))
         if not all(isinstance(v, str) and v for v in (name, version, schema, owner)):
             raise UnsupportedCatalog("extension: name, version, schema and owner are required")
-        if name in extension_names:
-            raise UnsupportedCatalog(f"extension {name}: duplicate record; already_seen={sorted(extension_names)!r}; snapshot_names={[x.get('name') for x in by_kind['extension']]!r}")
-        extension_names.add(name)
+        if name in rendered_extension_names:
+            raise UnsupportedCatalog(f"extension {name}: duplicate record")
+        rendered_extension_names.add(name)
         if type(ext.get("relocatable")) is not bool:
             raise UnsupportedCatalog(f"extension {name}: relocatable must be a JSON boolean")
         owner_role = role_by_name.get(owner)
