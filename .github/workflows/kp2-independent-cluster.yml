@@ -253,6 +253,14 @@ jobs:
           set -euo pipefail
           docker exec kp2-cluster-source createdb -U supabase_admin kp2_event_source
           docker exec kp2-cluster-target createdb -U supabase_admin kp2_event_target
+          # Isolate this focused one-trigger test from the Supabase image's baseline event triggers.
+          for spec in "kp2-cluster-source:kp2_event_source" "kp2-cluster-target:kp2_event_target"; do
+            container="${spec%%:*}"; database="${spec#*:}"
+            docker exec "$container" psql -U supabase_admin -d "$database" -X -Atc \
+              "SELECT 'DROP EVENT TRIGGER ' || quote_ident(evtname) || ';' FROM pg_event_trigger" |
+              docker exec -i "$container" psql -U supabase_admin -d "$database" -X -v ON_ERROR_STOP=1
+            test "$(docker exec "$container" psql -U supabase_admin -d "$database" -X -Atc "SELECT count(*) FROM pg_event_trigger")" = "0"
+          done
           docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin; CREATE SCHEMA kp_event AUTHORIZATION supabase_admin; CREATE EXTENSION pgcrypto WITH SCHEMA extensions VERSION '1.3'; CREATE FUNCTION kp_event.ddl_hook() RETURNS event_trigger LANGUAGE plpgsql AS \$\$ BEGIN RETURN; END \$\$; CREATE EVENT TRIGGER kp2_event_hook ON ddl_command_start WHEN TAG IN ('CREATE TABLE','ALTER TABLE') EXECUTE FUNCTION kp_event.ddl_hook()"
           : > /tmp/kp2-event-trigger-extension.jsonl
           docker exec kp2-cluster-source psql -U supabase_admin -d kp2_event_source -X -Atc "SELECT jsonb_build_object('kind','role','name',rolname,'managed',false,'superuser',rolsuper,'inherit',rolinherit,'create_role',rolcreaterole,'create_database',rolcreatedb,'can_login',rolcanlogin,'replication',rolreplication,'bypass_rls',rolbypassrls,'connection_limit',rolconnlimit,'settings',coalesce(to_jsonb(rolconfig),'[]'::jsonb)) FROM pg_roles WHERE rolname='supabase_admin'" >> /tmp/kp2-event-trigger-extension.jsonl
