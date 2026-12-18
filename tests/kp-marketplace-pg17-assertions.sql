@@ -1,0 +1,41 @@
+\set ON_ERROR_STOP on
+insert into auth.users(id) values ('00000000-0000-4000-8000-000000000001');
+insert into public.kp_creators(id,slug,display_name,bio,status) values ('10000000-0000-4000-8000-000000000001','test-creator','Test Creator','Synthetic local test creator','active');
+insert into public.kp_creator_members(creator_id,user_id,membership_role,status) values ('10000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','owner','active');
+insert into public.kp_products(id,creator_id,title,slug,description,price_kes,status) values
+ ('20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','Test Tee','test-tee','Synthetic test item',100,'published');
+insert into public.kp_product_variants(id,product_id,creator_id,sku,size_label,color_label,attributes) values
+ ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','TEST-TEE-M','M','Black','{"test":true}');
+insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved) values ('30000000-0000-4000-8000-000000000001',5,0);
+
+do $$
+declare c jsonb; ref text; paid boolean; expired integer; alert jsonb; oid uuid;
+begin
+ c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":2}]'::jsonb,'test@example.invalid',null,0);
+ ref:=c->>'reference';
+ if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>2 then raise exception 'reservation failed'; end if;
+ paid:=public.kp_finalize_paystack_payment(ref,20000,'KES','synthetic-transaction-1',repeat('a',64));
+ if not paid then raise exception 'payment finalization failed'; end if;
+ if not public.kp_finalize_paystack_payment(ref,20000,'KES','synthetic-transaction-1',repeat('a',64)) then raise exception 'idempotent finalization failed'; end if;
+ if (select quantity_on_hand from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>3 then raise exception 'sale stock decrement failed'; end if;
+ if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>0 then raise exception 'reservation not cleared'; end if;
+
+ c:=public.kp_create_checkout('[{"variant_id":"30000000-0000-4000-8000-000000000001","quantity":1}]'::jsonb,'test@example.invalid',null,0);
+ oid:=(c->>'order_id')::uuid;
+ update public.kp_orders set expires_at=now()-interval '1 minute' where id=oid;
+ expired:=public.kp_expire_unpaid_checkouts(20);
+ if expired<>1 then raise exception 'expiry did not process exactly one order'; end if;
+ if (select status from public.kp_orders where id=oid)<>'cancelled' then raise exception 'expired order not cancelled'; end if;
+ if (select quantity_reserved from public.kp_variant_inventory where variant_id='30000000-0000-4000-8000-000000000001')<>0 then raise exception 'expiry did not release stock'; end if;
+
+ perform public.kp_enqueue_ops_alert('test-alert-1','test_delivery','high','ci','synthetic delivery test','{"source":"ci"}'::jsonb);
+ alert:=public.kp_ops_alert_claim(30);
+ if alert is null then raise exception 'alert claim failed'; end if;
+ if not public.kp_ops_alert_retry((alert->>'id')::uuid,(alert->>'lease_token')::uuid,'synthetic_receiver_failure') then raise exception 'alert retry failed'; end if;
+ update public.kp_ops_alert_outbox set next_attempt_at=now() where dedupe_key='test-alert-1';
+ alert:=public.kp_ops_alert_claim(30);
+ if alert is null then raise exception 'alert recovery claim failed'; end if;
+ if not public.kp_ops_alert_complete((alert->>'id')::uuid,(alert->>'lease_token')::uuid) then raise exception 'alert completion failed'; end if;
+ if (select status from public.kp_ops_alert_outbox where dedupe_key='test-alert-1')<>'delivered' then raise exception 'alert not delivered'; end if;
+end $$;
+select 'PG17 marketplace transaction assertions passed' as result;
