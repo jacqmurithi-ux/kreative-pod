@@ -559,7 +559,22 @@ def render(records: list[dict]) -> str:
 
     # Install extension prerequisites before extension-dependent objects.
     extension_names = set()
-    for ext in sorted(by_kind["extension"], key=lambda x: x.get("name", "")):
+    extension_rank_by_name = {}
+    for edge in dependency_plan.ordering_edges:
+        if edge["object_type"] == "extension":
+            name = edge.get("object_name")
+            rank = topological_rank.get(normalize_identity(edge["object_identity"]))
+            if isinstance(name, str) and rank is not None:
+                extension_rank_by_name[name] = min(extension_rank_by_name.get(name, rank), rank)
+        if edge["referenced_type"] == "extension":
+            name = edge.get("referenced_name")
+            rank = topological_rank.get(normalize_identity(edge["referenced_identity"]))
+            if isinstance(name, str) and rank is not None:
+                extension_rank_by_name[name] = min(extension_rank_by_name.get(name, rank), rank)
+    for ext in sorted(
+        by_kind["extension"],
+        key=lambda x: (extension_rank_by_name.get(x.get("name"), 10**9), x.get("name", "")),
+    ):
         name, version, schema, owner = (ext.get("name"), ext.get("version"), ext.get("schema"), ext.get("owner"))
         if not all(isinstance(v, str) and v for v in (name, version, schema, owner)):
             raise UnsupportedCatalog("extension: name, version, schema and owner are required")
