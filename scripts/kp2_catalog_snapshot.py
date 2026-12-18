@@ -269,6 +269,82 @@ event_trigger_inventory AS (
     'complete',true,'count',count(*)::integer) AS item
   FROM pg_event_trigger
 ),
+unsupported_catalog AS (
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','aggregate_or_window_routine',
+    'identity',n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
+    'reason','pg_proc.prokind=' || p.prokind) AS item
+  FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE p.prokind IN ('a','w')
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d
+      WHERE d.classid='pg_proc'::regclass AND d.objid=p.oid
+        AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','custom_base_range_multirange_or_pseudo_type',
+    'identity',n.nspname || '.' || t.typname,
+    'reason','pg_type.typtype=' || t.typtype) AS item
+  FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
+  WHERE t.typtype IN ('b','r','m','p') AND t.typelem=0
+    AND t.typrelid=0
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND NOT EXISTS (SELECT 1 FROM pg_depend d
+      WHERE d.classid='pg_type'::regclass AND d.objid=t.oid
+        AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','foreign_table','identity',n.nspname || '.' || c.relname,
+    'reason','foreign table DDL is not supported') AS item
+  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE c.relkind='f' AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','rewrite_rule','identity',n.nspname || '.' || c.relname || '.' || r.rulename,
+    'reason','user rewrite rules are not supported') AS item
+  FROM pg_rewrite r JOIN pg_class c ON c.oid=r.ev_class
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE r.rulename <> '_RETURN' AND n.nspname !~ '^pg_'
+    AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','foreign_data_wrapper','identity',fdw.fdwname,
+    'reason','foreign data wrapper DDL is not supported') AS item
+  FROM pg_foreign_data_wrapper fdw
+  WHERE NOT EXISTS (SELECT 1 FROM pg_depend d
+    WHERE d.classid='pg_foreign_data_wrapper'::regclass AND d.objid=fdw.oid
+      AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','foreign_server','identity',srv.srvname,
+    'reason','foreign server DDL is not supported') AS item
+  FROM pg_foreign_server srv
+  WHERE NOT EXISTS (SELECT 1 FROM pg_depend d
+    WHERE d.classid='pg_foreign_server'::regclass AND d.objid=srv.oid
+      AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','user_mapping','identity',coalesce(r.rolname,'PUBLIC') || '@' || srv.srvname,
+    'reason','user mapping DDL is not supported') AS item
+  FROM pg_user_mapping um JOIN pg_foreign_server srv ON srv.oid=um.umserver
+  LEFT JOIN pg_roles r ON r.oid=um.umuser
+  WHERE NOT EXISTS (SELECT 1 FROM pg_depend d
+    WHERE d.classid='pg_user_mapping'::regclass AND d.objid=um.oid
+      AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','publication','identity',p.pubname,
+    'reason','publication DDL is not supported') AS item
+  FROM pg_publication p
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog',
+    'family','subscription','identity',s.subname,
+    'reason','subscription DDL is not supported') AS item
+  FROM pg_subscription s
+),
 captured_objects AS (
   SELECT 'pg_namespace'::regclass AS classid, n.oid AS objid, 0::int AS objsubid
   FROM pg_namespace n
@@ -360,12 +436,13 @@ SELECT item FROM (
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers
   UNION ALL SELECT item FROM event_trigger_inventory
+  UNION ALL SELECT item FROM unsupported_catalog
   UNION ALL SELECT item FROM dependencies
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
     'scope','full_catalog','complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
       'role_membership','privilege','default_acl','database_acl','event_trigger',
-      'dependency']::text[]) AS item
+      'dependency','unsupported_catalog']::text[]) AS item
 ) s
 ORDER BY item->>'kind', item::text;
 """
