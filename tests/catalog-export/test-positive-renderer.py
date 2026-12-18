@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     role_input = tmp / "roles.jsonl"
     role_output = tmp / "roles.sql"
-    role_input.write_text("\\n".join(json.dumps(x) for x in role_records) + "\\n")
+    role_input.write_text("\n".join(json.dumps(x) for x in role_records) + "\n")
     role_run = subprocess.run([sys.executable, str(renderer), "--input", str(role_input),
                                "--output", str(role_output)], text=True, capture_output=True)
     if role_run.returncode != 0:
@@ -67,7 +67,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if token not in role_sql:
             raise SystemExit(f"role DDL missing expected token: {token}")
     unclassified = tmp / "unclassified.jsonl"
-    unclassified.write_text(json.dumps({k:v for k,v in role_records[0].items() if k != "managed"}) + "\\n")
+    unclassified.write_text(json.dumps({k:v for k,v in role_records[0].items() if k != "managed"}) + "\n")
     refused = subprocess.run([sys.executable, str(renderer), "--input", str(unclassified),
                               "--output", str(tmp / "unclassified.sql")], text=True, capture_output=True)
     if refused.returncode != 2:
