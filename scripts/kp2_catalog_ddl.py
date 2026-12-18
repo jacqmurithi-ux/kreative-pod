@@ -737,7 +737,7 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"access method {name}: handler must be null or a non-empty identity")
         expected_handler = literal(handler) if handler is not None else "NULL::text"
         statements.append(
-            "-- KP2-SCHEDULE " + json.dumps(f"access method {name}", ensure_ascii=False) + "\\n"
+            "-- KP2-SCHEDULE " + json.dumps(f"access method {name}", ensure_ascii=False) + "\n"
             + "DO $kp2am$ DECLARE actual_type text; actual_handler text; BEGIN "
             "SELECT am.amtype::text, CASE WHEN am.amhandler=0 THEN NULL "
             "ELSE am.amhandler::regprocedure::text END INTO actual_type,actual_handler "
@@ -1291,7 +1291,8 @@ def render(records: list[dict]) -> str:
                 return (10, rank(label[len("schema "):]), original_index)
             if label.startswith("extension "):
                 identity = label[len("extension "):]
-                return (20, min(rank(identity), rank("extension " + identity)), original_index)            if label.startswith("access method "):
+                return (20, min(rank(identity), rank("extension " + identity)), original_index)
+            if label.startswith("access method "):
                 return (25, rank(label[len("access method "):]), original_index)
             if label.startswith(("enum ", "domain ", "composite type ")):
                 return (30, rank(label.split(" ", 1)[1]), original_index)
