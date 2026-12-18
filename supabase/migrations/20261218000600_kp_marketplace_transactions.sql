@@ -452,9 +452,11 @@ revoke all on function public.kp_reconciliation_alert_after_insert() from public
 revoke all on function public.kp_reconciliation_alert_after_update() from public,anon,authenticated;
 
 -- Service-only execution; no client role can reserve stock, confirm money or claim jobs.
-revoke all on function public.kp_reconcile_payment_case(uuid,text,text,text) from public,anon;\nrevoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
+revoke all on function public.kp_reconcile_payment_case(uuid,text,text,text) from public,anon;
+revoke all on function public.kp_create_checkout(jsonb,text,uuid,integer) from public,anon,authenticated;
 revoke all on function public.kp_cancel_unpaid_checkout(text) from public,anon,authenticated;
-revoke all on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) from public,anon,authenticated;\nrevoke all on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) from public,anon,authenticated;
+revoke all on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) from public,anon,authenticated;
+revoke all on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) from public,anon,authenticated;
 revoke all on function public.kp_expire_unpaid_checkouts(integer) from public,anon,authenticated;
 revoke all on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) from public,anon,authenticated;
 revoke all on function public.kp_ops_alert_claim(integer) from public,anon,authenticated;
@@ -464,7 +466,8 @@ revoke all on function public.kp_expiry_scheduler_begin(text) from public,anon,a
 revoke all on function public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,text) from public,anon,authenticated;
 grant execute on function public.kp_create_checkout(jsonb,text,uuid,integer) to service_role;
 grant execute on function public.kp_cancel_unpaid_checkout(text) to service_role;
-grant execute on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) to service_role;\ngrant execute on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) to service_role;
+grant execute on function public.kp_finalize_paystack_payment(text,bigint,text,text,text) to service_role;
+grant execute on function public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text) to service_role;
 grant execute on function public.kp_expire_unpaid_checkouts(integer) to service_role;
 grant execute on function public.kp_enqueue_ops_alert(text,text,text,text,text,jsonb) to service_role;
 grant execute on function public.kp_ops_alert_claim(integer) to service_role;
