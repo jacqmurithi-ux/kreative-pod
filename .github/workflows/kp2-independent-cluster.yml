@@ -63,12 +63,28 @@ jobs:
           {"kind":"role_membership","granted_role":"kp2_test_reader","member":"kp2_test_member","grantor":"kp2_test_owner","admin_option":false,"inherit_option":true,"set_option":true}
           JSONL
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp2_test_grantor WITH SUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION BYPASSRLS CONNECTION LIMIT -1"
+          # Explicit fixture scaffolding: establish ADMIN OPTION for the designated
+          # grantor before KP2 emits any GRANTED BY kp2_test_grantor statement.
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT kp2_test_reader TO kp2_test_grantor WITH ADMIN OPTION"
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' || m.admin_option || '|' ||
+                   m.inherit_option || '|' || m.set_option
+            FROM pg_auth_members m
+            JOIN pg_roles gr ON gr.oid=m.roleid
+            JOIN pg_roles mb ON mb.oid=m.member
+            JOIN pg_roles go ON go.oid=m.grantor
+            WHERE gr.rolname='kp2_test_reader' AND mb.rolname='kp2_test_grantor'
+          " > /tmp/kp2-role-membership-grantor-precondition.actual
+          test "$(wc -l < /tmp/kp2-role-membership-grantor-precondition.actual)" -eq 1
+          grep -Eq '^kp2_test_reader\\|[0-9]+\\|kp2_test_grantor\\|[0-9]+\\|supabase_admin\\|[0-9]+\\|t\\|t\\|t$' /tmp/kp2-role-membership-grantor-precondition.actual
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-role-membership.jsonl --output /tmp/kp2-role-membership.sql
           python tests/catalog-export/test-positive-renderer.py tests/catalog-export/positive-snapshot.jsonl
           docker exec -i kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 < /tmp/kp2-role-membership.sql
           docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
-            SELECT gr.rolname || '|' || mb.rolname || '|' || go.rolname || '|' ||
-                   m.admin_option || '|' || m.inherit_option || '|' || m.set_option
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' || m.admin_option || '|' ||
+                   m.inherit_option || '|' || m.set_option
             FROM pg_auth_members m
             JOIN pg_roles gr ON gr.oid=m.roleid
             JOIN pg_roles mb ON mb.oid=m.member
@@ -76,10 +92,19 @@ jobs:
             WHERE gr.rolname='kp2_test_reader'
             ORDER BY mb.rolname
           " > /tmp/kp2-role-membership.actual
-          printf '%s\n' 'kp2_test_reader|kp2_test_member|kp2_test_owner|f|t|t' 'kp2_test_reader|kp2_test_owner|kp2_test_grantor|t|t|t' | sort > /tmp/kp2-role-membership.expected
-          sort -o /tmp/kp2-role-membership.actual /tmp/kp2-role-membership.actual
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "
+            SELECT gr.rolname || '|' || gr.oid || '|' || mb.rolname || '|' || mb.oid || '|' ||
+                   go.rolname || '|' || go.oid || '|' ||
+                   CASE WHEN mb.rolname='kp2_test_grantor' THEN 't' ELSE 'f' END || '|t|t'
+            FROM pg_roles gr CROSS JOIN pg_roles mb CROSS JOIN pg_roles go
+            WHERE gr.rolname='kp2_test_reader'
+              AND ((mb.rolname='kp2_test_grantor' AND go.rolname='supabase_admin')
+                OR (mb.rolname='kp2_test_owner' AND go.rolname='kp2_test_grantor')
+                OR (mb.rolname='kp2_test_member' AND go.rolname='kp2_test_owner'))
+            ORDER BY mb.rolname
+          " > /tmp/kp2-role-membership.expected
           diff -u /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual
-          sha256sum /tmp/kp2-role-membership.sql /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
+          sha256sum /tmp/kp2-role-membership.jsonl /tmp/kp2-role-membership.sql /tmp/kp2-role-membership-grantor-precondition.actual /tmp/kp2-role-membership.expected /tmp/kp2-role-membership.actual > /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
           sha256sum -c /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
       - name: Build synthetic source catalog
         shell: bash
@@ -160,6 +185,12 @@ jobs:
           name: kp2-independent-cluster-evidence
           if-no-files-found: ignore
           path: |
+            /tmp/kp2-role-membership.jsonl
+            /tmp/kp2-role-membership.sql
+            /tmp/kp2-role-membership-grantor-precondition.actual
+            /tmp/kp2-role-membership.expected
+            /tmp/kp2-role-membership.actual
+            /tmp/KP2-ROLE-MEMBERSHIP-SHA256SUMS
             /tmp/kp2-cluster-roles.sql
             /tmp/kp2-independent-schema.dump
             /tmp/kp2-independent-pg_dump.log
