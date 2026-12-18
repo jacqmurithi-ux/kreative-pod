@@ -343,16 +343,6 @@ unsupported_catalog AS (
     'reason','publication DDL is not supported') AS item
   FROM pg_publication p
   UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_access_method',
-    'identity',am.amname,
-    'reason','custom access method is not extension-owned and cannot be recreated by KP2') AS item
-  FROM pg_am am
-  WHERE ((am.amtype='t' AND am.amname <> 'heap')
-      OR (am.amtype='i' AND am.amname NOT IN ('btree','hash','gist','gin','spgist','brin')))
-    AND NOT EXISTS (SELECT 1 FROM pg_depend d
-      WHERE d.classid='pg_am'::regclass AND d.objid=am.oid
-        AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
-  UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','collation',
     'identity',n.nspname || '.' || c.collname,'reason','user-defined collation semantics are not reconstructed') AS item
   FROM pg_collation c JOIN pg_namespace n ON n.oid=c.collnamespace
@@ -447,11 +437,6 @@ unsupported_catalog AS (
   WHERE l.lanispl AND NOT EXISTS (SELECT 1 FROM pg_depend d
     WHERE d.classid='pg_language'::regclass AND d.objid=l.oid
       AND d.refclassid='pg_extension'::regclass AND d.deptype='e')
-  UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog','family','foreign_user_mapping',
-    'identity',srv.srvname || ':' || CASE WHEN m.umuser=0 THEN 'PUBLIC' ELSE pg_get_userbyid(m.umuser) END,
-    'reason','foreign user mapping options may contain credentials and are not exported') AS item
-  FROM pg_user_mapping m JOIN pg_foreign_server srv ON srv.oid=m.umserver
   UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','subscription',
     'identity',s.subname,'reason','subscription connection settings and replication state are not exported') AS item
