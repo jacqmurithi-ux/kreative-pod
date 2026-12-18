@@ -351,6 +351,11 @@ SELECT item FROM (
   UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM event_triggers UNION ALL SELECT item FROM dependencies
+  UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
+    'complete_families',ARRAY['schema','relation','column','constraint','index',
+      'routine','trigger','policy','extension','type','sequence','role',
+      'role_membership','privilege','default_acl','database_acl','event_trigger',
+      'dependency']::text[]) AS item
 ) s
 ORDER BY item->>'kind', item::text;
 """
