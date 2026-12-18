@@ -310,6 +310,50 @@ create policy kp_payout_batches_creator_read on public.kp_payout_batches for sel
 create policy kp_reviews_public_read on public.kp_reviews for select to anon,authenticated using (status='published');
 create policy kp_reviews_customer_insert on public.kp_reviews for insert to authenticated with check (customer_user_id=auth.uid() and exists(select 1 from public.kp_order_items oi join public.kp_creator_orders co on co.id=oi.creator_order_id where oi.id=order_item_id and co.status in ('collected','delivered')));
 
+-- Atomic variant reservation primitives. Only trusted server-side code may invoke these.
+create or replace function public.kp_reserve_variant_stock(target_variant uuid, requested_quantity integer)
+returns boolean language plpgsql security definer
+set search_path = pg_catalog, public
+as $
+declare changed integer;
+begin
+  if requested_quantity is null or requested_quantity < 1 or requested_quantity > 100 then
+    raise exception 'Invalid quantity';
+  end if;
+  update public.kp_variant_inventory i
+     set reserved = i.reserved + requested_quantity, updated_at = now()
+   where i.variant_id = target_variant
+     and i.on_hand - i.reserved >= requested_quantity
+     and exists (
+       select 1 from public.kp_product_variants v
+       join public.kp_products p on p.id=v.product_id
+       where v.id=i.variant_id and v.active and p.status='published'
+     );
+  get diagnostics changed = row_count;
+  return changed = 1;
+end;
+$;
+create or replace function public.kp_release_variant_stock(target_variant uuid, requested_quantity integer)
+returns boolean language plpgsql security definer
+set search_path = pg_catalog, public
+as $
+declare changed integer;
+begin
+  if requested_quantity is null or requested_quantity < 1 or requested_quantity > 100 then
+    raise exception 'Invalid quantity';
+  end if;
+  update public.kp_variant_inventory
+     set reserved = reserved - requested_quantity, updated_at = now()
+   where variant_id=target_variant and reserved >= requested_quantity;
+  get diagnostics changed = row_count;
+  return changed = 1;
+end;
+$;
+revoke all on function public.kp_reserve_variant_stock(uuid,integer) from public, anon, authenticated;
+revoke all on function public.kp_release_variant_stock(uuid,integer) from public, anon, authenticated;
+grant execute on function public.kp_reserve_variant_stock(uuid,integer) to service_role;
+grant execute on function public.kp_release_variant_stock(uuid,integer) to service_role;
+
 -- No browser role can write payment, ledger, payout, webhook, donation, fulfilment or audit records.
 -- Those writes are performed by narrowly scoped server-side functions after verification.
 -- Minimal API grants; RLS remains the row-level authorization boundary.
