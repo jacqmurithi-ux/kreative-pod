@@ -13,7 +13,9 @@ on:
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
+      - "tests/catalog-export/test-object-privilege-renderer.py"
       - "tests/catalog-export/test-event-trigger-extension-renderer.py"
+      - "tests/catalog-export/test-object-privilege-renderer.py"
       - ".github/workflows/kp2-independent-cluster.yml"
   pull_request:
     branches: [main]
@@ -211,6 +213,11 @@ jobs:
         run: |
           set -euo pipefail
           python tests/catalog-export/test-event-trigger-extension-renderer.py
+      - name: Validate grantor-aware object privilege renderer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-object-privilege-renderer.py
       - name: Execute extension and event-trigger restore on independent PostgreSQL 17.11 clusters
         shell: bash
         run: |
