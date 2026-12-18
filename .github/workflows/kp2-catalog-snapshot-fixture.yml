@@ -58,7 +58,7 @@ jobs:
       - name: Assert fixture exporter has no application object access
         run: |
           set -euo pipefail
-          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \\
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
             -X -v ON_ERROR_STOP=1 -Atc "
               select
                 has_schema_privilege('kp_fixture_exporter','kp_fixture','USAGE') = false
