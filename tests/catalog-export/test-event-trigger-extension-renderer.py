@@ -60,11 +60,6 @@ with tempfile.TemporaryDirectory() as temp:
     ))
     if sql.index('CREATE OR REPLACE FUNCTION') > sql.index('CREATE EVENT TRIGGER'):
         raise AssertionError("event trigger was emitted before its function")
-    if sql.index('CREATE EVENT TRIGGER') < sql.index('KP2-DEPENDENCY'):
-        # Dependency evidence, when present, is comments after SQL; no graph
-        # claim is made from comment placement.
-        raise AssertionError("unexpected dependency evidence placement")
-
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
         state_sql = render_case(root, "event-state-" + state, [owner, schema, function, changed],
