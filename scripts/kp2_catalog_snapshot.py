@@ -189,6 +189,13 @@ privileges AS (
     FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
     WHERE p.proacl IS NOT NULL AND n.nspname !~ '^pg_'
       AND n.nspname <> 'information_schema' AND n.nspname NOT IN ('auth','storage')
+    UNION ALL
+    -- Database ACLs are expanded to the same OID-independent grant contract.
+    -- acldefault preserves the implicit owner grants when datacl is NULL.
+    SELECT 'database',NULL::text,d.datname,NULL::text,
+      coalesce(d.datacl,acldefault('d',d.datdba))
+    FROM pg_database d
+    WHERE d.datname=current_database()
   ) x
   CROSS JOIN LATERAL aclexplode(x.acl) a
   LEFT JOIN pg_roles gr ON gr.oid=a.grantee
