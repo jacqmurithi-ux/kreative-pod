@@ -154,7 +154,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("requested output does not contain the expected membership DDL")
     if decoy_output.read_text() != "DO NOT OVERWRITE\\n":
         raise SystemExit("renderer unexpectedly overwrote the decoy output file")
-    print("database_acl_target_aware_grantor_rendering=passed")\n    print("default_acl_structured_rendering=passed")
+    print("database_acl_target_aware_grantor_rendering=passed")
+    print("default_acl_structured_rendering=passed")
     print("role_membership_ddl_generation=passed")
     print("positive_ddl_generation=passed")
     print("unsupported_catalog_family_refusal=passed")
