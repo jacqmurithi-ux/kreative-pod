@@ -64,6 +64,8 @@ jobs:
           docker exec kp2-cluster-target createdb -U supabase_admin kp_inventory_target
           docker exec -i kp2-cluster-source pg_dump -U supabase_admin -d kp_inventory_source --format=custom --schema-only --verbose > /tmp/kp2-independent-schema.dump 2> /tmp/kp2-independent-pg_dump.log
           docker exec -i kp2-cluster-target pg_restore -U supabase_admin -d kp_inventory_target --exit-on-error < /tmp/kp2-independent-schema.dump
+          docker exec kp2-cluster-target psql -U supabase_admin -d kp_inventory_target -X -v ON_ERROR_STOP=1 -c "REFRESH MATERIALIZED VIEW kp_inventory.job_counts"
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE kp_inventory_target TO kp_inventory_snapshot"
       - name: Capture and reconcile both independent cluster catalogs
         shell: bash
         run: |
