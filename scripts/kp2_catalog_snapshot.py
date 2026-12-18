@@ -285,7 +285,7 @@ unsupported_catalog AS (
   SELECT jsonb_build_object('kind','unsupported_catalog',
     'family','aggregate_or_window_routine',
     'identity',n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')',
-    'reason','pg_proc.prokind=' || p.prokind) AS item
+    'reason','pg_proc.prokind=' || p.prokind::text) AS item
   FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
   WHERE p.prokind IN ('a','w')
     AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
@@ -297,7 +297,7 @@ unsupported_catalog AS (
   SELECT jsonb_build_object('kind','unsupported_catalog',
     'family','custom_base_range_multirange_or_pseudo_type',
     'identity',n.nspname || '.' || t.typname,
-    'reason','pg_type.typtype=' || t.typtype) AS item
+    'reason','pg_type.typtype=' || t.typtype::text) AS item
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
   WHERE t.typtype IN ('b','r','m','p') AND t.typelem=0
     AND t.typrelid=0
