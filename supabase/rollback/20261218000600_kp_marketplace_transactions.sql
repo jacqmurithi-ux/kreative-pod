@@ -29,6 +29,7 @@ drop function if exists public.kp_reconciliation_alert_after_update();
 drop function if exists public.kp_list_payment_reconciliations(text);
 drop function if exists public.kp_reconcile_payment_case(uuid,text,text,text);
 drop function if exists public.kp_process_paystack_webhook(text,text,text,bigint,text,text,text);
+drop function if exists public.kp_expiry_check_health(integer,text);
 drop function if exists public.kp_expiry_scheduler_finish(uuid,uuid,boolean,integer,text);
 drop function if exists public.kp_expiry_scheduler_begin(text);
 drop function if exists public.kp_ops_alert_retry(uuid,uuid,text);
