@@ -16,6 +16,7 @@ role = {
 base = [
     role,
     {"kind": "schema", "name": "kp_adv", "owner": "kp_adv_owner", "acl": "{}"},
+    {"kind": "access_method", "name": "heap", "type": "t", "handler": None},
     {"kind": "type", "schema": "kp_adv", "name": "job_label", "owner": "kp_adv_owner",
      "type_kind": "c", "acl": "{}",
      "definition": [{"name": "code", "type": "text", "collation": None},
@@ -116,6 +117,9 @@ with tempfile.TemporaryDirectory() as temp:
         'CREATE SEQUENCE "kp_adv"."audit_seq"',
         'OWNED BY "kp_adv"."audit"."id"',
         'GENERATED ALWAYS AS (base * 2) STORED',
+        "FROM pg_am am WHERE am.amname='heap'",
+        "actual_type IS DISTINCT FROM 't'",
+        "actual_handler IS DISTINCT FROM NULL::text",
     ]
     for token in required:
         if token not in sql:
@@ -147,6 +151,8 @@ with tempfile.TemporaryDirectory() as temp:
     bad = [dict(x) for x in base]
     bad = [dict(x, generated="v") if x.get("kind") == "column" and x.get("name") == "doubled" else x for x in bad]
     run_case(root, "generated-column-unsupported-mode", bad, expected=2)
+    bad = [dict(x, type="x") if x.get("kind") == "access_method" else dict(x) for x in base]
+    run_case(root, "access-method-unsupported-type", bad, expected=2)
 
 print("composite_partition_materialized_view_identity_sequence_generated_column_rendering=passed")
 print("partition_identity_composite_materialized_negative_cases=passed")
