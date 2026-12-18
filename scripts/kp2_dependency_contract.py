@@ -28,6 +28,7 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("composite type", "type", "i"),
     ("domain constraint", "type", "a"),
     ("function", "extension", "e"),
+    ("extension", "extension", "n"),
     ("event trigger", "function", "n"),
     ("function", "language", "n"),
     ("function", "schema", "n"),
@@ -114,10 +115,10 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
                 f"dependency record {index}: object_name must be null or non-empty"
             )
         oschema = row.get("object_schema")
-        if ot == "event trigger":
+        if ot in {"event trigger", "extension"}:
             if oschema is not None:
                 raise DependencyContractError(
-                    f"dependency record {index}: event trigger object_schema must be null"
+                    f"dependency record {index}: {ot} object_schema must be null"
                 )
         elif not isinstance(oschema, str) or not oschema:
             raise DependencyContractError(
