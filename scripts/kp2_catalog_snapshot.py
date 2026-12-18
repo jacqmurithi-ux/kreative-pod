@@ -28,7 +28,14 @@ relations AS (
   SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
     'relkind',c.relkind,'persistence',c.relpersistence,'access_method',am.amname,'owner',pg_get_userbyid(c.relowner),
     'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
-    'is_partition',c.relispartition,'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,
+    'is_partition',c.relispartition,
+    'partition_parent',CASE WHEN c.relispartition THEN (
+      SELECT jsonb_build_object('schema',pn.nspname,'name',pc.relname)
+      FROM pg_inherits inh JOIN pg_class pc ON pc.oid=inh.inhparent
+      JOIN pg_namespace pn ON pn.oid=pc.relnamespace
+      WHERE inh.inhrelid=c.oid
+    ) END,
+    'partition_bound',CASE WHEN c.relispartition THEN pg_get_expr(c.relpartbound,c.oid,true) END,
     'materialized_view_populated',CASE WHEN c.relkind='m' THEN c.relispopulated END,
     'partition_key',CASE WHEN c.relkind='p' THEN pg_get_partkeydef(c.oid) END,
     'view_definition',CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid,true) END,
@@ -120,6 +127,14 @@ types AS (
       WHEN t.typtype='d' THEN jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
           'not_null',t.typnotnull,'default',t.typdefault,
           'domain_constraints',(SELECT jsonb_agg(jsonb_build_object('name',dc.conname,'definition',pg_get_constraintdef(dc.oid,true)) ORDER BY dc.conname) FROM pg_constraint dc WHERE dc.contypid=t.oid))
+      WHEN t.typtype='c' THEN (
+        SELECT coalesce(jsonb_agg(jsonb_build_object('name',a.attname,
+          'type',format_type(a.atttypid,a.atttypmod),
+          'collation',CASE WHEN a.attcollation=0 THEN NULL ELSE a.attcollation::regcollation::text END)
+          ORDER BY a.attnum),'[]'::jsonb)
+        FROM pg_attribute a
+        WHERE a.attrelid=t.typrelid AND a.attnum>0 AND NOT a.attisdropped
+      )
       ELSE jsonb_build_object('base',format_type(t.typbasetype,t.typtypmod),
           'category',t.typcategory) END) AS item
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
