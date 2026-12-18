@@ -261,10 +261,15 @@ Deno.test("checkout Edge Function: Paystack HTTP, signature, verification, retri
     const { data: refundCase } = await db.from("kp_payment_reconciliations")
       .select("status,reviewed_by,authorized_by,resolved_by,provider_refund_reference")
       .eq("id", lateCase.id).single();
+    const { data: refundedOrder } = await db.from("kp_orders").select("status").eq("id", lateCase.orderId).single();
+    const { data: reversedAttempt } = await db.from("kp_payment_attempts").select("status").eq("provider_reference", lateCase.reference).single();
+    const { data: refundedCreatorOrders } = await db.from("kp_creator_orders").select("status").eq("order_id", lateCase.orderId);
     if (refundCase?.status !== "refunded" || refundCase.reviewed_by !== financeReviewer.id ||
         refundCase.authorized_by !== financeAuthorizer.id || refundCase.resolved_by !== financeConfirmer.id ||
-        refundCase.provider_refund_reference !== "RFD-KP2-LOCAL-001") {
-      throw new Error("Refund case did not retain separate reviewer, authoriser and confirmer identities");
+        refundCase.provider_refund_reference !== "RFD-KP2-LOCAL-001" ||
+        refundedOrder?.status !== "refunded" || reversedAttempt?.status !== "reversed" ||
+        !refundedCreatorOrders?.length || refundedCreatorOrders.some((row: any) => row.status !== "refunded")) {
+      throw new Error("Refund case did not reconcile payment/order states and separate reviewer, authoriser and confirmer identities");
     }
     const { data: refundEvents, error: refundEventsError } = await db.from("kp_payment_reconciliation_events")
       .select("action,from_status,to_status,actor_user_id").eq("reconciliation_id", lateCase.id).order("created_at");
