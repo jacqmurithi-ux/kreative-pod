@@ -235,9 +235,16 @@ def render(records: list[dict]) -> str:
         }:
             raise UnsupportedCatalog(f"automatic dependency attachment {signature!r} has no renderer phase")
 
-    extension_member_identities = {
-        normalize_identity(edge["object_identity"])
-        for edge in dependency_plan.prerequisite_edges
+    extension_member_identities = set()
+    extensions_by_name = {}
+    for extension in by_kind["extension"]:
+        extension_name = extension.get("name")
+        if not isinstance(extension_name, str) or not extension_name or extension_name in extensions_by_name:
+            raise UnsupportedCatalog("extension prerequisites: missing or duplicate extension identity")
+        extensions_by_name[extension_name] = extension
+    routines_by_identity = {
+        normalize_identity(f"{routine.get('schema')}.{routine.get('name')}({routine.get('identity_args', '')})"): routine
+        for routine in by_kind["routine"]
     }
     for edge in dependency_plan.prerequisite_edges:
         if edge.get("object_type") != "function":
@@ -245,6 +252,18 @@ def render(records: list[dict]) -> str:
                 f"extension-owned object family {edge.get('object_type')!r} "
                 "has no dedicated extension-member identity renderer"
             )
+        extension_name = edge.get("referenced_name")
+        if not isinstance(extension_name, str) or extension_name not in extensions_by_name:
+            raise UnsupportedCatalog(
+                f"extension prerequisite references uncaptured extension {extension_name!r}"
+            )
+        object_identity = normalize_identity(edge.get("object_identity", ""))
+        routine = routines_by_identity.get(object_identity)
+        if routine is None or routine.get("routine_kind") != "f":
+            raise UnsupportedCatalog(
+                f"extension member {edge.get('object_identity')!r} has no captured function definition"
+            )
+        extension_member_identities.add(object_identity)
 
     for membership in by_kind["role_membership"]:
         required = ("granted_role", "member", "grantor", "admin_option", "inherit_option", "set_option")
@@ -557,7 +576,7 @@ def render(records: list[dict]) -> str:
         )
 
     for obj in sorted(by_kind["routine"], key=lambda x: (topological_rank.get(normalize_identity(f"function {x['schema']}.{x['name']}({x.get('identity_args', '')})"), 10**9), x["schema"], x["name"], x["identity_args"])):
-        identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
+        identity = f"{obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
         definition = obj.get("definition")
