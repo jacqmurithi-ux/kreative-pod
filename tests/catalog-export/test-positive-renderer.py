@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sql = positive.read_text()
     required = ["CREATE SCHEMA", "CREATE TYPE", "CREATE SEQUENCE", "CREATE TABLE",
                 "ADD CONSTRAINT", "CREATE INDEX", "CREATE VIEW",
-                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY", "CREATE ROLE", "GRANT \"kp_fixture_reader\" TO \"kp_fixture_member\"", "ALTER SCHEMA \"kp_positive\" OWNER TO \"kp_fixture_owner\"", "ALTER TABLE \"kp_positive\".\"items\" OWNER TO \"kp_fixture_owner\""]
+                "ENABLE ROW LEVEL SECURITY", "FORCE ROW LEVEL SECURITY", "CREATE POLICY", "CREATE ROLE", "GRANT \"kp_fixture_reader\" TO \"kp_fixture_member\"", "ALTER SCHEMA \"kp_positive\" OWNER TO \"kp_fixture_owner\"", "ALTER TABLE \"kp_positive\".\"items\" OWNER TO \"kp_fixture_owner\"", "GRANT SELECT ON TABLE \"kp_positive\".\"items\" TO \"kp_fixture_reader\" WITH GRANT OPTION"]
     missing = [token for token in required if token not in sql]
     if missing:
         raise SystemExit(f"generated DDL missing expected statements: {missing}")
@@ -57,5 +57,6 @@ with tempfile.TemporaryDirectory() as tmp:
     print("ordinary_sequence_ownership_reconstruction=passed")
     print("role_membership_and_object_owner_reconstruction=passed")
     print("explicit_acl_fail_closed=passed")
+    print("owner_granted_acl_reconstruction=passed")
     print("unsupported_ownership_acl_role_membership_dependency_identity_sequence_refusal=passed")
     print("partial_output_absence=passed")
