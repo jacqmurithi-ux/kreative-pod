@@ -652,13 +652,13 @@ def render(records: list[dict]) -> str:
         by_kind["routine"],
         key=lambda x: (
             topological_rank.get(
-                normalize_identity(f"function {x['schema']}.{x['name']}({x.get('identity_args', '')})"),
+                normalize_identity(f"{x['schema']}.{x['name']}({x.get('identity_args', '')})"),
                 10**9,
             ),
             x["schema"], x["name"], x["identity_args"],
         ),
     ):
-        identity = f"function {obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
+        identity = f"{obj['schema']}.{obj['name']}({obj.get('identity_args', '')})"
         if normalize_identity(identity) in extension_member_identities:
             continue
         definition = obj.get("definition")
