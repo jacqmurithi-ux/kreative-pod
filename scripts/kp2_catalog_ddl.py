@@ -324,6 +324,8 @@ def render_default_privileges(by_kind: dict[str, list[dict]]) -> list[str]:
     raw = by_kind.get("default_acl", [])
     expanded = by_kind.get("default_privilege", [])
     for acl in raw:
+        if acl.get("acl") in (None, "{}", []):
+            continue
         owner, schema, objtype = acl.get("owner"), acl.get("schema"), acl.get("object_type")
         mapped = {"r":"TABLES","S":"SEQUENCES","f":"FUNCTIONS","T":"TYPES","n":"SCHEMAS"}.get(objtype)
         if not any(p.get("owner") == owner and p.get("schema") == schema
