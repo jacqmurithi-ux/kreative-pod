@@ -187,6 +187,8 @@ begin
    select quantity_on_hand-quantity_reserved into v_available from public.kp_variant_inventory where variant_id=v_variant for update;
    if not found or v_available<v_qty then raise exception 'insufficient available stock' using errcode='23514'; end if;
    update public.kp_variant_inventory set quantity_reserved=quantity_reserved+v_qty,updated_at=now() where variant_id=v_variant;
+   insert into private.kp_inventory_events(variant_id,event_type,quantity_delta,reference_type,reference_id,reason)
+   values(v_variant,'reserve',v_qty,'marketplace_order',v_order,'checkout stock reservation');
    v_subtotal:=v_subtotal+(v_price::bigint*v_qty);
  end loop;
  insert into public.kp_orders(id,order_number,customer_user_id,guest_email,subtotal_kes,delivery_kes)
