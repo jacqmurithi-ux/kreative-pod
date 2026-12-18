@@ -28,10 +28,7 @@ jobs:
     timeout-minutes: 30
     env:
       SOURCE_DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
-      PGSSLMODE: require
       PGCONNECT_TIMEOUT: "15"
-      PGAPPNAME: kp2-schema-export-readonly
-      PGOPTIONS: "-c default_transaction_read_only=on"
     steps:
       - name: Check out exact PR head
         uses: actions/checkout@v4
@@ -55,6 +52,9 @@ jobs:
 
       - name: Enforce read-only source role and PostgreSQL 17.11 baseline
         shell: bash
+        env:
+          PGSSLMODE: require
+          PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -euo pipefail
           psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "
@@ -75,6 +75,9 @@ jobs:
 
       - name: Export schema-only logical dump and role inventory
         shell: bash
+        env:
+          PGSSLMODE: require
+          PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -euo pipefail
           umask 077
