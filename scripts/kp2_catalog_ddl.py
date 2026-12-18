@@ -189,11 +189,9 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
         "routine": {"EXECUTE"},
     }
     role_names = {r.get("name") for r in by_kind.get("role", [])}
-    statements: list[str] = []
-    for p in sorted(privileges, key=lambda x: (
-        x.get("object_type", ""), x.get("schema", ""), x.get("object_name", ""),
-        x.get("subobject") or "", x.get("grantee", ""), x.get("privilege", ""), x.get("grantor", "")
-    )):
+    role_names = {r.get("name") for r in by_kind.get("role", [])}
+    grants: list[tuple[dict, str]] = []
+    for p in privileges:
         typ, privilege = p.get("object_type"), p.get("privilege")
         if typ not in allowed or privilege not in allowed[typ]:
             raise UnsupportedCatalog(f"privilege {typ}.{privilege}: unsupported object type or privilege")
@@ -202,29 +200,24 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
         if not all(isinstance(x, str) and x for x in (schema, name, grantor)):
             raise UnsupportedCatalog("privilege record missing schema, object_name, or grantor")
         owner = owners.get((typ, schema, name, subobject if typ == "column" else ""))
-        if owner is None or owner != grantor:
-            raise UnsupportedCatalog(
-                f"privilege {typ} {schema}.{name}: grantor {grantor!r} is not the captured object owner; "
-                "grant-option chain reconstruction remains unsupported"
-            )
+        if owner is None:
+            raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: object owner missing from snapshot")
+        if grantor not in role_names:
+            raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: grantor role {grantor!r} missing from snapshot")
         grantee = p.get("grantee")
         if not isinstance(grantee, str) or not grantee:
             raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: invalid grantee")
         if grantee != "PUBLIC" and grantee not in role_names:
             raise UnsupportedCatalog(f"privilege {typ} {schema}.{name}: grantee role {grantee!r} missing from snapshot")
-        # Owner ACL entries are implicit in PostgreSQL's ownership model.
         if grantee == owner:
             continue
         to_sql = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
         if typ == "schema":
-            target = f"ON SCHEMA {ident(name)}"
-            privilege_sql = privilege
+            target, privilege_sql = f"ON SCHEMA {ident(name)}", privilege
         elif typ == "sequence":
-            target = f"ON SEQUENCE {qname(schema, name)}"
-            privilege_sql = privilege
+            target, privilege_sql = f"ON SEQUENCE {qname(schema, name)}", privilege
         elif typ == "type":
-            target = f"ON TYPE {qname(schema, name)}"
-            privilege_sql = privilege
+            target, privilege_sql = f"ON TYPE {qname(schema, name)}", privilege
         elif typ == "routine":
             routine = next((r for r in by_kind.get("routine", [])
                             if r.get("schema") == schema and r.get("name") == name
@@ -232,8 +225,7 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             if routine is None or routine.get("routine_kind") not in ("f", "p"):
                 raise UnsupportedCatalog(f"routine privilege {schema}.{name}: routine identity missing")
             keyword = "FUNCTION" if routine["routine_kind"] == "f" else "PROCEDURE"
-            target = f"ON {keyword} {qname(schema, name)}({subobject})"
-            privilege_sql = privilege
+            target, privilege_sql = f"ON {keyword} {qname(schema, name)}({subobject})", privilege
         else:
             relation = next((r for r in by_kind.get("relation", [])
                              if r.get("schema") == schema and r.get("name") == name), None)
@@ -244,10 +236,42 @@ def render_privileges(privileges: list[dict], by_kind: dict[str, list[dict]]) ->
             if typ == "column" and not subobject:
                 raise UnsupportedCatalog(f"column privilege {schema}.{name}: subobject missing")
         grant_option = " WITH GRANT OPTION" if p.get("grantable") else ""
-        statements.append(
-            f"SET ROLE {ident(grantor)}; GRANT {privilege_sql} {target} TO {to_sql}{grant_option}; RESET ROLE;"
-        )
-    return statements
+        grants.append((p, f"GRANT {privilege_sql} {target} TO {to_sql}{grant_option} GRANTED BY {ident(grantor)};"))
+
+    # Build a grant-option DAG per exact object and privilege. Every delegated
+    # grant must follow a grant-option ACL entry held by its grantor.
+    def acl_key(p: dict) -> tuple:
+        return (p.get("object_type"), p.get("schema"), p.get("object_name"),
+                p.get("subobject") or "", p.get("privilege"))
+    pending = list(grants)
+    ordered: list[str] = []
+    while pending:
+        ready = []
+        for row, sql in pending:
+            owner = owners.get((row["object_type"], row["schema"], row["object_name"],
+                                (row.get("subobject") or "") if row["object_type"] == "column" else ""))
+            grantor = row["grantor"]
+            if grantor == owner:
+                ready.append((row, sql))
+                continue
+            parent = next((candidate for candidate, _ in grants
+                           if candidate.get("grantee") == grantor
+                           and candidate.get("grantable") is True
+                           and acl_key(candidate) == acl_key(row)), None)
+            if parent is None:
+                raise UnsupportedCatalog(
+                    f"privilege {row['object_type']} {row['schema']}.{row['object_name']}: "
+                    f"grantor {grantor!r} has no matching grant-option predecessor"
+                )
+            if parent not in [candidate for candidate, _ in pending]:
+                ready.append((row, sql))
+        if not ready:
+            raise UnsupportedCatalog("ACL grant-option chain contains a cycle or unresolved predecessor")
+        for item in ready:
+            if item in pending:
+                pending.remove(item)
+                ordered.append(item[1])
+    return ordered
 
 
 def ordered_views(relations: list[dict]) -> list[dict]:
