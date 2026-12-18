@@ -28,6 +28,10 @@ with tempfile.TemporaryDirectory() as tmp:
     summary_pos = sql.index('CREATE VIEW "kp_positive"."a_live_items_summary" AS')
     if live_pos >= summary_pos:
         raise SystemExit("view dependency order was not topologically reconstructed")
+    owner_grant = sql.index('GRANT SELECT ON TABLE "kp_positive"."items" TO "kp_fixture_reader" WITH GRANT OPTION GRANTED BY "kp_fixture_owner"')
+    delegated_grant = sql.index('GRANT SELECT ON TABLE "kp_positive"."items" TO "kp_fixture_member" GRANTED BY "kp_fixture_reader"')
+    if owner_grant >= delegated_grant:
+        raise SystemExit("delegated ACL grant was emitted before its grant-option predecessor")
     for label, extra in [
         ("ownership", {"kind":"schema", "name":"kp_bad_owner", "owner":"some_role", "acl":"{}"}),
         ("ACL", {"kind":"schema", "name":"kp_acl", "acl":"{kp_acl=UC/kp_acl}"}),
