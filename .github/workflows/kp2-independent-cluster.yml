@@ -210,6 +210,7 @@ jobs:
           set -euo pipefail
           python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
           DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-source.jsonl
+          python tests/catalog-export/test-dependency-contract.py /tmp/kp2-independent-source.jsonl
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-independent-source.jsonl --output /tmp/kp2-independent-inventory.sql > /tmp/kp2-independent-render.log 2>&1
           test -s /tmp/kp2-independent-inventory.sql
           docker exec kp2-cluster-target createdb -U supabase_admin kp_inventory_target
