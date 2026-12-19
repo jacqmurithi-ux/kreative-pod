@@ -516,6 +516,11 @@ captured_objects AS (
     OR EXISTS (SELECT 1 FROM pg_event_trigger et WHERE et.evtfoid=p.oid)
   )
   UNION ALL
+  SELECT 'pg_operator'::regclass, o.oid, 0
+  FROM pg_operator o JOIN pg_namespace n ON n.oid=o.oprnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
   SELECT 'pg_type'::regclass, t.oid, 0
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
