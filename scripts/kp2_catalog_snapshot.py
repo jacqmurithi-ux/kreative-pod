@@ -797,6 +797,11 @@ def main() -> int:
         help="Exact role name to create on restore; repeatable and intended for controlled fixtures.",
     )
     args = parser.parse_args()
+    output_path = Path(args.output)
+    temporary_output = output_path.with_name(output_path.name + ".tmp")
+    # A failed invocation must never leave stale evidence from an earlier run.
+    output_path.unlink(missing_ok=True)
+    temporary_output.unlink(missing_ok=True)
     dsn = os.environ.get("DATABASE_URL")
     if not dsn:
         parser.error("DATABASE_URL must be supplied through the environment")
@@ -826,6 +831,21 @@ def main() -> int:
                     WHERE x.rolname = 'pg_write_all_data'
                       AND pg_has_role(current_user, x.oid, 'MEMBER')
                   ) AS member_pg_write_all_data,
+                  (
+                    SELECT count(*)
+                    FROM pg_roles x
+                    WHERE x.oid <> (SELECT oid FROM pg_roles WHERE rolname = current_user)
+                      AND pg_has_role(current_user, x.oid, 'MEMBER')
+                  ) AS inherited_membership_count,
+                  (
+                    SELECT count(*)
+                    FROM pg_namespace n
+                    WHERE n.nspname !~ '^pg_'
+                      AND n.nspname <> 'information_schema'
+                      AND has_schema_privilege(current_user, n.oid, 'CREATE')
+                  ) AS creatable_schema_count,
+                  has_database_privilege(current_user, current_database(), 'CREATE')
+                    AS can_create_database,
                   (
                     SELECT count(*)
                     FROM pg_class c
@@ -860,7 +880,8 @@ def main() -> int:
                 raise RuntimeError("connected identity is absent from pg_roles")
             (current_user, session_user, can_login, is_superuser, can_createdb,
              can_createrole, can_replicate, bypass_rls, read_all_data,
-             write_all_data, writable_relations, writable_sequences) = identity
+             write_all_data, inherited_memberships, creatable_schemas,
+             can_create_database, writable_relations, writable_sequences) = identity
             failures = []
             if current_user != session_user:
                 failures.append("current_user differs from session_user (not a direct login identity)")
@@ -870,6 +891,15 @@ def main() -> int:
                 failures.append("connected role has a privileged role attribute")
             if read_all_data or write_all_data:
                 failures.append("connected role inherits pg_read_all_data or pg_write_all_data")
+            if inherited_memberships:
+                failures.append(
+                    f"connected role has inherited/direct role memberships ({inherited_memberships})"
+                )
+            if creatable_schemas or can_create_database:
+                failures.append(
+                    "connected role can create schemas or databases "
+                    f"(schemas={creatable_schemas}, database={can_create_database})"
+                )
             if writable_relations or writable_sequences:
                 failures.append(
                     f"connected role has write-capable object privileges "
@@ -879,8 +909,8 @@ def main() -> int:
                 raise RuntimeError("unsafe catalog extraction identity: " + "; ".join(failures))
             cur.execute("SHOW server_version_num")
             version = cur.fetchone()[0]
-            if not str(version).startswith("170"):
-                raise RuntimeError(f"expected PostgreSQL 17.x, got server_version_num={version}")
+            if int(version) != 170011:
+                raise RuntimeError(f"expected PostgreSQL 17.11 (170011), got server_version_num={version}")
             cur.execute("BEGIN READ ONLY")
             cur.execute(SQL)
             rows = [row[0] for row in cur.fetchall()]
@@ -897,8 +927,10 @@ def main() -> int:
         if row.get("kind") == "role":
             row["managed"] = row["name"] in managed
     payload = b"".join((json.dumps(r, sort_keys=True, separators=(",", ":"))+"\n").encode() for r in rows)
-    Path(args.output).write_bytes(payload)
+    temporary_output.write_bytes(payload)
+    os.replace(temporary_output, output_path)
     digest = hashlib.sha256(payload).hexdigest()
+    print(f"identity_role={current_user}")
     print(f"server_version_num={version}")
     print(f"catalog_records={len(rows)}")
     print(f"sha256={digest}")
