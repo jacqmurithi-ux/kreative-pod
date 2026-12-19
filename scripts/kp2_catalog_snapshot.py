@@ -707,6 +707,33 @@ dependencies AS (
     AND vn.nspname NOT IN ('auth','storage')
     AND coalesce(ref.schema,'') NOT IN ('auth','storage')
   UNION ALL
+  -- Column DEFAULT expressions are stored in pg_attrdef. Project their
+  -- dependencies onto the owning table column so referenced functions and
+  -- sequences are installed before the atomic CREATE TABLE statement.
+  SELECT jsonb_build_object('kind','dependency',
+    'object_type',column_obj.type,'object_schema',column_obj.schema,
+    'object_name',column_obj.name,'object_identity',column_obj.identity,
+    'object_sub_id',a.attnum,
+    'referenced_type',ref.type,'referenced_schema',ref.schema,
+    'referenced_name',ref.name,'referenced_identity',ref.identity,
+    'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,
+    'dependency_source','column_default',
+    'object_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid='pg_class'::regclass AND c.objid=ad.adrelid AND c.objsubid=a.attnum),
+    'referenced_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid=d.refclassid AND c.objid=d.refobjid AND c.objsubid=d.refobjsubid)) AS item
+  FROM pg_depend d
+  JOIN pg_attrdef ad ON d.classid='pg_attrdef'::regclass AND d.objid=ad.oid
+  JOIN pg_class c ON c.oid=ad.adrelid
+  JOIN pg_attribute a ON a.attrelid=ad.adrelid AND a.attnum=ad.adnum
+  JOIN pg_namespace n ON n.oid=c.relnamespace
+  CROSS JOIN LATERAL pg_identify_object('pg_class'::regclass,c.oid,a.attnum) column_obj
+  CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
+  WHERE d.deptype='n' AND c.relkind IN ('r','p')
+    AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+    AND coalesce(ref.schema,'') NOT IN ('auth','storage')
+  UNION ALL
   -- PostgreSQL stores the referenced unique index OID on FK constraints.
   -- Promote that semantic prerequisite to a normal ordering edge so the
   -- referenced key is created before the foreign-key constraint.
