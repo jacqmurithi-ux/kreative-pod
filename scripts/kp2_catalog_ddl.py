@@ -1690,6 +1690,10 @@ def render(records: list[dict]) -> str:
                 candidates = []
                 if obj is not None:
                     candidates.append(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
+                    # Constraints are emitted as ALTER TABLE statements. They
+                    # cannot precede the owning table's atomic CREATE TABLE,
+                    # including prerequisites of any of its columns.
+                    candidates.append(relation_effective_rank(obj["schema"], obj["relation"]))
                     if obj.get("type") in ("p", "u"):
                         candidates.append(f"{obj['schema']}.{obj['name']}")
                 candidate_ranks = [rank(x) for x in candidates]
@@ -1700,7 +1704,19 @@ def render(records: list[dict]) -> str:
             if label.startswith("view "):
                 return key(1, rank(label[len("view "):]), 60)
             if label.startswith("index "):
-                return key(1, rank(label[len("index "):]), 65)
+                index_identity = label[len("index "):]
+                index_record = next(
+                    (item for item in by_kind["index"]
+                     if normalize_identity(f"{item.get('schema')}.{item.get('name')}") == normalize_identity(index_identity)),
+                    None,
+                )
+                index_rank = rank(index_identity)
+                if index_record is not None:
+                    index_rank = max(
+                        index_rank,
+                        relation_effective_rank(index_record["schema"], index_record["table"]),
+                    )
+                return key(1, index_rank, 65)
             if label.startswith("policy "):
                 parts = label[len("policy "):].split(".")
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
