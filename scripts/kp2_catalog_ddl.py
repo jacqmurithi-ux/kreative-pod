@@ -854,6 +854,10 @@ def render(records: list[dict]) -> str:
         grantable = item.get("grantable")
         if not isinstance(parameter, str) or not parameter:
             raise UnsupportedCatalog("parameter ACL: missing parameter identity")
+        parameter_parts = parameter.split(".")
+        if any(not part for part in parameter_parts):
+            raise UnsupportedCatalog(f"parameter ACL {parameter!r}: invalid parameter identifier")
+        parameter_sql = ".".join(ident(part) for part in parameter_parts)
         if not isinstance(grantor, str) or grantor not in role_by_name:
             raise UnsupportedCatalog(f"parameter ACL {parameter}: grantor is not a classified role")
         if not isinstance(grantee, str) or (grantee != "PUBLIC" and grantee not in role_by_name):
@@ -863,7 +867,7 @@ def render(records: list[dict]) -> str:
         if type(grantable) is not bool or (grantee == "PUBLIC" and grantable):
             raise UnsupportedCatalog(f"parameter ACL {parameter}: invalid grant option state")
         recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
-        sql = f"GRANT {privilege} ON PARAMETER {ident(parameter)} TO {recipient}"
+        sql = f"GRANT {privilege} ON PARAMETER {parameter_sql} TO {recipient}"
         if grantable:
             sql += " WITH GRANT OPTION"
         sql += f" GRANTED BY {ident(grantor)}"
