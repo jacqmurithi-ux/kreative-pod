@@ -1319,26 +1319,28 @@ def render(records: list[dict]) -> str:
         else:
             tags_sql = "NULL::text[]"
         create += f" EXECUTE FUNCTION {qname(function_schema, function_name)}()"
-        expected_function = f"{qname(function_schema, function_name)}()"
         reconcile = (
             "DO $kp2event$ DECLARE actual_event text; actual_tags text[]; "
-            "actual_owner text; actual_function text; BEGIN "
-            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),"
-            "format('%I.%I(%s)',pn.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) "
-            "INTO actual_event,actual_tags,actual_owner,actual_function "
+            "actual_owner text; actual_function_schema text; actual_function_name text; "
+            "actual_function_args text; BEGIN "
+            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),pn.nspname,p.proname,"
+            "pg_get_function_identity_arguments(p.oid) "
+            "INTO actual_event,actual_tags,actual_owner,actual_function_schema,actual_function_name,actual_function_args "
             "FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid "
             "JOIN pg_namespace pn ON pn.oid=p.pronamespace WHERE e.evtname=" + literal(name) + "; "
             "IF NOT FOUND THEN EXECUTE " + literal(create) + "; "
-            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),"
-            "format('%I.%I(%s)',pn.nspname,p.proname,pg_get_function_identity_arguments(p.oid)) "
-            "INTO actual_event,actual_tags,actual_owner,actual_function "
+            "SELECT e.evtevent,e.evttags,pg_get_userbyid(e.evtowner),pn.nspname,p.proname,"
+            "pg_get_function_identity_arguments(p.oid) "
+            "INTO actual_event,actual_tags,actual_owner,actual_function_schema,actual_function_name,actual_function_args "
             "FROM pg_event_trigger e JOIN pg_proc p ON p.oid=e.evtfoid "
             "JOIN pg_namespace pn ON pn.oid=p.pronamespace WHERE e.evtname=" + literal(name) + "; "
             "END IF; "
             "IF actual_event IS DISTINCT FROM " + literal(trigger_event) +
             " OR actual_tags IS DISTINCT FROM " + tags_sql +
             " OR actual_owner IS DISTINCT FROM " + literal(owner) +
-            " OR actual_function IS DISTINCT FROM " + literal(expected_function) +
+            " OR actual_function_schema IS DISTINCT FROM " + literal(function_schema) +
+            " OR actual_function_name IS DISTINCT FROM " + literal(function_name) +
+            " OR actual_function_args IS DISTINCT FROM " + literal(function_identity_args) +
             " THEN RAISE EXCEPTION 'event trigger " + name +
             " differs from captured event/function/tags/owner'; END IF; END $kp2event$;"
         )
