@@ -128,6 +128,20 @@ base.extend([
      "referenced_type": "table column", "referenced_schema": "kp_adv", "referenced_name": "jobs",
      "referenced_identity": "kp_adv.jobs.id", "referenced_sub_id": 1,
      "dependency_type": "n", "object_captured": True, "referenced_captured": True},
+    {"kind": "constraint", "schema": "kp_adv", "relation": "jobs", "name": "jobs_pkey",
+     "type": "p", "definition": "PRIMARY KEY (id)", "validated": True},
+    {"kind": "dependency", "object_type": "table constraint", "object_schema": "kp_adv",
+     "object_name": None, "object_identity": "jobs_pkey on kp_adv.jobs", "object_sub_id": 0,
+     "referenced_type": "table column", "referenced_schema": "kp_adv", "referenced_name": "jobs",
+     "referenced_identity": "kp_adv.jobs.id", "referenced_sub_id": 1,
+     "dependency_type": "a", "object_captured": True, "referenced_captured": True},
+    {"kind": "index", "schema": "kp_adv", "table": "jobs", "name": "jobs_idx",
+     "definition": "CREATE INDEX jobs_idx ON kp_adv.jobs USING btree (id)", "valid": True, "ready": True},
+    {"kind": "dependency", "object_type": "index", "object_schema": "kp_adv",
+     "object_name": "jobs_idx", "object_identity": "kp_adv.jobs_idx", "object_sub_id": 0,
+     "referenced_type": "table column", "referenced_schema": "kp_adv", "referenced_name": "jobs",
+     "referenced_identity": "kp_adv.jobs.id", "referenced_sub_id": 1,
+     "dependency_type": "a", "object_captured": True, "referenced_captured": True},
     {"kind": "dependency", "object_type": "table constraint", "object_schema": "kp_adv",
      "object_name": None, "object_identity": "jobs_owner_id_fkey on kp_adv.jobs", "object_sub_id": 0,
      "referenced_type": "index", "referenced_schema": "kp_adv", "referenced_name": "owners_pk_idx",
@@ -199,6 +213,12 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError(
             "view was emitted before atomic table DDL completed all column prerequisites"
         )
+    jobs_pk_ddl = 'ADD CONSTRAINT "jobs_pkey" PRIMARY KEY (id)'
+    jobs_idx_ddl = 'CREATE INDEX jobs_idx ON kp_adv.jobs USING btree (id)'
+    if sql.index(jobs_ddl) > sql.index(jobs_pk_ddl):
+        raise AssertionError("primary-key ALTER TABLE was emitted before its owning table")
+    if sql.index(jobs_ddl) > sql.index(jobs_idx_ddl):
+        raise AssertionError("index was emitted before its owning table")
     pk_index = sql.index('ADD CONSTRAINT "owners_pkey"')
     fk_index = sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"')
     if pk_index > fk_index:
