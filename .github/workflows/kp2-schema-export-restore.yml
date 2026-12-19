@@ -426,7 +426,7 @@ jobs:
             exit 1
           fi
           grep -q "unsafe catalog extraction identity" /tmp/unsafe-write.log
-          grep -q "write-capable object privileges" /tmp/unsafe-write.log
+          grep -q "write-capable or DDL-capable object privileges" /tmp/unsafe-write.log
           test ! -e /tmp/unsafe-write.jsonl
           printf '%s\\n' \
             "bypassrls_identity=rejected" \
