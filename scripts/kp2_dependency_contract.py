@@ -74,6 +74,8 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("table", "schema", "n"),
     ("table", "table", "a"),
     ("table column", "table", "i"),
+    ("table column", "function", "n"),
+    ("table column", "sequence", "n"),
     ("table column", "type", "n"),
     ("table constraint", "index", "n"),
     ("table constraint", "table column", "a"),
