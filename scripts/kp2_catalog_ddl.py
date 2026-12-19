@@ -1424,7 +1424,7 @@ def render(records: list[dict]) -> str:
     evidence = "\n".join(dependency_evidence)
     # Execute as one transaction so a failed restore cannot leave event triggers
     # suspended or a partially installed extension/schema behind.
-    return header + "BEGIN;\n\n" + body + ("\n" if body else "") + "COMMIT;\n" + evidence + "\n"
+    return header + "BEGIN;\n\n" + body + ("\n" if body else "") + evidence + "\nCOMMIT;\n"
 
 
 def main() -> int:
