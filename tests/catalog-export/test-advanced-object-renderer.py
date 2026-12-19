@@ -44,7 +44,7 @@ base = [
      "rls_enabled": False, "rls_forced": False, "acl": "{}"},
     {"kind": "relation", "schema": "kp_adv", "name": "event_counts", "owner": "kp_adv_owner",
      "relkind": "m", "access_method": "heap",
-     "view_definition": " SELECT count(*) AS total FROM kp_adv.events",
+     "view_definition": " SELECT count(*) AS total FROM kp_adv.events;",
      "materialized_view_populated": True, "acl": "{}"},
     {"kind": "relation", "schema": "kp_adv", "name": "event_view", "owner": "kp_adv_owner",
      "relkind": "v", "view_definition": " SELECT event_id FROM kp_adv.events",
