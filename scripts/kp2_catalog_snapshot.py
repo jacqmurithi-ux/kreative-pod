@@ -27,6 +27,7 @@ schemas AS (
 relations AS (
   SELECT jsonb_build_object('kind','relation','schema',n.nspname,'name',c.relname,
     'relkind',c.relkind,'persistence',c.relpersistence,'access_method',am.amname,'owner',pg_get_userbyid(c.relowner),
+    'comment',obj_description(c.oid,'pg_class'),
     'rls_enabled',c.relrowsecurity,'rls_forced',c.relforcerowsecurity,
     'is_partition',c.relispartition,
     'partition_parent',CASE WHEN c.relispartition THEN (
@@ -469,6 +470,24 @@ unsupported_catalog AS (
     'identity',pg_identify_object(s.classoid,s.objoid,0),
     'reason','shared-object security labels are not reconstructed') AS item
   FROM pg_shseclabel s
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','object_comment',
+    'identity',obj.identity,
+    'reason','comments on this object family are not reconstructed') AS item
+  FROM pg_description d
+  CROSS JOIN LATERAL pg_identify_object(d.classoid,d.objoid,d.objsubid) obj
+  WHERE d.objsubid=0
+    AND obj.type NOT IN ('table','view','materialized view','sequence')
+    AND (obj.schema IS NULL OR (obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
+      AND obj.schema NOT IN ('auth','storage')))
+    AND NOT EXISTS (SELECT 1 FROM pg_depend dep
+      WHERE dep.classid=d.classoid AND dep.objid=d.objoid
+        AND dep.refclassid='pg_extension'::regclass AND dep.deptype='e')
+  UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','shared_object_comment',
+    'identity',pg_describe_object(d.classoid,d.objoid,0),
+    'reason','comments on shared objects are not reconstructed') AS item
+  FROM pg_shdescription d
   UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_table_inheritance',
     'identity',pg_describe_object('pg_class'::regclass,i.inhrelid,0),
