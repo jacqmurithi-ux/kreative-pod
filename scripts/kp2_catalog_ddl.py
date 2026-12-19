@@ -425,6 +425,8 @@ def render(records: list[dict]) -> str:
             return 10
         if kind == "extension":
             return 20
+        if kind == "language":
+            return 20 if name in extension_member_languages else 0
         if kind == "access method":
             return 25
         if kind == "type":
@@ -1494,6 +1496,8 @@ def render(records: list[dict]) -> str:
                 return key(1, rank(label[len("extension member "):]), 22)
             if label.startswith("extension "):
                 return key(1, rank(label[len("extension "):]), 20)
+            if label in extension_member_languages:
+                return key(1, rank(label), 20)
             if label.startswith("access method "):
                 return key(1, rank(label[len("access method "):]), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
