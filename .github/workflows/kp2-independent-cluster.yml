@@ -10,6 +10,7 @@ on:
       - "tests/catalog-export/positive.sql"
       - "tests/catalog-export/positive-snapshot.jsonl"
       - "scripts/kp2_catalog_ddl.py"
+      - "scripts/compare_kp2_snapshots.py"
       - "scripts/kp2_dependency_contract.py"
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
@@ -27,6 +28,7 @@ on:
       - "tests/catalog-export/positive.sql"
       - "tests/catalog-export/positive-snapshot.jsonl"
       - "scripts/kp2_catalog_ddl.py"
+      - "scripts/compare_kp2_snapshots.py"
       - "scripts/kp2_dependency_contract.py"
       - "tests/catalog-export/test-dependency-contract.py"
       - "tests/catalog-export/test-positive-renderer.py"
@@ -404,6 +406,7 @@ jobs:
           DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-target.jsonl
           python -c "import json; p='/tmp/kp2-independent-source.jsonl'; r=[json.loads(x) for x in open(p)]; m={x['name']:x['managed'] for x in r if x['kind']=='role'}; assert all(m[x] is True for x in ['kp_inventory_owner','kp_inventory_reader','kp_inventory_member','kp_inventory_snapshot']); assert m['postgres'] is False; print('managed_role_classification=passed')"
           python tests/catalog-export/test-catalog-inventory.py /tmp/kp2-independent-source.jsonl /tmp/kp2-independent-target.jsonl /tmp/KP2-INDEPENDENT-CANONICAL.sha256 | tee /tmp/kp2-independent-reconciliation.txt
+          python scripts/compare_kp2_snapshots.py /tmp/kp2-independent-source.jsonl /tmp/kp2-independent-target.jsonl /tmp/KP2-GENERIC-CANONICAL.txt | tee /tmp/kp2-generic-canonical.log
           docker logs kp2-cluster-source > /tmp/kp2-independent-source-cluster.log 2>&1
           docker logs kp2-cluster-target > /tmp/kp2-independent-target-cluster.log 2>&1
           (
@@ -421,6 +424,7 @@ jobs:
               kp2-independent-inventory.sql kp2-independent-render.log \
               kp2-independent-source.jsonl kp2-independent-target.jsonl \
               KP2-INDEPENDENT-CANONICAL.sha256 kp2-independent-reconciliation.txt \
+              KP2-GENERIC-CANONICAL.txt kp2-generic-canonical.log \
               kp2-independent-source-cluster.log kp2-independent-target-cluster.log \
               > KP2-INDEPENDENT-SHA256SUMS
             sha256sum -c KP2-INDEPENDENT-SHA256SUMS
@@ -460,6 +464,8 @@ jobs:
             /tmp/kp2-independent-source.jsonl
             /tmp/kp2-independent-target.jsonl
             /tmp/KP2-INDEPENDENT-CANONICAL.sha256
+            /tmp/KP2-GENERIC-CANONICAL.txt
+            /tmp/kp2-generic-canonical.log
             /tmp/kp2-independent-reconciliation.txt
             /tmp/kp2-independent-source-cluster.log
             /tmp/kp2-independent-target-cluster.log
