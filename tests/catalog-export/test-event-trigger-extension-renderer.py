@@ -219,6 +219,8 @@ with tempfile.TemporaryDirectory() as temp:
         extension_member_edge("type", "member_label"),
         extension_member_edge("table", "member_table"),
         extension_member_edge("view", "member_view"),
+        # A view's composite row type is created by the extension with the view.
+        extension_member_edge("type", "member_view"),
         table_access_edge,
     ], tokens=("access method orioledb missing or differs from captured type/handler",))
     for duplicate_ddl in (
