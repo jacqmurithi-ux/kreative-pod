@@ -1065,9 +1065,13 @@ def render(records: list[dict]) -> str:
             if all(isinstance(part, str) and part for part in key) and rank is not None:
                 index_rank_by_key[key] = min(index_rank_by_key.get(key, rank), rank)
 
-    def constraint_rank(obj: dict) -> tuple[int, str, str, str]:
+    def constraint_rank(obj: dict) -> tuple[int, int, str, str, str]:
         rank = constraint_rank_by_key.get((obj["schema"], obj["name"]), 10**9)
-        return (rank, obj["schema"], obj["relation"], obj["name"])
+        # Without an explicit catalog edge, unique/primary indexes must exist
+        # before foreign keys can reference them. Keep this safe fallback while
+        # allowing the global DAG rank to take precedence when captured.
+        fallback_priority = {"p": 0, "u": 1, "f": 2, "c": 3}.get(obj.get("type"), 9)
+        return (rank, fallback_priority, obj["schema"], obj["relation"], obj["name"])
 
     for obj in sorted(by_kind["constraint"], key=constraint_rank):
         if (obj["schema"], obj["relation"]) in extension_member_relations:
