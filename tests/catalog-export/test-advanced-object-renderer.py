@@ -223,6 +223,13 @@ with tempfile.TemporaryDirectory() as temp:
         )
     jobs_pk_ddl = 'ADD CONSTRAINT "jobs_pkey" PRIMARY KEY (id)'
     jobs_idx_ddl = 'CREATE INDEX jobs_idx ON kp_adv.jobs USING btree (id)'
+    audit_seq_ddl = 'CREATE SEQUENCE "kp_adv"."audit_seq"'
+    audit_table_ddl = 'CREATE TABLE "kp_adv"."audit"'
+    audit_owned_by_ddl = 'ALTER SEQUENCE "kp_adv"."audit_seq" OWNED BY "kp_adv"."audit"."id"'
+    if sql.index(audit_seq_ddl) > sql.index(audit_table_ddl):
+        raise AssertionError("serial sequence was emitted after its table default references it")
+    if sql.index(audit_table_ddl) > sql.index(audit_owned_by_ddl):
+        raise AssertionError("serial sequence ownership was emitted before its table exists")
     if sql.index(jobs_ddl) > sql.index(jobs_pk_ddl):
         raise AssertionError("primary-key ALTER TABLE was emitted before its owning table")
     if sql.index(jobs_ddl) > sql.index(jobs_idx_ddl):
