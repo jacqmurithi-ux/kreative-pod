@@ -2,7 +2,7 @@
 
 ## Result
 
-<badge>PASS — synthetic custom-KP2 restore and complete fixture-catalog reconciliation across independent PostgreSQL 17.11 clusters.</badge>
+**PASS — synthetic custom-KP2 restore and complete fixture-catalog reconciliation across independent PostgreSQL 17.11 clusters.**
 
 This supersedes the earlier 290-record native-dump rehearsal documented in the previous version of this file. The latest run exercised the KP2 renderer and generated DDL; it did not use `pg_dump` or `pg_restore`.
 
