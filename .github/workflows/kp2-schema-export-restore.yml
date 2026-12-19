@@ -1,6 +1,15 @@
 name: KP2 Supabase schema export and isolated recovery
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/kp2_catalog_snapshot.py"
+      - "scripts/kp2_catalog_ddl.py"
+      - "scripts/compare_kp2_snapshots.py"
+      - "tests/catalog-export/**"
+      - "docs/ops/kp2-catalog-exporter.md"
+      - ".github/workflows/kp2-schema-export-restore.yml"
   workflow_dispatch:
     inputs:
       confirm_read_only_source:
@@ -12,7 +21,7 @@ on:
         description: Restore into a disposable Supabase PostgreSQL image
         required: true
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read
@@ -23,12 +32,11 @@ concurrency:
 
 jobs:
   schema-export-restore:
-    if: ${{ inputs.confirm_read_only_source == true && inputs.run_restore == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_read_only_source == true && inputs.run_restore == true }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SOURCE_DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
-      PGCONNECT_TIMEOUT: "15"
       RESTORE_IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
     steps:
       - name: Check out exact workflow commit
@@ -36,292 +44,464 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-
-      - name: Install PostgreSQL 17 client tools
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install KP2 runtime and validate protected inputs
         shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y ca-certificates curl gnupg
-          sudo install -d /usr/share/postgresql-common/pgdg
-          curl --fail --silent --show-error https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-            | sudo gpg --dearmor --yes -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
-            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-17
-          # Ubuntu's pg_wrapper can resolve an older client from /usr/bin.
-          # Prefer the versioned PostgreSQL 17 binaries for every later step.
-          test -x /usr/lib/postgresql/17/bin/psql
-          test -x /usr/lib/postgresql/17/bin/pg_dump
-          test -x /usr/lib/postgresql/17/bin/pg_restore
-          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
-
-      - name: Validate protected credential and client toolchain
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p kp2-supabase-recovery-evidence
-          if [[ -z "${SOURCE_DATABASE_URL}" ]]; then
-            echo "::error::Repository secret KP_SCHEMA_READONLY_DATABASE_URL is not configured."
-            exit 1
-          fi
-          for tool in psql pg_dump pg_restore sha256sum docker; do
-            command -v "$tool" >/dev/null || { echo "::error::$tool is required"; exit 1; }
-          done
-          pg_dump --version | tee kp2-supabase-recovery-evidence/client-versions.txt
-          psql --version | tee -a kp2-supabase-recovery-evidence/client-versions.txt
-          pg_restore --version | tee -a kp2-supabase-recovery-evidence/client-versions.txt
-          for tool in psql pg_dump pg_restore; do
-            version="$("$tool" --version | awk '{print $NF}')"
-            major="${version%%.*}"
-            if [[ "$major" != "17" ]]; then
-              echo "::error::$tool must be PostgreSQL 17.x to match the PostgreSQL 17.11 source; found $version."
-              exit 1
-            fi
-          done
-
-      - name: Enforce exact source PostgreSQL version and least-privilege role
-        shell: bash
-        env:
-          PGSSLMODE: require
-          PGOPTIONS: "-c default_transaction_read_only=on"
-        run: |
-          set -euo pipefail
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc "
-            select
-              current_setting('server_version_num')::int = 170011,
-              r.rolsuper = false,
-              r.rolcreatedb = false,
-              r.rolcreaterole = false,
-              r.rolreplication = false,
-              r.rolbypassrls = false
-            from pg_roles r
-            where r.rolname = current_user
-          " | grep -qx 't|t|t|t|t|t' || {
-            echo "::error::Source must be PostgreSQL 17.11 and the connected role must not be superuser, CREATEDB, CREATEROLE, replication or BYPASSRLS."
-            exit 1
-          }
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "begin read only; select current_user, current_database(), current_setting('server_version'), current_setting('transaction_read_only'); rollback;" \
-            > kp2-supabase-recovery-evidence/source-connection-check.txt
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select rolname, rolsuper, rolinherit, rolcreaterole, rolcreatedb,
-                   rolcanlogin, rolreplication, rolbypassrls
-            from pg_roles where rolname !~ '^pg_' order by rolname
-          " > kp2-supabase-recovery-evidence/source-role-inventory.tsv
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select r.rolname, m.rolname, g.rolname, a.admin_option
-            from pg_auth_members a
-            join pg_roles r on r.oid = a.roleid
-            join pg_roles m on m.oid = a.member
-            join pg_roles g on g.oid = a.grantor
-            order by 1,2,3
-          " > kp2-supabase-recovery-evidence/source-role-memberships.tsv
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select e.extname, e.extversion, n.nspname
-            from pg_extension e join pg_namespace n on n.oid=e.extnamespace
-            order by e.extname
-          " > kp2-supabase-recovery-evidence/source-extension-inventory.tsv
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select n.nspname from pg_namespace n
-            where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-            order by 1
-          " > kp2-supabase-recovery-evidence/source-schema-inventory.txt
-
-      - name: Export application schema without Supabase-managed Auth and Storage schemas
-        shell: bash
-        env:
-          PGSSLMODE: require
-          PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -euo pipefail
           umask 077
-          pg_dump "$SOURCE_DATABASE_URL" \
-            --format=custom --schema-only --no-owner \
-            --exclude-schema=auth --exclude-schema=storage \
-            --verbose \
-            --file=kp2-supabase-recovery-evidence/source-schema.dump \
-            2>kp2-supabase-recovery-evidence/pg_dump.log
-          pg_restore --list kp2-supabase-recovery-evidence/source-schema.dump \
-            > kp2-supabase-recovery-evidence/source-archive-toc.txt
-          test -s kp2-supabase-recovery-evidence/source-schema.dump
-          test -s kp2-supabase-recovery-evidence/source-archive-toc.txt
-          sha256sum kp2-supabase-recovery-evidence/source-schema.dump \
-            kp2-supabase-recovery-evidence/source-role-inventory.tsv \
-            kp2-supabase-recovery-evidence/source-role-memberships.tsv \
-            kp2-supabase-recovery-evidence/source-extension-inventory.tsv \
-            kp2-supabase-recovery-evidence/source-schema-inventory.txt \
-            kp2-supabase-recovery-evidence/source-archive-toc.txt \
-            > kp2-supabase-recovery-evidence/SHA256SUMS
+          mkdir -p kp2-source-recovery-evidence
+          if [[ -z "$SOURCE_DATABASE_URL" ]]; then
+            echo "::error::Repository secret KP_SCHEMA_READONLY_DATABASE_URL is not configured."
+            exit 1
+          fi
+          # Supabase direct database endpoints may resolve only to IPv6 from
+          # hosted runners. Require the IPv4-capable SESSION pooler explicitly.
+          # Never print the DSN or password into workflow logs.
+          python - <<'PY'
+          import os
+          import socket
+          from urllib.parse import urlsplit
 
-      - name: Start isolated Supabase PostgreSQL 17.11 recovery target
+          dsn = urlsplit(os.environ["SOURCE_DATABASE_URL"])
+          host = (dsn.hostname or "").lower()
+          port = dsn.port or 5432
+          if dsn.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("::error::Source DSN must use postgres:// or postgresql://.")
+          if not host.endswith(".pooler.supabase.com"):
+              raise SystemExit(
+                  "::error::Source DSN must use the Supabase SESSION pooler host "
+                  "(*.pooler.supabase.com); direct database hosts are not accepted."
+              )
+          if port != 5432:
+              raise SystemExit(
+                  "::error::Source DSN must use session-pooler port 5432, "
+                  "not the transaction-pooler port."
+              )
+          if not dsn.username or not dsn.username.startswith("kp2_catalog_reader."):
+              raise SystemExit(
+                  "::error::Session-pooler username must be "
+                  "kp2_catalog_reader.<project-ref>."
+              )
+          addresses = sorted({
+              item[4][0]
+              for item in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+          })
+          if not addresses:
+              raise SystemExit("::error::Session pooler host has no IPv4 address.")
+          with open("kp2-source-recovery-evidence/source-endpoint-preflight.txt", "w") as out:
+              out.write("transport=supabase_session_pooler\\n")
+              out.write(f"host={host}\\n")
+              out.write(f"port={port}\\n")
+              out.write(f"ipv4_address_count={len(addresses)}\\n")
+          print("source_endpoint_preflight=passed (session pooler, IPv4 DNS)")
+          PY
+          command -v docker >/dev/null
+          command -v sha256sum >/dev/null
+          python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
+          python --version | tee kp2-source-recovery-evidence/runtime-versions.txt
+          python -c "import psycopg; print('psycopg=' + psycopg.__version__)" | tee -a kp2-source-recovery-evidence/runtime-versions.txt
+          docker --version | tee -a kp2-source-recovery-evidence/runtime-versions.txt
+      - name: Capture the production catalog with the KP2 snapshotter
+        id: capture
+        shell: bash
+        env:
+          DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
+          PGSSLMODE: require
+        run: |
+          set -euo pipefail
+          rm -f kp2-source-recovery-evidence/source-catalog.jsonl
+          python scripts/kp2_catalog_snapshot.py \
+            --output kp2-source-recovery-evidence/source-catalog.jsonl \
+            2>&1 | tee kp2-source-recovery-evidence/source-snapshot.log
+          test -s kp2-source-recovery-evidence/source-catalog.jsonl
+          grep -qx 'server_version_num=170011' <(grep '^server_version_num=' kp2-source-recovery-evidence/source-snapshot.log)
+      - name: Render source JSONL through the KP2 fail-closed DDL renderer
+        id: render
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          python scripts/kp2_catalog_ddl.py \
+            --input kp2-source-recovery-evidence/source-catalog.jsonl \
+            --output kp2-source-recovery-evidence/source-catalog.sql \
+            > kp2-source-recovery-evidence/renderer.log 2>&1
+          status=$?
+          set -e
+          echo "renderer_exit_status=$status" | tee -a kp2-source-recovery-evidence/renderer.log
+          cat kp2-source-recovery-evidence/renderer.log
+          if [[ "$status" -eq 0 ]]; then
+            test -s kp2-source-recovery-evidence/source-catalog.sql
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            sha256sum kp2-source-recovery-evidence/source-catalog.sql > kp2-source-recovery-evidence/renderer-output.sha256
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::KP2 renderer refused this production-derived snapshot. Evidence will be uploaded; no restore will be attempted."
+          fi
+      - name: Start isolated PostgreSQL 17.11 restore target
+        if: steps.render.outputs.ok == 'true'
         shell: bash
         run: |
           set -euo pipefail
           docker pull "$RESTORE_IMAGE"
-          docker run -d --name kp2-supabase-restore \
-            -e POSTGRES_PASSWORD=local_only_restore_password \
+          docker run -d --name kp2-source-restore \
+            -e POSTGRES_PASSWORD=local_only_kp2_restore_password \
             -e POSTGRES_USER=supabase_admin \
             -e POSTGRES_DB=postgres \
             -p 127.0.0.1:55439:5432 \
             "$RESTORE_IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
+          ready=false
           for attempt in $(seq 1 90); do
-            if docker exec kp2-supabase-restore pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
-              break
+            if docker exec kp2-source-restore pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+              version="$(docker exec kp2-source-restore psql -U supabase_admin -d postgres -X -Atc "select current_setting('server_version_num')" 2>/dev/null || true)"
+              if [[ "$version" == "170011" ]]; then ready=true; break; fi
             fi
             sleep 2
           done
-          docker exec kp2-supabase-restore pg_isready -U supabase_admin -d postgres
-          docker image inspect --format='{{index .RepoDigests 0}}' "$RESTORE_IMAGE" \
-            > kp2-supabase-recovery-evidence/restore-image-digest.txt
-          docker exec kp2-supabase-restore psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
-            "select current_setting('server_version_num')" \
-            > kp2-supabase-recovery-evidence/restore-server-version-num.txt
-          grep -qx '170011' kp2-supabase-recovery-evidence/restore-server-version-num.txt || {
-            echo "::error::Recovery image is not PostgreSQL 17.11."
-            exit 1
-          }
-
-      - name: Check source extensions are available in the Supabase recovery image
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker exec kp2-supabase-restore psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select name, version from pg_available_extension_versions order by name, version
-          " > kp2-supabase-recovery-evidence/target-available-extensions.tsv
-          while IFS=$'\t' read -r extname extversion schema_name; do
-            [[ -n "$extname" ]] || continue
-            if ! awk -F '\t' -v n="$extname" -v v="$extversion" '$1==n && $2==v {found=1} END {exit !found}' \
-              kp2-supabase-recovery-evidence/target-available-extensions.tsv; then
-              echo "::error::Recovery image does not provide source extension $extname version $extversion."
-              exit 1
-            fi
-          done < kp2-supabase-recovery-evidence/source-extension-inventory.tsv
-
-      - name: Require source roles to exist in the Supabase recovery image
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker exec kp2-supabase-restore psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc \
-            "select rolname from pg_roles where rolname !~ '^pg_' order by rolname" \
-            > kp2-supabase-recovery-evidence/target-role-inventory.txt
-          cut -f1 kp2-supabase-recovery-evidence/source-role-inventory.tsv | sort -u \
-            > kp2-supabase-recovery-evidence/source-role-names.txt
-          comm -23 kp2-supabase-recovery-evidence/source-role-names.txt \
-            kp2-supabase-recovery-evidence/target-role-inventory.txt \
-            > kp2-supabase-recovery-evidence/unmapped-source-roles.txt
-          if [[ -s kp2-supabase-recovery-evidence/unmapped-source-roles.txt ]]; then
-            echo "::error::Source contains roles absent from the clean Supabase image. Role recreation and membership mapping must be reviewed before restore."
+          if [[ "$ready" != "true" ]]; then
+            docker logs kp2-source-restore || true
+            echo "::error::Isolated restore target did not start as PostgreSQL 17.11."
             exit 1
           fi
-
-      - name: Restore application schema into the isolated Supabase target
+          docker image inspect --format='{{index .RepoDigests 0}}' "$RESTORE_IMAGE" > kp2-source-recovery-evidence/restore-image-digest.txt
+          echo "restore_server_version_num=$version" > kp2-source-recovery-evidence/restore-target-version.txt
+      - name: Execute only KP2-generated SQL on the isolated target
+        if: steps.render.outputs.ok == 'true'
         shell: bash
-        env:
-          PGPASSWORD: local_only_restore_password
         run: |
           set -euo pipefail
-          pg_restore --exit-on-error --no-owner \
-            --dbname="postgresql://supabase_admin:local_only_restore_password@127.0.0.1:55439/postgres" \
-            kp2-supabase-recovery-evidence/source-schema.dump \
-            2>kp2-supabase-recovery-evidence/pg_restore.log
-
-      - name: Reconcile restored objects, extensions and integrity
+          docker exec -i kp2-source-restore psql \
+            -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 \
+            < kp2-source-recovery-evidence/source-catalog.sql \
+            2> kp2-source-recovery-evidence/kp2-restore.log
+          echo "kp2_generated_ddl_execution=passed" | tee kp2-source-recovery-evidence/restore-result.txt
+      - name: Recapture target with KP2 and reconcile full catalogs
+        if: steps.render.outputs.ok == 'true'
         shell: bash
-        env:
-          PGPASSWORD: local_only_restore_password
-          PGSSLMODE: require
-          PGOPTIONS: "-c default_transaction_read_only=on"
         run: |
           set -euo pipefail
-          cat > kp2-supabase-recovery-evidence/object-inventory.sql <<'SQL'
-          select 'schema' || E'\t' || nspname from pg_namespace
-            where nspname !~ '^pg_' and nspname <> 'information_schema'
-              and nspname not in ('auth','storage')
-          union all
-          select 'relation' || E'\t' || n.nspname || '.' || c.relname || ':' || c.relkind
-            from pg_class c join pg_namespace n on n.oid=c.relnamespace
-            where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-              and n.nspname not in ('auth','storage')
-          union all
-          select 'function' || E'\t' || n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
-            from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-            where n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
-              and n.nspname not in ('auth','storage')
-          union all
-          select 'policy' || E'\t' || schemaname || '.' || tablename || ':' || policyname
-            from pg_policies where schemaname not in ('auth','storage')
-          union all
-          select 'trigger' || E'\t' || n.nspname || '.' || c.relname || ':' || t.tgname
-            from pg_trigger t join pg_class c on c.oid=t.tgrelid
-            join pg_namespace n on n.oid=c.relnamespace
-            where not t.tgisinternal and n.nspname not in ('auth','storage')
-          union all
-          select 'constraint' || E'\t' || n.nspname || '.' || c.relname || ':' || con.conname
-            from pg_constraint con join pg_class c on c.oid=con.conrelid
-            join pg_namespace n on n.oid=c.relnamespace
-            where n.nspname not in ('auth','storage')
-          order by 1;
-          SQL
-          psql "$SOURCE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -At -f \
-            kp2-supabase-recovery-evidence/object-inventory.sql \
-            > kp2-supabase-recovery-evidence/source-object-inventory.txt
-          PGSSLMODE=disable psql "postgresql://supabase_admin:local_only_restore_password@127.0.0.1:55439/postgres" \
-            -X -v ON_ERROR_STOP=1 -At -f kp2-supabase-recovery-evidence/object-inventory.sql \
-            > kp2-supabase-recovery-evidence/restored-object-inventory.txt
-          diff -u kp2-supabase-recovery-evidence/source-object-inventory.txt \
-            kp2-supabase-recovery-evidence/restored-object-inventory.txt \
-            > kp2-supabase-recovery-evidence/object-inventory-diff.txt || {
-              echo "::error::Source and restored application object inventories differ."
-              exit 1
-            }
-          docker exec kp2-supabase-restore psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
-            select extname, extversion, n.nspname
-            from pg_extension e join pg_namespace n on n.oid=e.extnamespace
-            order by extname
-          " > kp2-supabase-recovery-evidence/restored-extension-inventory.tsv
-          diff -u kp2-supabase-recovery-evidence/source-extension-inventory.tsv \
-            kp2-supabase-recovery-evidence/restored-extension-inventory.tsv \
-            > kp2-supabase-recovery-evidence/extension-inventory-diff.txt || {
-              echo "::error::Source and restored extension inventories differ."
-              exit 1
-            }
-          sha256sum -c kp2-supabase-recovery-evidence/SHA256SUMS
-          sha256sum kp2-supabase-recovery-evidence/restored-object-inventory.txt \
-            kp2-supabase-recovery-evidence/restored-extension-inventory.tsv \
-            kp2-supabase-recovery-evidence/object-inventory-diff.txt \
-            > kp2-supabase-recovery-evidence/RESTORE-SHA256SUMS
-
-      - name: Record non-secret rehearsal metadata
+          identity_role="$(sed -n 's/^identity_role=//p' kp2-source-recovery-evidence/source-snapshot.log | head -n 1)"
+          if [[ -z "$identity_role" ]]; then
+            echo "::error::Source snapshot did not record the authenticated extraction identity."
+            exit 1
+          fi
+          export TARGET_AUDIT_ROLE="$identity_role"
+          python - <<'PY'
+          import os
+          import psycopg
+          from psycopg import sql
+          role = os.environ["TARGET_AUDIT_ROLE"]
+          dsn = "postgresql://supabase_admin:local_only_kp2_restore_password@127.0.0.1:55439/postgres"
+          with psycopg.connect(dsn, autocommit=True) as connection:
+              connection.execute(
+                  sql.SQL("ALTER ROLE {} PASSWORD {}").format(
+                      sql.Identifier(role), sql.Literal("local_only_kp2_audit_password")
+                  )
+              )
+          print("target_audit_identity_password_provisioned=target_only")
+          PY
+          python - <<'PY'
+          import os
+          from urllib.parse import quote
+          role = os.environ["TARGET_AUDIT_ROLE"]
+          dsn = "postgresql://" + quote(role, safe="") + ":local_only_kp2_audit_password@127.0.0.1:55439/postgres"
+          with open("/tmp/kp2-target-audit-dsn", "w") as output:
+              output.write(dsn)
+          os.chmod("/tmp/kp2-target-audit-dsn", 0o600)
+          PY
+          TARGET_DSN="$(cat /tmp/kp2-target-audit-dsn)"
+          DATABASE_URL="$TARGET_DSN" PGSSLMODE=disable \
+            python scripts/kp2_catalog_snapshot.py \
+              --output kp2-source-recovery-evidence/target-catalog.jsonl \
+              2>&1 | tee kp2-source-recovery-evidence/target-snapshot.log
+          rm -f /tmp/kp2-target-audit-dsn
+          python scripts/compare_kp2_snapshots.py \
+            kp2-source-recovery-evidence/source-catalog.jsonl \
+            kp2-source-recovery-evidence/target-catalog.jsonl \
+            kp2-source-recovery-evidence/full-catalog-reconciliation.txt \
+            | tee kp2-source-recovery-evidence/reconciliation.log
+          echo "full_catalog_reconciliation=passed" | tee -a kp2-source-recovery-evidence/restore-result.txt
+      - name: Record non-secret metadata and verify checksums
         if: always()
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p kp2-supabase-recovery-evidence
+          mkdir -p kp2-source-recovery-evidence
           {
             echo "commit=$GITHUB_SHA"
             echo "workflow_run=$GITHUB_RUN_ID"
             echo "workflow_attempt=$GITHUB_RUN_ATTEMPT"
-            echo "source_role_readonly_assertion=required"
-            echo "source_server_version=17.11_assertion_required"
-            echo "restore_server_version=17.11_assertion_required"
-            echo "restore_image=$RESTORE_IMAGE"
-            echo "production_writes=not_performed"
-            echo "union_test_changes=not_performed"
-            echo "auth_users_and_storage_objects=not_exported"
-            echo "database_data=not_exported"
-          } > kp2-supabase-recovery-evidence/REHEARSAL-METADATA.txt
-
-      - name: Upload restricted recovery evidence
-        if: always() && hashFiles('kp2-supabase-recovery-evidence/**') != ''
+            echo "source_capture=kp2_catalog_snapshot.py"
+            echo "restore_renderer=kp2_catalog_ddl.py"
+            echo "target_reconciliation=compare_kp2_snapshots.py"
+            echo "source_database_writes=not_performed"
+            echo "production_ddl_dml_grants=not_performed"
+            echo "target=disposable_local_postgresql_17_11"
+            echo "auth_users_storage_objects_and_database_rows=not_exported"
+          } > kp2-source-recovery-evidence/REHEARSAL-METADATA.txt
+          if docker ps -a --format '{{.Names}}' | grep -qx kp2-source-restore; then
+            docker logs kp2-source-restore > kp2-source-recovery-evidence/restore-target-container.log 2>&1 || true
+          fi
+          (
+            cd kp2-source-recovery-evidence
+            find . -type f ! -name 'SHA256SUMS' ! -name 'SHA256SUMS.sha256' -print0 \
+              | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            if [[ -s SHA256SUMS ]]; then
+              sha256sum -c SHA256SUMS
+              sha256sum SHA256SUMS > SHA256SUMS.sha256
+            fi
+          )
+      - name: Upload restricted KP2 production-derived evidence
+        if: always() && hashFiles('kp2-source-recovery-evidence/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: kp2-supabase-schema-recovery-${{ github.run_id }}-${{ github.run_attempt }}
-          path: kp2-supabase-recovery-evidence/
+          name: kp2-production-capture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: kp2-source-recovery-evidence/
           if-no-files-found: warn
           retention-days: 7
-
-      - name: Stop isolated Supabase recovery target
+      - name: Fail closed when KP2 rendering was refused
+        if: always() && steps.render.outcome == 'success' && steps.render.outputs.ok != 'true'
+        shell: bash
+        run: |
+          echo "::error::Production-derived KP2 snapshot was captured but could not be safely rendered. Review the uploaded evidence."
+          exit 1
+      - name: Stop isolated PostgreSQL target
         if: always()
         shell: bash
-        run: docker rm -f kp2-supabase-restore >/dev/null 2>&1 || true
+        run: docker rm -f kp2-source-restore >/dev/null 2>&1 || true
+
+  catalog-fixture:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
+      PGPASSWORD: fixture_local_password
+    steps:
+      - name: Check out PR fixture
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start disposable Supabase PostgreSQL 17.11
+        run: |
+          set -euo pipefail
+          docker pull "$IMAGE"
+          docker run -d --name kp2-catalog-fixture \
+            -e POSTGRES_PASSWORD="$PGPASSWORD" \
+            -e POSTGRES_USER=supabase_admin \
+            -e POSTGRES_DB=postgres \
+            -p 127.0.0.1:55440:5432 \
+            "$IMAGE" postgres -c config_file=/etc/postgresql/postgresql.conf
+          init_complete=false
+          for attempt in $(seq 1 90); do
+            if docker logs kp2-catalog-fixture 2>&1 | grep -q "PostgreSQL init process complete"; then
+              init_complete=true
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' kp2-catalog-fixture)" != "true" ]]; then
+              docker logs kp2-catalog-fixture
+              echo "::error::Disposable PostgreSQL container exited before initialization completed."
+              exit 1
+            fi
+            sleep 2
+          done
+          if [[ "$init_complete" != "true" ]]; then
+            docker logs kp2-catalog-fixture
+            echo "::error::Timed out waiting for PostgreSQL initialization to complete."
+            exit 1
+          fi
+          ready=false
+          for attempt in $(seq 1 45); do
+            if docker exec kp2-catalog-fixture pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+              version="$(docker exec kp2-catalog-fixture psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -Atc "select current_setting('server_version_num')" 2>/dev/null || true)"
+              if [[ "$version" == "170011" ]]; then ready=true; break; fi
+            fi
+            sleep 2
+          done
+          if [[ "$ready" != "true" ]]; then
+            docker logs kp2-catalog-fixture
+            echo "::error::PostgreSQL 17.11 did not become ready after initialization."
+            exit 1
+          fi
+      - name: Install exporter dependency
+        run: python -m pip install --disable-pip-version-check 'psycopg[binary]>=3.2,<4'
+      - name: Create no-access exporter role and install synthetic schema
+        run: |
+          set -euo pipefail
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp_fixture_exporter LOGIN PASSWORD 'fixture_exporter_password';"
+          # Isolate from Supabase image bootstrap objects while retaining its PG17.11 engine.
+          createdb -h 127.0.0.1 -p 55440 -U supabase_admin -T template0 kp2_catalog_fixture
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin; CREATE EXTENSION orioledb;"
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -f tests/catalog-export/fixture.sql
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -c "REVOKE ALL ON ALL TABLES IN SCHEMA kp_fixture FROM kp_fixture_exporter; REVOKE ALL ON SCHEMA kp_fixture FROM kp_fixture_exporter;"
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -Atc "
+              select
+                has_schema_privilege('kp_fixture_exporter','kp_fixture','USAGE') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.orders','SELECT') = false
+                and has_table_privilege('kp_fixture_exporter','kp_fixture.creator_order_totals','SELECT') = false
+            " | grep -qx t
+      - name: Verify strict extraction identity rejection and positive snapshot
+        shell: bash
+        env:
+          DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/kp2_catalog_fixture
+          ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-snapshot-identity-guard.py | tee /tmp/identity-guard-tests.txt
+      - name: Extract and deterministically reconcile catalog snapshots
+        env:
+          DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/kp2_catalog_fixture
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
+          cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl parameter_acl comment event_trigger dependency access_method; do
+            grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
+          done
+          grep -q '"kind":"role"' /tmp/catalog-a.jsonl
+          grep -q '"kind":"privilege"' /tmp/catalog-a.jsonl
+          grep -q '"owned_by"' /tmp/catalog-a.jsonl
+          if grep -Eiq '"(rolpassword|password_hash|verifier)"[[:space:]]*:' /tmp/catalog-a.jsonl; then
+            echo "::error::Credential material found in catalog evidence."
+            exit 1
+          fi
+          # The clean full-catalog fixture must render successfully before
+          # any negative markers are introduced.
+          python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl \
+            --output /tmp/catalog-positive.sql > /tmp/catalog-positive-render.log
+          test -s /tmp/catalog-positive.sql
+
+          # Inject one explicit unsupported-family marker to prove the renderer
+          # still fails closed without producing partial SQL.
+          python - <<'PY'
+          import json
+          with open("/tmp/catalog-a.jsonl", encoding="utf-8") as source:
+              records = source.read()
+          with open("/tmp/catalog-negative.jsonl", "w", encoding="utf-8") as target:
+              target.write(records)
+              target.write(json.dumps({
+                  "kind": "unsupported_catalog",
+                  "family": "synthetic_negative_guard",
+                  "identity": "kp_fixture.unsupported",
+                  "reason": "negative fail-closed renderer regression",
+              }, sort_keys=True, separators=(",", ":")) + "\n")
+          PY
+          if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-negative.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
+            echo "::error::DDL renderer accepted a deliberately unsupported catalog family."
+            exit 1
+          fi
+          grep -q "DDL generation refused: unsupported catalog family 'synthetic_negative_guard'" /tmp/ddl-refusal.log
+          test ! -e /tmp/should-not-exist.sql
+
+          # Keep the clean snapshot above genuinely positive. Exercise the real
+          # aggregate refusal in a separate post-capture snapshot so its marker
+          # cannot mask the synthetic negative-guard assertion.
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -c \
+            "CREATE AGGREGATE kp_fixture.unsupported_sum(integer) (SFUNC = int4pl, STYPE = integer, INITCOND = '0');"
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-aggregate-negative.jsonl
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path("/tmp/catalog-aggregate-negative.jsonl").read_text().splitlines()]
+          matches = [
+              row for row in rows
+              if row.get("kind") == "unsupported_catalog"
+              and row.get("family") == "aggregate_or_window_routine"
+              and row.get("identity") == "kp_fixture.unsupported_sum(integer)"
+              and row.get("reason") == "pg_proc.prokind=a"
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"expected exactly one explicit aggregate refusal record, found {matches!r}")
+          PY
+          set +e
+          python scripts/kp2_catalog_ddl.py --input /tmp/catalog-aggregate-negative.jsonl \
+            --output /tmp/aggregate-should-not-exist.sql 2>/tmp/aggregate-refusal.log
+          aggregate_status=$?
+          set -e
+          test "$aggregate_status" -eq 2
+          grep -Fq "DDL generation refused: unsupported catalog family 'aggregate_or_window_routine' at 'kp_fixture.unsupported_sum(integer)': pg_proc.prokind=a" /tmp/aggregate-refusal.log
+          test ! -e /tmp/aggregate-should-not-exist.sql
+          sha256sum /tmp/snapshot-a.txt /tmp/snapshot-b.txt \
+            /tmp/catalog-a.jsonl /tmp/catalog-positive.sql /tmp/catalog-positive-render.log \
+            /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
+            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
+          (cd /tmp && sha256sum -c SHA256SUMS)
+      - name: Reject unsafe catalog extraction identities
+        env:
+          ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
+          BYPASS_DATABASE_URL: postgresql://kp_fixture_bypass:fixture_bypass_password@127.0.0.1:55440/kp2_catalog_fixture
+          WRITE_DATABASE_URL: postgresql://kp_fixture_writer:fixture_writer_password@127.0.0.1:55440/kp2_catalog_fixture
+          PGSSLMODE: disable
+        run: |
+          set -euo pipefail
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE kp_fixture_bypass LOGIN BYPASSRLS PASSWORD 'fixture_bypass_password';"
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE kp_fixture_writer LOGIN PASSWORD 'fixture_writer_password';"
+          psql "$ADMIN_DATABASE_URL" -X -v ON_ERROR_STOP=1 -c \
+            "GRANT INSERT ON kp_fixture.orders TO kp_fixture_writer;"
+          if DATABASE_URL="$BYPASS_DATABASE_URL" python scripts/kp2_catalog_snapshot.py \
+              --output /tmp/unsafe-bypass.jsonl 2>/tmp/unsafe-bypass.log; then
+            echo "::error::Exporter accepted a BYPASSRLS identity."
+            exit 1
+          fi
+          grep -q "unsafe catalog extraction identity" /tmp/unsafe-bypass.log
+          grep -q "privileged role attribute" /tmp/unsafe-bypass.log
+          test ! -e /tmp/unsafe-bypass.jsonl
+          if DATABASE_URL="$WRITE_DATABASE_URL" python scripts/kp2_catalog_snapshot.py \
+              --output /tmp/unsafe-write.jsonl 2>/tmp/unsafe-write.log; then
+            echo "::error::Exporter accepted an identity with INSERT privilege."
+            exit 1
+          fi
+          grep -q "unsafe catalog extraction identity" /tmp/unsafe-write.log
+          grep -q "write-capable or DDL-capable object privileges" /tmp/unsafe-write.log
+          test ! -e /tmp/unsafe-write.jsonl
+          printf '%s\\n' \
+            "bypassrls_identity=rejected" \
+            "write_capable_identity=rejected" \
+            "partial_output_absence=verified" \
+            > /tmp/identity-negative-tests.txt
+          sha256sum /tmp/identity-negative-tests.txt /tmp/identity-guard-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log >> /tmp/SHA256SUMS
+          (cd /tmp && sha256sum -c SHA256SUMS)
+          sha256sum /tmp/SHA256SUMS > /tmp/SHA256SUMS.sha256
+      - name: Upload fixture-only evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kp2-catalog-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            /tmp/snapshot-a.txt
+            /tmp/snapshot-b.txt
+            /tmp/catalog-a.jsonl
+            /tmp/catalog-positive.sql
+            /tmp/catalog-positive-render.log
+            /tmp/catalog-negative.jsonl
+            /tmp/ddl-refusal.log
+            /tmp/catalog-aggregate-negative.jsonl
+            /tmp/aggregate-refusal.log
+            /tmp/identity-negative-tests.txt
+            /tmp/identity-guard-tests.txt
+            /tmp/unsafe-bypass.log
+            /tmp/unsafe-write.log
+            /tmp/SHA256SUMS
+            /tmp/SHA256SUMS.sha256
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop disposable database
+        if: always()
+        run: docker rm -f kp2-catalog-fixture || true
