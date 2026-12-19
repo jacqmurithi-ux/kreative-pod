@@ -858,6 +858,9 @@ def main() -> int:
                         OR has_table_privilege(current_user, c.oid, 'UPDATE')
                         OR has_table_privilege(current_user, c.oid, 'DELETE')
                         OR has_table_privilege(current_user, c.oid, 'TRUNCATE')
+                        OR has_table_privilege(current_user, c.oid, 'REFERENCES')
+                        OR has_table_privilege(current_user, c.oid, 'TRIGGER')
+                        OR has_table_privilege(current_user, c.oid, 'MAINTAIN')
                       )
                   ) AS writable_relation_count,
                   (
@@ -902,7 +905,7 @@ def main() -> int:
                 )
             if writable_relations or writable_sequences:
                 failures.append(
-                    f"connected role has write-capable object privileges "
+                    f"connected role has write-capable or DDL-capable object privileges "
                     f"(relations={writable_relations}, sequences={writable_sequences})"
                 )
             if failures:
