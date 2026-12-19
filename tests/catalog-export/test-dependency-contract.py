@@ -59,6 +59,18 @@ extension_schema_edge.update(
 )
 extension_schema_plan = validate_dependencies([extension_schema_edge])
 assert extension_schema_plan.topological_order.index("extensions") < extension_schema_plan.topological_order.index("pgcrypto")
+language_member = row(("language", "extension", "e"), "language-extension")
+language_member.update(
+    object_name="plpgsql", object_identity="plpgsql",
+    referenced_name="plpgsql", referenced_identity="plpgsql",
+)
+function_language = row(("function", "language", "n"), "function-language")
+function_language.update(
+    object_identity="kp_fixture.uses_plpgsql()",
+    referenced_name="plpgsql", referenced_identity="plpgsql",
+)
+language_plan = validate_dependencies([language_member, function_language])
+assert language_plan.topological_order.index("plpgsql") < language_plan.topological_order.index("kp_fixture.uses_plpgsql()")
 extension_schema_edge = row(("extension", "schema", "n"), "schema-prerequisite")
 extension_schema_edge.update(
     object_name="demo_ext", object_identity="demo_ext",
