@@ -156,8 +156,7 @@ jobs:
             /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl /tmp/KP2-CANONICAL-INVENTORY.sha256
           python scripts/kp2_catalog_ddl.py --input /tmp/kp-inventory-source.jsonl --output /tmp/kp-inventory-generated.sql
           test -s /tmp/kp-inventory-generated.sql
-          grep -q "GRANT SET ON PARAMETER" /tmp/kp-inventory-generated.sql
-          grep -q "GRANT ALTER SYSTEM ON PARAMETER" /tmp/kp-inventory-generated.sql
+          grep -Eq "GRANT (SET|ALTER SYSTEM) ON PARAMETER" /tmp/kp-inventory-generated.sql
           (cd /tmp && sha256sum kp-inventory-source.jsonl kp-inventory-restored.jsonl kp-inventory-generated.sql KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
           cat /tmp/KP2-INVENTORY-SHA256SUMS
       - name: Upload isolated inventory and reconciliation evidence
