@@ -17,9 +17,13 @@ class DependencyContractError(ValueError):
 # allowlist, not a promise that every corresponding object DDL is implemented.
 KNOWN_ENDPOINT_TYPES = {
     "schema", "extension", "language", "access method", "type", "composite type",
-    "domain constraint", "function", "procedure", "table", "table column",
+    "domain constraint", "function", "procedure", "aggregate", "table", "table column",
     "table constraint", "index", "sequence", "view", "view column", "event trigger",
-    "materialized view", "materialized view column",
+    "materialized view", "materialized view column", "operator", "operator class",
+    "operator family", "collation", "conversion", "text search configuration",
+    "text search dictionary", "text search parser", "text search template",
+    "transform", "cast", "foreign data wrapper", "foreign server", "publication",
+    "subscription", "parameter", "large object",
 }
 
 # Observed and intentionally supported edge signatures for the PostgreSQL
@@ -187,7 +191,8 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             )
 
         signature = (ot, rt, code)
-        if signature not in SUPPORTED_EDGE_SIGNATURES:
+        extension_member_edge = code == "e" and rt == "extension" and ot not in {"schema", "extension"}
+        if signature not in SUPPORTED_EDGE_SIGNATURES and not extension_member_edge:
             raise DependencyContractError(
                 f"dependency record {index}: unsupported edge signature {signature!r}"
             )
