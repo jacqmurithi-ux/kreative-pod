@@ -1365,7 +1365,7 @@ def render(records: list[dict]) -> str:
             " OR actual_owner IS DISTINCT FROM " + literal(owner) +
             " OR actual_function_schema IS DISTINCT FROM " + literal(function_schema) +
             " OR actual_function_name IS DISTINCT FROM " + literal(function_name) +
-            " OR actual_function_args IS DISTINCT FROM " + literal(function_identity_args) +
+            " OR actual_function_args IS DISTINCT FROM " + literal(function_args) +
             " THEN RAISE EXCEPTION 'event trigger " + name +
             " differs from captured event/function/tags/owner'; END IF; END $kp2event$;"
         )
