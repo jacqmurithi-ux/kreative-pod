@@ -429,8 +429,14 @@ jobs:
             echo "::error::Credential material found in catalog evidence."
             exit 1
           fi
-          # The positive snapshot is fully supported. Inject one explicit
-          # unsupported-family marker to prove the renderer still fails closed.
+          # The clean full-catalog fixture must render successfully before
+          # any negative markers are introduced.
+          python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl \
+            --output /tmp/catalog-positive.sql > /tmp/catalog-positive-render.log
+          test -s /tmp/catalog-positive.sql
+
+          # Inject one explicit unsupported-family marker to prove the renderer
+          # still fails closed without producing partial SQL.
           python - <<'PY'
           import json
           with open("/tmp/catalog-a.jsonl", encoding="utf-8") as source:
@@ -480,8 +486,10 @@ jobs:
           test "$aggregate_status" -eq 2
           grep -Fq "DDL generation refused: unsupported catalog family 'aggregate_or_window_routine' at 'kp_fixture.unsupported_sum(integer)': pg_proc.prokind=a" /tmp/aggregate-refusal.log
           test ! -e /tmp/aggregate-should-not-exist.sql
-          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
+          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-positive.sql /tmp/catalog-positive-render.log \
+            /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
             /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
+          (cd /tmp && sha256sum -c SHA256SUMS)
       - name: Reject unsafe catalog extraction identities
         env:
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
@@ -528,6 +536,8 @@ jobs:
             /tmp/catalog-a.jsonl
             /tmp/catalog-negative.jsonl
             /tmp/ddl-refusal.log
+            /tmp/catalog-aggregate-negative.jsonl
+            /tmp/aggregate-refusal.log
             /tmp/identity-negative-tests.txt
             /tmp/unsafe-bypass.log
             /tmp/unsafe-write.log
