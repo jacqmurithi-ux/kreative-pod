@@ -1557,6 +1557,21 @@ def render(records: list[dict]) -> str:
             except Exception as exc:
                 raise UnsupportedCatalog(f"invalid internal statement schedule marker: {exc}") from exc
 
+        def relation_effective_rank(schema: str, name: str) -> int:
+            relation_identity = normalize_identity(f"{schema}.{name}")
+            candidates = [topological_rank.get(relation_identity)]
+            # CREATE TABLE is atomic with respect to its columns. Its effective
+            # execution rank must include prerequisites of every column, not
+            # only the columns referenced by a dependent view.
+            for column in by_kind["column"]:
+                if column.get("schema") == schema and column.get("relation") == name:
+                    column_identity = normalize_identity(
+                        f"{column['schema']}.{column['relation']}.{column['name']}"
+                    )
+                    candidates.append(topological_rank.get(column_identity))
+            found = [value for value in candidates if value is not None]
+            return max(found) if found else 10**9
+
         def rank(identity: str) -> int:
             normalized = normalize_identity(identity)
             candidates = [
@@ -1567,17 +1582,22 @@ def render(records: list[dict]) -> str:
                 topological_rank.get("event trigger " + normalized),
                 topological_rank.get("schema " + normalized),
             ]
-            # Relation DDL creates all its columns at once. Rank the relation
-            # after the latest prerequisite of any captured column.
             for relation in by_kind["relation"]:
                 relation_identity = normalize_identity(f"{relation['schema']}.{relation['name']}")
                 if relation_identity == normalized:
-                    for column in by_kind["column"]:
-                        if column.get("schema") == relation["schema"] and column.get("relation") == relation["name"]:
-                            column_identity = normalize_identity(
-                                f"{column['schema']}.{column['relation']}.{column['name']}"
-                            )
-                            candidates.append(topological_rank.get(column_identity))
+                    candidates.append(relation_effective_rank(relation["schema"], relation["name"]))
+            # A view depends on the executable table DDL, not merely on the
+            # subset of table columns named in its query. If another column's
+            # type/function prerequisite delays the atomic CREATE TABLE, delay
+            # the view too.
+            for edge in dependency_plan.ordering_edges:
+                if (edge.get("object_type") in {"view", "materialized view"}
+                        and normalize_identity(edge.get("object_identity", "")) == normalized
+                        and edge.get("referenced_type") in {"table", "table column"}):
+                    schema = edge.get("referenced_schema")
+                    name = edge.get("referenced_name")
+                    if isinstance(schema, str) and isinstance(name, str):
+                        candidates.append(relation_effective_rank(schema, name))
             found = [value for value in candidates if value is not None]
             return max(found) if found else 10**9
 
