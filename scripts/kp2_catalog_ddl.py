@@ -1497,6 +1497,8 @@ def render(records: list[dict]) -> str:
                 return key(1, rank(label[len("extension "):]), 20)
             if label in extension_member_languages:
                 return key(1, rank(label), 20)
+            if label in extension_member_languages:
+                return key(1, rank(label), 20)
             if label.startswith("access method "):
                 return key(1, rank(label[len("access method "):]), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
