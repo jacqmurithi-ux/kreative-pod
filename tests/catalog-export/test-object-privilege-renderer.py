@@ -17,6 +17,10 @@ roles = [role("kp_acl_owner"), role("kp_acl_reader"), role("kp_acl_grantor", Tru
 base = [
     *roles,
     {"kind": "access_method", "name": "heap", "type": "t", "handler": "heap_tableam_handler(internal)"},
+    {"kind": "parameter_acl", "parameter": "plan_filter.filter_select_only",
+     "grantee": "kp_acl_reader", "grantor": "kp_acl_grantor", "privilege": "SET", "grantable": True},
+    {"kind": "parameter_acl", "parameter": "plan_filter.statement_cost_limit",
+     "grantee": "kp_acl_reader", "grantor": "kp_acl_grantor", "privilege": "ALTER SYSTEM", "grantable": False},
     {"kind": "schema", "name": "kp_acl", "owner": "kp_acl_owner", "acl": "{}"},
     {"kind": "type", "schema": "kp_acl", "name": "status", "owner": "kp_acl_owner",
      "type_kind": "e", "definition": ["ready", "done"], "acl": "{}"},
@@ -72,6 +76,8 @@ with tempfile.TemporaryDirectory() as temp:
         'GRANT UPDATE ("qty") ON TABLE "kp_acl"."items" TO "kp_acl_reader" GRANTED BY "kp_acl_owner";',
         'GRANT USAGE ON TYPE "kp_acl"."status" TO PUBLIC GRANTED BY "kp_acl_owner";',
         'GRANT EXECUTE ON ROUTINE "kp_acl"."get_qty"() TO "kp_acl_reader" GRANTED BY "kp_acl_owner";',
+        'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_acl_reader" WITH GRANT OPTION GRANTED BY "kp_acl_grantor";',
+        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter.statement_cost_limit" TO "kp_acl_reader" GRANTED BY "kp_acl_grantor";',
     ]
     for token in expected:
         if token not in sql:
