@@ -269,6 +269,26 @@ parameter_acls AS (
   LEFT JOIN pg_roles go ON go.oid=a.grantor
   WHERE p.paracl IS NOT NULL
 ),
+comments AS (
+  SELECT jsonb_build_object('kind','comment','object_type',obj.type,
+    'schema',obj.schema,'name',obj.name,'description',d.description) AS item
+  FROM pg_description d
+  CROSS JOIN LATERAL pg_identify_object(d.classoid,d.objoid,d.objsubid) obj
+  WHERE d.objsubid=0
+    AND obj.type IN ('schema','language','access method','extension')
+    AND (obj.type <> 'schema' OR obj.name NOT IN ('pg_catalog','pg_toast','information_schema'))
+  UNION ALL
+  SELECT jsonb_build_object('kind','comment','object_type','database',
+    'name',db.datname,'description',s.description) AS item
+  FROM pg_shdescription s
+  JOIN pg_database db ON s.classoid='pg_database'::regclass AND s.objoid=db.oid
+  WHERE db.datname=current_database()
+  UNION ALL
+  SELECT jsonb_build_object('kind','comment','object_type','role',
+    'name',r.rolname,'description',s.description) AS item
+  FROM pg_shdescription s
+  JOIN pg_roles r ON s.classoid='pg_authid'::regclass AND s.objoid=r.oid
+),
 event_triggers AS (
   SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
     'event',e.evtevent,'enabled',e.evtenabled,'tags',CASE WHEN e.evttags IS NULL THEN NULL::text[] ELSE ARRAY(SELECT unnest(e.evttags) ORDER BY 1) END,
@@ -477,17 +497,13 @@ unsupported_catalog AS (
   FROM pg_description d
   CROSS JOIN LATERAL pg_identify_object(d.classoid,d.objoid,d.objsubid) obj
   WHERE d.objsubid=0
-    AND obj.type NOT IN ('table','view','materialized view','sequence')
+    AND obj.type NOT IN ('table','view','materialized view','sequence',
+      'schema','language','access method','extension')
     AND (obj.schema IS NULL OR (obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
       AND obj.schema NOT IN ('auth','storage')))
     AND NOT EXISTS (SELECT 1 FROM pg_depend dep
       WHERE dep.classid=d.classoid AND dep.objid=d.objoid
         AND dep.refclassid='pg_extension'::regclass AND dep.deptype='e')
-  UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog','family','shared_object_comment',
-    'identity',pg_describe_object(d.classoid,d.objoid,0),
-    'reason','comments on shared objects are not reconstructed') AS item
-  FROM pg_shdescription d
   UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','custom_table_inheritance',
     'identity',pg_describe_object('pg_class'::regclass,i.inhrelid,0),
@@ -695,6 +711,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
   UNION ALL SELECT item FROM parameter_acls
+  UNION ALL SELECT item FROM comments
   UNION ALL SELECT item FROM event_triggers
   UNION ALL SELECT item FROM event_trigger_inventory
   UNION ALL SELECT item FROM access_methods
@@ -703,7 +720,7 @@ SELECT item FROM (
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
     'scope','full_catalog','complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
-      'role_membership','privilege','default_acl','database_acl','parameter_acl','event_trigger',
+      'role_membership','privilege','default_acl','database_acl','parameter_acl','comment','event_trigger',
       'dependency','unsupported_catalog','access_method']::text[]) AS item
 ) s
 ORDER BY item->>'kind', item::text;
