@@ -75,16 +75,25 @@ def render_case(root, label, records, expected=0, tokens=(), include_event_depen
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    sql = render_case(root, "event-trigger-positive", [owner, function_owner, schema, function, event], tokens=(
+    schema_privilege = {
+        "kind": "privilege", "object_type": "schema", "schema": "kp_event",
+        "object_name": "kp_event", "grantee": "PUBLIC", "grantor": "kp_event_owner",
+        "privilege": "USAGE", "grantable": False,
+    }
+    sql = render_case(root, "event-trigger-positive",
+        [owner, function_owner, schema, function, event, schema_privilege], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
         'CREATE EVENT TRIGGER \"ddl_hook_start\" ON ddl_command_start',
         "WHEN TAG IN (''CREATE TABLE'', ''ALTER TABLE'')",
         'EXECUTE FUNCTION \"kp_event\".\"ddl_hook\"()',
         'SET ROLE "kp_event_owner"',
         'ALTER ROLE "kp_event_owner" SET "search_path" TO \'kp_event, public\';',
+        'GRANT USAGE ON SCHEMA "kp_event" TO PUBLIC',
     ))
     if sql.index('CREATE OR REPLACE FUNCTION') > sql.index('CREATE EVENT TRIGGER'):
         raise AssertionError("event trigger was emitted before its function")
+    if sql.index('GRANT USAGE ON SCHEMA "kp_event" TO PUBLIC') > sql.index('CREATE EVENT TRIGGER'):
+        raise AssertionError("event trigger was created before the remaining object ACLs")
     if not sql.startswith("-- Generated fail-closed DDL; review before execution.\nBEGIN;"):
         raise AssertionError("generated restore DDL is not transaction-wrapped")
     commit_marker = "\nCOMMIT;\n"
