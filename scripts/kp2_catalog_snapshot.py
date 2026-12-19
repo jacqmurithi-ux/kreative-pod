@@ -492,6 +492,12 @@ unsupported_catalog AS (
     'reason','shared-object security labels are not reconstructed') AS item
   FROM pg_shseclabel s
   UNION ALL
+  SELECT jsonb_build_object('kind','unsupported_catalog','family','shared_object_comment',
+    'identity',pg_identify_object(s.classoid,s.objoid,0),
+    'reason','comments on shared object families other than database and role are not reconstructed') AS item
+  FROM pg_shdescription s
+  WHERE s.classoid NOT IN ('pg_database'::regclass,'pg_authid'::regclass)
+  UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','object_comment',
     'identity',obj.identity,
     'reason','comments on this object family are not reconstructed') AS item
