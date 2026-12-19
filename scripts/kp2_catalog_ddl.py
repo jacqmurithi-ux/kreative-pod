@@ -1690,7 +1690,17 @@ def render(records: list[dict]) -> str:
                     return key(1, provider_rank, 25)
                 return key(1, rank(method_name), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
-                identity = label.split(" ", 1)[1]
+                quoted_identity = label.split(" ", 1)[1]
+                type_record = next(
+                    (item for item in by_kind["type"]
+                     if qname(item["schema"], item["name"]) == quoted_identity),
+                    None,
+                )
+                if type_record is None:
+                    raise UnsupportedCatalog(
+                        f"type statement {quoted_identity!r} has no captured type record"
+                    )
+                identity = f"{type_record['schema']}.{type_record['name']}"
                 phase = 45 if label.startswith("domain ") and normalize_identity(identity) in deferred_domain_identities else 30
                 return key(1, rank(identity), phase)
             if label.startswith(("sequence ownership ", "identity sequence ")):
