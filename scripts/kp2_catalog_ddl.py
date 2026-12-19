@@ -495,6 +495,7 @@ def render(records: list[dict]) -> str:
 
     extension_member_identities = set()
     extension_member_checks = set()
+    extension_member_provider_by_identity = {}
     extension_member_relations = set()
     extension_member_types = set()
     extension_member_access_methods = {}
@@ -565,6 +566,7 @@ def render(records: list[dict]) -> str:
             if not object_identity:
                 raise UnsupportedCatalog("extension member function has no stable identity")
             extension_member_identities.add(object_identity)
+            extension_member_provider_by_identity[object_identity] = extension_name
             if object_identity not in extension_member_checks:
                 member_check = (
                     "DO $kp2extmember$ DECLARE member_oid oid; BEGIN "
@@ -1590,13 +1592,30 @@ def render(records: list[dict]) -> str:
             if label.startswith("extension check "):
                 return key(1, rank(label[len("extension check "):]), 21)
             if label.startswith("extension member "):
-                return key(1, rank(label[len("extension member "):]), 22)
+                member_identity = label[len("extension member "):]
+                provider = extension_member_provider_by_identity.get(member_identity)
+                if provider is None:
+                    raise UnsupportedCatalog(
+                        f"extension member {member_identity!r} has no captured provider mapping"
+                    )
+                provider_rank = rank(provider)
+                if provider_rank == 10**9:
+                    raise UnsupportedCatalog(
+                        f"extension member {member_identity!r}: provider extension {provider!r} "
+                        "has no executable dependency rank"
+                    )
+                return key(1, provider_rank, 22)
             if label.startswith("extension "):
                 return key(1, rank(label[len("extension "):]), 20)
             if label in extension_member_languages:
-                return key(1, rank(label), 20)
-            if label in extension_member_languages:
-                return key(1, rank(label), 20)
+                provider = extension_member_languages[label]
+                provider_rank = rank(provider)
+                if provider_rank == 10**9:
+                    raise UnsupportedCatalog(
+                        f"extension language {label!r}: provider extension {provider!r} "
+                        "has no executable dependency rank"
+                    )
+                return key(1, provider_rank, 22)
             if label.startswith("access method "):
                 method_name = label[len("access method "):]
                 provider = extension_member_access_methods.get(method_name)
