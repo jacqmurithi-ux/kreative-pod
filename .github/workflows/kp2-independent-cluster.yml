@@ -331,11 +331,13 @@ jobs:
           # real PostgreSQL aggregate, then remove it before the positive restore.
           docker exec kp2-cluster-source psql -U supabase_admin -d kp_inventory_source -X -v ON_ERROR_STOP=1 -c "CREATE AGGREGATE kp_inventory.kp2_unsupported_sum(integer) (SFUNC = int4pl, STYPE = integer, INITCOND = '0')"
           DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55451/kp_inventory_source" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-unsupported-family-source.jsonl
-          python -c "import json; r=[json.loads(x) for x in open('/tmp/kp2-unsupported-family-source.jsonl')]; assert any(x.get('kind')=='unsupported_catalog' and x.get('family')=='aggregate_or_window_routine' and 'kp2_unsupported_sum' in x.get('identity','') for x in r), 'aggregate/window unsupported family was not surfaced'"
+          python -c "import json; r=[json.loads(x) for x in open('/tmp/kp2-unsupported-family-source.jsonl')]; m=[x for x in r if x.get('kind')=='unsupported_catalog' and x.get('family')=='aggregate_or_window_routine' and 'kp2_unsupported_sum' in x.get('identity','')]; print('aggregate_unsupported_rows=',m); assert m, 'aggregate/window unsupported family was not surfaced'"
           set +e
           python scripts/kp2_catalog_ddl.py --input /tmp/kp2-unsupported-family-source.jsonl --output /tmp/kp2-unsupported-family.sql >/tmp/kp2-unsupported-family-render.log 2>&1
           unsupported_render_status=$?
           set -e
+          echo "unsupported_render_status=$unsupported_render_status"
+          cat /tmp/kp2-unsupported-family-render.log
           test "$unsupported_render_status" -eq 2
           test ! -e /tmp/kp2-unsupported-family.sql
           grep -q "unsupported catalog family" /tmp/kp2-unsupported-family-render.log
