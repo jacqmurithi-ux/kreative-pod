@@ -898,7 +898,14 @@ def render(records: list[dict]) -> str:
             raise UnsupportedCatalog(f"comment on {object_type}: missing object identity")
         if not isinstance(description, str):
             raise UnsupportedCatalog(f"comment on {object_type} {name}: description must be text")
-        comment_sql = f"COMMENT ON {keyword} {ident(name)} IS {literal(description)}"
+        if object_type == "database":
+            comment_sql = (
+                "DO $kp2dbcomment$ BEGIN "
+                "EXECUTE format('COMMENT ON DATABASE %I IS %L', current_database(), "
+                + literal(description) + "); END $kp2dbcomment$"
+            )
+        else:
+            comment_sql = f"COMMENT ON {keyword} {ident(name)} IS {literal(description)}"
         statements.append(
             "-- KP2-SCHEDULE " + json.dumps(f"comment {name}", ensure_ascii=False)
             + "\n" + comment_sql + ";"
