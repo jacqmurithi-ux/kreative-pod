@@ -478,7 +478,7 @@ with tempfile.TemporaryDirectory() as tmp:
         )
 
     comment_records = [
-        {"kind":"role","name":"kp_comment_owner","managed":True,"superuser":False,
+        {"kind":"role","name":"kp_comment_owner","managed":True,"superuser":True,
          "inherit":True,"create_role":False,"create_database":False,"can_login":False,
          "replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"schema","name":"kp_comment_schema","owner":"kp_comment_owner","acl":"{}"},
