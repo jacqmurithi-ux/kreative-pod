@@ -30,7 +30,7 @@ SET ROLE kp_inventory_owner;
 CREATE TYPE kp_inventory.job_state AS ENUM ('queued','running','done');
 CREATE DOMAIN kp_inventory.positive_count AS integer CHECK (VALUE > 0);
 CREATE FUNCTION kp_inventory.domain_default() RETURNS text
-LANGUAGE sql IMMUTABLE AS $ SELECT 'domain-default'::text $;
+LANGUAGE sql IMMUTABLE AS 'SELECT ''domain-default''::text';
 CREATE DOMAIN kp_inventory.defaulted_label AS text
   DEFAULT kp_inventory.domain_default();
 CREATE TYPE kp_inventory.job_label AS (code text, priority integer);
