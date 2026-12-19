@@ -70,12 +70,12 @@ CREATE TABLE kp_inventory.partitioned_events_2026
   PARTITION OF kp_inventory.partitioned_events
   FOR VALUES FROM ('2026-01-01') TO ('2027-01-01');
 CREATE FUNCTION kp_inventory.touch_job() RETURNS trigger
-LANGUAGE plpgsql SET search_path = '' AS $
+LANGUAGE plpgsql SET search_path = '' AS $$
 BEGIN
   NEW.created_at := coalesce(NEW.created_at, now());
   RETURN NEW;
 END;
-$;
+$$;
 CREATE TRIGGER jobs_touch BEFORE UPDATE ON kp_inventory.jobs
 FOR EACH ROW EXECUTE FUNCTION kp_inventory.touch_job();
 ALTER TABLE kp_inventory.jobs ENABLE ROW LEVEL SECURITY;
@@ -89,7 +89,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE kp_inventory_owner IN SCHEMA kp_inventory
   GRANT SELECT ON TABLES TO kp_inventory_reader;
 RESET ROLE;
 CREATE FUNCTION kp_inventory.inventory_ddl_event() RETURNS event_trigger
-LANGUAGE plpgsql SET search_path = '' AS $ BEGIN RETURN; END; $;
+LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END; $$;
 CREATE EVENT TRIGGER kp_inventory_ddl_start ON ddl_command_start
 EXECUTE FUNCTION kp_inventory.inventory_ddl_event();
 SET ROLE kp_inventory_owner;
