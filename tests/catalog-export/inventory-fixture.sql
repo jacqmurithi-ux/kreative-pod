@@ -16,7 +16,13 @@ BEGIN
       NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
   END IF;
 END
-$$;
+$;
+DO $kp2dbcomment$
+BEGIN
+  EXECUTE format('COMMENT ON DATABASE %I IS %L', current_database(),
+    'KP2 inventory fixture database comment');
+END
+$kp2dbcomment$;
 GRANT kp_inventory_reader TO kp_inventory_owner WITH ADMIN OPTION;
 SET ROLE kp_inventory_owner;
 GRANT kp_inventory_reader TO kp_inventory_member WITH INHERIT TRUE, SET TRUE;
