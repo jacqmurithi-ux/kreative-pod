@@ -102,3 +102,26 @@ ordered after role availability and object creation.
 Consequently this change improves the source evidence but does not make the
 fixture a successful executable export or restore. The four-part recovery gate
 remains NOT PASSED.
+
+
+## 2026-12-19 engineering status — supersedes earlier prototype-only status above
+
+The preceding sections describe the initial fixture phase and are historical. The current branch has since added structured role/membership, ownership, ACL/grantor, database/default ACL, extension, event-trigger, partition and dependency capture/rendering.
+
+The current synthetic acceptance evidence is:
+- Independent PostgreSQL 17.11 custom-KP2 DDL restore and complete canonical catalog reconciliation: PASS, 357 source and 357 target records, zero canonical differences.
+- Ownership, ACLs, grantors, role attributes/memberships, default ACLs, extension/event-trigger/partition dependency coverage: exercised in the independent-cluster rehearsal.
+- Positive and negative renderer tests: successful on the current reviewed head.
+- Evidence manifests: verified for the referenced rehearsal artifacts.
+
+See `evidence/independent-postgres-cluster-restore-rehearsal-2026-12-19.md` and `evidence/production-baseline-reconciliation-2026-12-19.md`.
+
+**Boundary:** these are synthetic PostgreSQL 17.11 acceptance tests, not a production extraction or production recovery certification. The production session evidence still does not establish an independently authenticated least-privilege source identity. The current Supabase connector session is `postgres`; `supabase_read_only_user` is unsuitable because it has BYPASSRLS and effective write privileges. The protected production export/restore job was skipped on PR-triggered run #411 because its explicit manual-dispatch confirmation inputs were not supplied.
+
+Accordingly:
+- Synthetic custom-DDL recovery: PASS.
+- Production baseline extraction and production-specific reconciliation: BLOCKED.
+- Production replay/deployment: NO-GO.
+- PR #15 must remain Draft and unmerged until the production baseline, complete dependency/function/ACL reconciliation, candidate delta, and release evidence are independently reviewed.
+
+No production grants, role changes, schema changes, migrations, exports or replays are implied or authorized by the synthetic test results.
