@@ -498,6 +498,7 @@ def render(records: list[dict]) -> str:
     extension_member_relations = set()
     extension_member_types = set()
     extension_member_access_methods = set()
+    extension_member_languages = {}
     access_method_records = {
         item.get("name"): item for item in by_kind["access_method"]
         if isinstance(item.get("name"), str) and item.get("name")
@@ -606,6 +607,10 @@ def render(records: list[dict]) -> str:
                     f"extension member access method {edge.get('object_identity')!r} is not captured"
                 )
             extension_member_access_methods.add(name)
+        elif family == "language":
+            if not isinstance(name, str) or not name:
+                raise UnsupportedCatalog("extension member language has no stable identity")
+            extension_member_languages[name] = extension_name
         elif family in {"table", "view"}:
             relation = relation_records.get((schema, name))
             allowed_kinds = {"r", "p"} if family == "table" else {"v"}
@@ -817,6 +822,27 @@ def render(records: list[dict]) -> str:
             " does not match captured version/schema/owner/relocatability'; END IF; END $kp2ext$;"
         )
         statements.append(check)
+
+    # Extension-owned procedural languages are supplied by their extension.
+    # Verify the catalog membership after installing the provider; never emit
+    # CREATE LANGUAGE for an extension member.
+    for language_name, extension_name in sorted(extension_member_languages.items()):
+        language_check = (
+            "DO $kp2extlanguage$ BEGIN IF NOT EXISTS ("
+            "SELECT 1 FROM pg_language l JOIN pg_depend d "
+            "ON d.classid='pg_language'::regclass AND d.objid=l.oid "
+            "AND d.refclassid='pg_extension'::regclass AND d.deptype='e' "
+            "JOIN pg_extension e ON e.oid=d.refobjid "
+            "WHERE l.lanname=" + literal(language_name) +
+            " AND e.extname=" + literal(extension_name) +
+            ") THEN RAISE EXCEPTION 'extension language % is missing or not owned by extension %', "
+            + literal(language_name) + ", " + literal(extension_name) +
+            "; END IF; END $kp2extlanguage$;"
+        )
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(language_name, ensure_ascii=False)
+            + "\n" + language_check
+        )
 
     # PostgreSQL 17 parameter ACLs are shared catalog privileges. Preserve the
     # exact grantor and each SET / ALTER SYSTEM bit without exporting GUC values.
