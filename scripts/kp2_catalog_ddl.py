@@ -117,7 +117,7 @@ def render(records: list[dict]) -> str:
             required_families = {
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
-                "role_membership", "privilege", "default_acl", "database_acl", "parameter_acl", "parameter_acl",
+                "role_membership", "privilege", "default_acl", "database_acl", "parameter_acl",
                 "event_trigger", "dependency", "unsupported_catalog", "access_method",
             }
             if not required_families.issubset(set(complete)):
