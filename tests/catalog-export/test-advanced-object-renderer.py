@@ -36,6 +36,19 @@ base = [
     {"kind": "relation", "schema": "kp_adv", "name": "event_counts", "owner": "kp_adv_owner",
      "relkind": "m", "view_definition": " SELECT count(*) AS total FROM kp_adv.events",
      "materialized_view_populated": True, "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "event_view", "owner": "kp_adv_owner",
+     "relkind": "v", "view_definition": " SELECT event_id FROM kp_adv.events",
+     "acl": "{}"},
+    {"kind": "dependency", "object_type": "materialized view", "object_schema": "kp_adv",
+     "object_name": "event_counts", "object_identity": "kp_adv.event_counts", "object_sub_id": 0,
+     "referenced_type": "table", "referenced_schema": "kp_adv", "referenced_name": "events",
+     "referenced_identity": "kp_adv.events", "referenced_sub_id": 0, "dependency_type": "n",
+     "object_captured": True, "referenced_captured": True},
+    {"kind": "dependency", "object_type": "view", "object_schema": "kp_adv",
+     "object_name": "event_view", "object_identity": "kp_adv.event_view", "object_sub_id": 0,
+     "referenced_type": "table", "referenced_schema": "kp_adv", "referenced_name": "events",
+     "referenced_identity": "kp_adv.events", "referenced_sub_id": 0, "dependency_type": "n",
+     "object_captured": True, "referenced_captured": True},
     {"kind": "relation", "schema": "kp_adv", "name": "owners", "owner": "kp_adv_owner",
      "relkind": "r", "access_method": "heap", "is_partition": False,
      "rls_enabled": False, "rls_forced": False, "acl": "{}"},
@@ -157,6 +170,12 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("identity-owned sequence was independently created")
     parent_ddl = 'CREATE TABLE "kp_adv"."events"'
     partition_ddl = 'CREATE TABLE "kp_adv"."events_2026" PARTITION OF'
+    view_ddl = 'CREATE VIEW "kp_adv"."event_view"'
+    matview_ddl = 'CREATE MATERIALIZED VIEW "kp_adv"."event_counts"'
+    if sql.index(parent_ddl) > sql.index(view_ddl):
+        raise AssertionError("view was emitted before its referenced table")
+    if sql.index(parent_ddl) > sql.index(matview_ddl):
+        raise AssertionError("materialized view was emitted before its referenced table")
     if sql.index(parent_ddl) > sql.index(partition_ddl):
         raise AssertionError("partition statement scheduler emitted child before its parent")
     pk_index = sql.index('ADD CONSTRAINT "owners_pkey"')
