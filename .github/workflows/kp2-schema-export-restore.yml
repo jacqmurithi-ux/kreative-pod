@@ -446,7 +446,38 @@ jobs:
           fi
           grep -q "DDL generation refused: unsupported catalog family 'synthetic_negative_guard'" /tmp/ddl-refusal.log
           test ! -e /tmp/should-not-exist.sql
-          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
+
+          # Keep the clean snapshot above genuinely positive. Exercise the real
+          # aggregate refusal in a separate post-capture snapshot so its marker
+          # cannot mask the synthetic negative-guard assertion.
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+            -X -v ON_ERROR_STOP=1 -c \
+            "CREATE AGGREGATE kp_fixture.unsupported_sum(integer) (SFUNC = int4pl, STYPE = integer, INITCOND = '0');"
+          python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-aggregate-negative.jsonl
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path("/tmp/catalog-aggregate-negative.jsonl").read_text().splitlines()]
+          matches = [
+              row for row in rows
+              if row.get("kind") == "unsupported_catalog"
+              and row.get("family") == "aggregate_or_window_routine"
+              and row.get("identity") == "kp_fixture.unsupported_sum(integer)"
+              and row.get("reason") == "pg_proc.prokind=a"
+          ]
+          if len(matches) != 1:
+              raise SystemExit(f"expected exactly one explicit aggregate refusal record, found {matches!r}")
+          PY
+          set +e
+          python scripts/kp2_catalog_ddl.py --input /tmp/catalog-aggregate-negative.jsonl \
+            --output /tmp/aggregate-should-not-exist.sql 2>/tmp/aggregate-refusal.log
+          aggregate_status=$?
+          set -e
+          test "$aggregate_status" -eq 2
+          grep -Fq "DDL generation refused: unsupported catalog family 'aggregate_or_window_routine' at 'kp_fixture.unsupported_sum(integer)': pg_proc.prokind=a" /tmp/aggregate-refusal.log
+          test ! -e /tmp/aggregate-should-not-exist.sql
+          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
+            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
       - name: Reject unsafe catalog extraction identities
         env:
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/postgres
