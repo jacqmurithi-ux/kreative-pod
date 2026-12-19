@@ -133,7 +133,7 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
                 f"dependency record {index}: extension object_name is required"
             )
         oschema = row.get("object_schema")
-        if ot in {"event trigger", "extension", "access method"}:
+        if ot in {"event trigger", "extension", "access method", "language", "schema"}:
             if oschema is not None:
                 raise DependencyContractError(
                     f"dependency record {index}: {ot} object_schema must be null"
