@@ -124,6 +124,32 @@ access_method_handler.update(
 )
 access_method_plan = validate_dependencies([access_method_handler])
 assert access_method_plan.topological_order.index("fixture.am_handler(internal)") < access_method_plan.topological_order.index("custom_am")
+# A real extension-owned handler/access-method cycle is not an ordering
+# cycle: CREATE EXTENSION installs both members atomically. Preserve the
+# evidence while excluding extension members from standalone DDL ordering.
+extension_handler = row(("function", "extension", "e"), "orioledb-handler")
+extension_handler.update(
+    object_name="orioledb_tableam_handler",
+    object_identity="extensions.orioledb_tableam_handler(internal)",
+    referenced_name="orioledb", referenced_identity="orioledb",
+)
+extension_access_method = row(("access method", "extension", "e"), "orioledb-am")
+extension_access_method.update(
+    object_name="orioledb", object_identity="orioledb",
+    referenced_name="orioledb", referenced_identity="orioledb",
+)
+extension_handler_prerequisite = row(("access method", "function", "n"), "orioledb-handler-prereq")
+extension_handler_prerequisite.update(
+    object_name="orioledb", object_identity="orioledb",
+    referenced_name="orioledb_tableam_handler",
+    referenced_identity="extensions.orioledb_tableam_handler(internal)",
+)
+extension_owned_plan = validate_dependencies([
+    extension_handler, extension_access_method, extension_handler_prerequisite,
+])
+assert len(extension_owned_plan.prerequisite_edges) == 2
+assert len(extension_owned_plan.ordering_edges) == 1
+assert extension_owned_plan.topological_order == ("orioledb",)
 
 def rejects(records, phrase):
     try:
