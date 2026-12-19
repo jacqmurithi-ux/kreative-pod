@@ -418,15 +418,13 @@ def render(records: list[dict]) -> str:
 
     def endpoint_phase(kind: str, schema: str | None, name: str | None) -> int:
         if kind == "language":
-            return 0
+            return 20 if name in extension_member_languages else 0
         if kind == "event trigger":
             return 100
         if kind == "schema":
             return 10
         if kind == "extension":
             return 20
-        if kind == "language":
-            return 20 if name in extension_member_languages else 0
         if kind == "access method":
             return 25
         if kind == "type":
