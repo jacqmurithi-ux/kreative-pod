@@ -370,6 +370,42 @@ with tempfile.TemporaryDirectory() as tmp:
     if extension_sql.index('CREATE EXTENSION IF NOT EXISTS "zheap_ext"') > extension_sql.index("FROM pg_am am WHERE am.amname='zheap'"):
         raise SystemExit("extension-owned access method was checked before its provider extension")
 
+    parameter_records = [
+        {"kind":"role","name":"kp_param_owner","managed":False,"superuser":False,"inherit":True,
+         "create_role":False,"create_database":False,"can_login":False,"replication":False,
+         "bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"role","name":"kp_param_reader","managed":False,"superuser":False,"inherit":True,
+         "create_role":False,"create_database":False,"can_login":False,"replication":False,
+         "bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"parameter_acl","parameter":"plan_filter.filter_select_only",
+         "grantee":"kp_param_reader","grantor":"kp_param_owner","privilege":"SET","grantable":True},
+        {"kind":"parameter_acl","parameter":"plan_filter.statement_cost_limit",
+         "grantee":"PUBLIC","grantor":"kp_param_owner","privilege":"ALTER SYSTEM","grantable":False},
+    ]
+    parameter_input = tmp / "parameter-acl.jsonl"
+    parameter_output = tmp / "parameter-acl.sql"
+    parameter_input.write_text("\\n".join(json.dumps(x) for x in parameter_records) + "\\n")
+    parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(parameter_input),
+        "--output", str(parameter_output)], text=True, capture_output=True)
+    if parameter_run.returncode != 0:
+        raise SystemExit(f"parameter ACL rendering failed: {parameter_run.stderr!r}")
+    parameter_sql = parameter_output.read_text()
+    for token in (
+        'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_param_reader" WITH GRANT OPTION GRANTED BY "kp_param_owner";',
+        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter.statement_cost_limit" TO PUBLIC GRANTED BY "kp_param_owner";',
+    ):
+        if token not in parameter_sql:
+            raise SystemExit(f"parameter ACL DDL missing {token!r}")
+    bad_parameter_records = [dict(x) for x in parameter_records]
+    bad_parameter_records[-1]["privilege"] = "SELECT"
+    bad_parameter_input = tmp / "parameter-acl-unsupported.jsonl"
+    bad_parameter_output = tmp / "parameter-acl-unsupported.sql"
+    bad_parameter_input.write_text("\\n".join(json.dumps(x) for x in bad_parameter_records) + "\\n")
+    bad_parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_parameter_input),
+        "--output", str(bad_parameter_output)], text=True, capture_output=True)
+    if bad_parameter_run.returncode != 2 or bad_parameter_output.exists() or "unsupported privilege" not in bad_parameter_run.stderr:
+        raise SystemExit(f"unsupported parameter ACL did not fail closed: {bad_parameter_run.stderr!r}")
+
     bad_extension_records = [dict(x) for x in extension_records]
     bad_extension_edge = next(
         record for record in bad_extension_records
