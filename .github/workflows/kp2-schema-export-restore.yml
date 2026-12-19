@@ -489,10 +489,8 @@ jobs:
           sha256sum /tmp/snapshot-a.txt /tmp/snapshot-b.txt \
             /tmp/catalog-a.jsonl /tmp/catalog-positive.sql /tmp/catalog-positive-render.log \
             /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
-            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log \
-            /tmp/identity-negative-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log > /tmp/SHA256SUMS
+            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
           (cd /tmp && sha256sum -c SHA256SUMS)
-          sha256sum /tmp/SHA256SUMS > /tmp/SHA256SUMS.sha256
       - name: Reject unsafe catalog extraction identities
         env:
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
@@ -528,6 +526,9 @@ jobs:
             "write_capable_identity=rejected" \
             "partial_output_absence=verified" \
             > /tmp/identity-negative-tests.txt
+          sha256sum /tmp/identity-negative-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log >> /tmp/SHA256SUMS
+          (cd /tmp && sha256sum -c SHA256SUMS)
+          sha256sum /tmp/SHA256SUMS > /tmp/SHA256SUMS.sha256
       - name: Upload fixture-only evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -548,9 +549,6 @@ jobs:
             /tmp/unsafe-write.log
             /tmp/SHA256SUMS
             /tmp/SHA256SUMS.sha256
-            /tmp/unsafe-bypass.log
-            /tmp/unsafe-write.log
-            /tmp/SHA256SUMS
           if-no-files-found: warn
           retention-days: 7
       - name: Stop disposable database
