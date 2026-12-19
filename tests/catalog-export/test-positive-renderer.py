@@ -494,7 +494,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     comment_input = tmp / "comments.jsonl"
     comment_output = tmp / "comments.sql"
-    comment_input.write_text("\\n".join(json.dumps(x) for x in comment_records) + "\\n")
+    comment_input.write_text("\n".join(json.dumps(x) for x in comment_records) + "\n")
     comment_run = subprocess.run([sys.executable, str(renderer), "--input", str(comment_input),
         "--output", str(comment_output)], text=True, capture_output=True)
     if comment_run.returncode != 0:
@@ -512,7 +512,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise SystemExit(f"comment DDL missing expected statement: {token}")
     bad_comment_input = tmp / "unsupported-comment.jsonl"
     bad_comment_input.write_text(json.dumps({"kind":"comment","object_type":"operator",
-        "name":"kp_comment_op","description":"unsupported"}) + "\\n")
+        "name":"kp_comment_op","description":"unsupported"}) + "\n")
     bad_comment_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_comment_input),
         "--output", str(tmp / "unsupported-comment.sql")], text=True, capture_output=True)
     if bad_comment_run.returncode != 2 or "unsupported object family" not in bad_comment_run.stderr:
