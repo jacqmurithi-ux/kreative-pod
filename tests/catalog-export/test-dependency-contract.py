@@ -126,6 +126,12 @@ def rejects(records, phrase):
 operator_type_edge = row(("operator", "type", "n"), "operator-type")
 operator_type_plan = validate_dependencies([operator_type_edge])
 assert operator_type_plan.topological_order.index("fixture.referenced_operator-type") < operator_type_plan.topological_order.index("fixture.object_operator-type")
+aggregate_type_edge = row(("aggregate", "type", "n"), "aggregate-type")
+aggregate_type_plan = validate_dependencies([aggregate_type_edge])
+assert aggregate_type_plan.topological_order.index("fixture.referenced_aggregate-type") < aggregate_type_plan.topological_order.index("fixture.object_aggregate-type")
+unknown_family = row(("function", "schema", "n"), "unknown-family")
+unknown_family["object_type"] = "unrecognized_catalog_family"
+rejects([unknown_family], "unsupported object family")
 bad_extension_edge = dict(extension_chain, referenced_name=None)
 rejects([bad_extension_edge], "referenced extension name is required")
 bad = row(("function", "schema", "n"))
