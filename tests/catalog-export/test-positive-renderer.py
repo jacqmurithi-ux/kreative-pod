@@ -313,8 +313,17 @@ with tempfile.TemporaryDirectory() as tmp:
          "return_type":"void","routine_kind":"f",
          "definition":"CREATE OR REPLACE FUNCTION kp2_extensions.demo_member() RETURNS void LANGUAGE sql AS $f$ SELECT 1 $f$",
          "owner":"kp2_extension_owner"},
+        {"kind":"routine","schema":"kp2_extensions","name":"pgp_armor_headers","identity_args":"text",
+         "return_type":"record","routine_kind":"f",
+         "definition":"CREATE OR REPLACE FUNCTION kp2_extensions.pgp_armor_headers(text, OUT key text, OUT value text) RETURNS SETOF record LANGUAGE c AS 'pgcrypto','pgp_armor_headers'",
+         "owner":"kp2_extension_owner"},
         {"kind":"dependency","object_type":"function","object_schema":"kp2_extensions",
          "object_name":None,"object_identity":"kp2_extensions.demo_member()","object_sub_id":0,
+         "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_demo_ext",
+         "referenced_identity":"kp2_demo_ext","referenced_sub_id":0,"dependency_type":"e",
+         "object_captured":True,"referenced_captured":True},
+        {"kind":"dependency","object_type":"function","object_schema":"kp2_extensions",
+         "object_name":None,"object_identity":"kp2_extensions.pgp_armor_headers(pg_catalog.text)","object_sub_id":0,
          "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_demo_ext",
          "referenced_identity":"kp2_demo_ext","referenced_sub_id":0,"dependency_type":"e",
          "object_captured":True,"referenced_captured":True},
@@ -354,6 +363,8 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("extension-to-extension prerequisite was not installed before its dependent extension")
     if "CREATE OR REPLACE FUNCTION kp2_extensions.demo_member" in extension_sql:
         raise SystemExit("extension-owned routine was incorrectly emitted as standalone DDL")
+    if "CREATE OR REPLACE FUNCTION kp2_extensions.pgp_armor_headers" in extension_sql:
+        raise SystemExit("OUT-parameter extension-owned routine was incorrectly emitted as standalone DDL")
     if extension_sql.index("CREATE SCHEMA") > extension_sql.index("CREATE EXTENSION"):
         raise SystemExit("extension prerequisite was emitted before its required schema")
     if extension_sql.index('CREATE EXTENSION IF NOT EXISTS "zheap_ext"') > extension_sql.index("FROM pg_am am WHERE am.amname='zheap'"):
