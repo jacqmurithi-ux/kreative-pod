@@ -154,16 +154,11 @@ jobs:
             python scripts/kp2_catalog_snapshot.py --output /tmp/kp-inventory-restored.jsonl
           python tests/catalog-export/test-catalog-inventory.py \
             /tmp/kp-inventory-source.jsonl /tmp/kp-inventory-restored.jsonl /tmp/KP2-CANONICAL-INVENTORY.sha256
-          if python scripts/kp2_catalog_ddl.py --input /tmp/kp-inventory-source.jsonl --output /tmp/kp-inventory-must-not-render.sql 2>/tmp/kp-inventory-render-refusal.log; then
-            echo "::error::Renderer accepted a catalog inventory containing unsupported ownership, grants, extensions or dependencies."
-            exit 1
-          else
-            rc=$?
-            test "$rc" -eq 2
-            grep -q "DDL generation refused:" /tmp/kp-inventory-render-refusal.log
-            test ! -e /tmp/kp-inventory-must-not-render.sql
-          fi
-          (cd /tmp && sha256sum kp-inventory-source.jsonl kp-inventory-restored.jsonl KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
+          python scripts/kp2_catalog_ddl.py --input /tmp/kp-inventory-source.jsonl --output /tmp/kp-inventory-generated.sql
+          test -s /tmp/kp-inventory-generated.sql
+          grep -q "GRANT SET ON PARAMETER" /tmp/kp-inventory-generated.sql
+          grep -q "GRANT ALTER SYSTEM ON PARAMETER" /tmp/kp-inventory-generated.sql
+          (cd /tmp && sha256sum kp-inventory-source.jsonl kp-inventory-restored.jsonl kp-inventory-generated.sql KP2-CANONICAL-INVENTORY.sha256 > KP2-INVENTORY-SHA256SUMS && sha256sum -c KP2-INVENTORY-SHA256SUMS)
           cat /tmp/KP2-INVENTORY-SHA256SUMS
       - name: Upload isolated inventory and reconciliation evidence
         if: always()
@@ -174,9 +169,9 @@ jobs:
           path: |
             /tmp/kp-inventory-source.jsonl
             /tmp/kp-inventory-restored.jsonl
+            /tmp/kp-inventory-generated.sql
             /tmp/KP2-INVENTORY-SHA256SUMS
             /tmp/KP2-CANONICAL-INVENTORY.sha256
-            /tmp/kp-inventory-render-refusal.log
       - name: Capture disposable database logs on failure
         if: failure()
         run: |
