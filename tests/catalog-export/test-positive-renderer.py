@@ -244,7 +244,7 @@ with tempfile.TemporaryDirectory() as tmp:
             + partial_event_sql
         )
     incomplete_manifest_records = event_records[:-1] + [
-        {"kind":"snapshot_manifest","format_version":1,"complete_families":["schema","relation","column","constraint","index","routine","trigger","policy","extension","type","sequence","role","role_membership","privilege","default_acl","database_acl","event_trigger","dependency","unsupported_catalog","access_method"]}
+        {"kind":"snapshot_manifest","format_version":1,"complete_families":["schema","relation","column","constraint","index","routine","trigger","policy","extension","type","sequence","role","role_membership","privilege","default_acl","database_acl","event_trigger","dependency","unsupported_catalog","access_method","parameter_acl"]}
     ]
     incomplete_manifest_input = tmp / "event-trigger-manifest-without-inventory.jsonl"
     incomplete_manifest_output = tmp / "event-trigger-manifest-without-inventory.sql"
@@ -382,7 +382,7 @@ with tempfile.TemporaryDirectory() as tmp:
         {"kind":"snapshot_manifest","format_version":1,"scope":"full_catalog",
          "complete_families":["schema","relation","column","constraint","index","routine",
              "trigger","policy","extension","type","sequence","role","role_membership",
-             "privilege","default_acl","database_acl","event_trigger","dependency","unsupported_catalog","access_method"]},
+             "privilege","default_acl","database_acl","event_trigger","dependency","unsupported_catalog","access_method","parameter_acl"]},
         {"kind":"event_trigger_inventory","complete":True,"count":0},
     ]
     complete_input = tmp / "complete-empty-event-inventory.jsonl"
