@@ -213,7 +213,10 @@ with tempfile.TemporaryDirectory() as temp:
     if not (sql.index(partition_method_set) < sql.index(partition_ddl) < sql.index(partition_method_reset)):
         raise AssertionError("partition restore did not pin and restore the captured table access method")
     jobs_ddl = 'CREATE TABLE "kp_adv"."jobs"'
+    domain_ddl = 'CREATE DOMAIN "kp_adv"."defaulted_label"'
     jobs_view_ddl = 'CREATE VIEW "kp_adv"."jobs_view"'
+    if sql.index(domain_ddl) > sql.index(jobs_ddl):
+        raise AssertionError("domain type was emitted after a table that uses it")
     if sql.index(jobs_ddl) > sql.index(jobs_view_ddl):
         raise AssertionError(
             "view was emitted before atomic table DDL completed all column prerequisites"
