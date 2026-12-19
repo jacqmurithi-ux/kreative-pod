@@ -484,9 +484,9 @@ jobs:
             /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
       - name: Reject unsafe catalog extraction identities
         env:
-          ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/postgres
-          BYPASS_DATABASE_URL: postgresql://kp_fixture_bypass:fixture_bypass_password@127.0.0.1:55440/postgres
-          WRITE_DATABASE_URL: postgresql://kp_fixture_writer:fixture_writer_password@127.0.0.1:55440/postgres
+          ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
+          BYPASS_DATABASE_URL: postgresql://kp_fixture_bypass:fixture_bypass_password@127.0.0.1:55440/kp2_catalog_fixture
+          WRITE_DATABASE_URL: postgresql://kp_fixture_writer:fixture_writer_password@127.0.0.1:55440/kp2_catalog_fixture
           PGSSLMODE: disable
         run: |
           set -euo pipefail
