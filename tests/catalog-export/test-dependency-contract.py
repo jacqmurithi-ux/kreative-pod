@@ -52,6 +52,13 @@ extension_chain.update(
 extension_plan = validate_dependencies([extension_chain])
 assert extension_plan.ordering_edges == (extension_chain,)
 assert extension_plan.topological_order.index("base_ext") < extension_plan.topological_order.index("dependent_ext")
+extension_schema_edge = row(("extension", "schema", "n"), "extension-schema")
+extension_schema_edge.update(
+    object_name="pgcrypto", object_identity="pgcrypto",
+    referenced_name="extensions", referenced_identity="extensions",
+)
+extension_schema_plan = validate_dependencies([extension_schema_edge])
+assert extension_schema_plan.topological_order.index("extensions") < extension_schema_plan.topological_order.index("pgcrypto")
 extension_schema_edge = row(("extension", "schema", "n"), "schema-prerequisite")
 extension_schema_edge.update(
     object_name="demo_ext", object_identity="demo_ext",
