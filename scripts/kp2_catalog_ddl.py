@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "parameter_acl", "privilege", "dependency", "extension", "access_method", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
+    "database_acl", "default_acl", "parameter_acl", "comment", "privilege", "dependency", "extension", "access_method", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -117,7 +117,7 @@ def render(records: list[dict]) -> str:
             required_families = {
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
-                "role_membership", "privilege", "default_acl", "database_acl", "parameter_acl",
+                "role_membership", "privilege", "default_acl", "database_acl", "parameter_acl", "comment",
                 "event_trigger", "dependency", "unsupported_catalog", "access_method",
             }
             if not required_families.issubset(set(complete)):
@@ -874,6 +874,34 @@ def render(records: list[dict]) -> str:
         statements.append(
             "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\n"
             + f"SET ROLE {ident(grantor)};\n{sql};\nRESET ROLE;"
+        )
+
+    # Generic comments for schema, extension, language, access method,
+    # database and role objects. Relation and column comments are emitted
+    # alongside their owning object records above.
+    comment_keywords = {
+        "schema": "SCHEMA",
+        "extension": "EXTENSION",
+        "language": "LANGUAGE",
+        "access method": "ACCESS METHOD",
+        "database": "DATABASE",
+        "role": "ROLE",
+    }
+    for item in by_kind.get("comment", []):
+        object_type = item.get("object_type")
+        name = item.get("name")
+        description = item.get("description")
+        keyword = comment_keywords.get(object_type)
+        if keyword is None:
+            raise UnsupportedCatalog(f"comment: unsupported object family {object_type!r}")
+        if not isinstance(name, str) or not name:
+            raise UnsupportedCatalog(f"comment on {object_type}: missing object identity")
+        if not isinstance(description, str):
+            raise UnsupportedCatalog(f"comment on {object_type} {name}: description must be text")
+        comment_sql = f"COMMENT ON {keyword} {ident(name)} IS {literal(description)}"
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(f"comment {name}", ensure_ascii=False)
+            + "\n" + comment_sql + ";"
         )
 
     # Access methods are prerequisites supplied by PostgreSQL or an extension.
