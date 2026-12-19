@@ -97,14 +97,25 @@ def topological_order(edges: list[dict]) -> tuple[str, ...]:
     """Return a deterministic prerequisite-first order for n/e edges."""
     adjacency = defaultdict(set)
     indegree = {}
+    # CREATE EXTENSION installs all of its member objects atomically.
+    # Scheduling those members individually creates artificial cycles for
+    # extension-owned handlers/access methods (extension -> handler -> access
+    # method -> extension). Keep every edge in the evidence plan, but do not
+    # turn an extension-member object's dependencies into standalone DDL order.
+    extension_members = {
+        edge["object_identity"] for edge in edges
+        if edge.get("dependency_type") == "e"
+        and edge.get("referenced_type") == "extension"
+    }
     for edge in edges:
         prerequisite = edge["referenced_identity"]
         dependent = edge["object_identity"]
         indegree.setdefault(prerequisite, 0)
         indegree.setdefault(dependent, 0)
-        # An extension-owned procedural language and its extension share the
-        # same pg_identify_object identity. Extension installation creates the
-        # language atomically, so this membership edge is not a self-order.
+        if dependent in extension_members:
+            continue
+        # An extension-owned procedural language and its extension can share
+        # one identity; extension installation creates the language atomically.
         if (prerequisite == dependent
                 and edge.get("object_type") == "language"
                 and edge.get("referenced_type") == "extension"
