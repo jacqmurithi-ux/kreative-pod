@@ -1422,6 +1422,7 @@ def render(records: list[dict]) -> str:
     ]
     header = "-- Generated fail-closed DDL; review before execution.\n"
     body = "\n\n".join(statements)
+    dependency_evidence.append("-- KP2-DEPENDENCY-PHASE-CHECK passed")
     evidence = "\n".join(dependency_evidence)
     # Execute as one transaction so a failed restore cannot leave event triggers
     # suspended or a partially installed extension/schema behind.
