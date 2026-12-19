@@ -342,6 +342,12 @@ def render(records: list[dict]) -> str:
         return value
 
     constraint_names = {(x["schema"], x["name"]) for x in by_kind["constraint"]}
+    fk_referenced_indexes = {
+        (edge.get("referenced_schema"), edge.get("referenced_name"))
+        for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges
+        if edge.get("object_type") == "table constraint" and edge.get("referenced_type") == "index"
+        and isinstance(edge.get("referenced_schema"), str) and isinstance(edge.get("referenced_name"), str)
+    }
     # Include supported automatic attachments in the executable graph.
     # A partition child depends on its parent; an index/constraint depends on
     # its table; domain constraints are part of the domain's own CREATE TYPE.
@@ -435,7 +441,7 @@ def render(records: list[dict]) -> str:
         if kind == "table constraint":
             return 50
         if kind == "index":
-            return 50 if (schema, name) in constraint_names else 65
+            return 50 if (schema, name) in constraint_names or (schema, name) in fk_referenced_indexes else 65
         if kind in ("view", "view column", "materialized view", "materialized view column"):
             return 60
         raise UnsupportedCatalog(f"dependency endpoint {kind!r} has no executable restore phase")
