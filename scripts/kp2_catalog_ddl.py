@@ -367,6 +367,13 @@ def render(records: list[dict]) -> str:
         topological_rank[normalized] = position
         topological_rank[routine_identity(normalized)] = position
 
+    deferred_domain_identities = {
+        normalize_identity(edge["object_identity"])
+        for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges
+        if edge.get("object_type") == "type"
+        and edge.get("referenced_type") in ("function", "procedure")
+    }
+
     def endpoint_phase(kind: str, schema: str | None, name: str | None) -> int:
         if kind == "language":
             return 0
@@ -378,7 +385,10 @@ def render(records: list[dict]) -> str:
             return 20
         if kind == "access method":
             return 25
-        if kind in ("type", "composite type", "domain constraint"):
+        if kind == "type":
+            identity = normalize_identity(f"{schema}.{name}") if schema and name else ""
+            return 45 if identity in deferred_domain_identities else 30
+        if kind in ("composite type", "domain constraint"):
             return 30
         if kind == "sequence":
             return 35
@@ -1356,7 +1366,9 @@ def render(records: list[dict]) -> str:
             if label.startswith("access method "):
                 return key(1, rank(label[len("access method "):]), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
-                return key(1, rank(label.split(" ", 1)[1]), 30)
+                identity = label.split(" ", 1)[1]
+                phase = 45 if label.startswith("domain ") and normalize_identity(identity) in deferred_domain_identities else 30
+                return key(1, rank(identity), phase)
             if label.startswith(("sequence ownership ", "identity sequence ")):
                 return key(2, rank(label.split(" ", 2)[-1]), 41)
             if label.startswith("sequence "):
