@@ -698,8 +698,8 @@ def render(records: list[dict]) -> str:
             sql += " WITH GRANT OPTION"
         sql += f" GRANTED BY {ident(grantor)}"
         statements.append(
-            "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\\n"
-            + f"SET ROLE {ident(grantor)};\\n{sql};\\nRESET ROLE;"
+            "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\n"
+            + f"SET ROLE {ident(grantor)};\n{sql};\nRESET ROLE;"
         )
 
     # Install extension prerequisites before extension-dependent objects.
