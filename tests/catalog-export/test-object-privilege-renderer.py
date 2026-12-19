@@ -92,6 +92,18 @@ with tempfile.TemporaryDirectory() as temp:
     bad = dict(privileges[1], object_type="unknown")
     render(root, "acl-unknown-object-family", base + [bad], expected=2)
 
+    parameter_records = [x for x in base if x.get("kind") == "parameter_acl"]
+    without_parameter_records = [x for x in base if x.get("kind") != "parameter_acl"]
+    bad_parameter = dict(parameter_records[0], grantor="missing_grantor")
+    render(root, "parameter-acl-unclassified-grantor",
+           without_parameter_records + [bad_parameter], expected=2)
+    bad_parameter = dict(parameter_records[0], privilege="CREATE")
+    render(root, "parameter-acl-unsupported-privilege",
+           without_parameter_records + [bad_parameter], expected=2)
+    bad_parameter = dict(parameter_records[0], grantee="PUBLIC", grantable=True)
+    render(root, "parameter-acl-public-grant-option",
+           without_parameter_records + [bad_parameter], expected=2)
+
 print("object_acl_exact_grantor_and_grant_option_rendering=passed")
 print("schema_table_column_sequence_type_routine_acl_rendering=passed")
 print("object_acl_negative_cases=passed")
