@@ -316,7 +316,9 @@ jobs:
           DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/kp2_catalog_fixture
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
           PGSSLMODE: disable
-        run: python tests/catalog-export/test-snapshot-identity-guard.py
+        run: |
+          set -euo pipefail
+          python tests/catalog-export/test-snapshot-identity-guard.py | tee /tmp/identity-guard-tests.txt
       - name: Extract and deterministically reconcile catalog snapshots
         env:
           DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/kp2_catalog_fixture
@@ -433,7 +435,7 @@ jobs:
             "write_capable_identity=rejected" \
             "partial_output_absence=verified" \
             > /tmp/identity-negative-tests.txt
-          sha256sum /tmp/identity-negative-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log >> /tmp/SHA256SUMS
+          sha256sum /tmp/identity-negative-tests.txt /tmp/identity-guard-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log >> /tmp/SHA256SUMS
           (cd /tmp && sha256sum -c SHA256SUMS)
           sha256sum /tmp/SHA256SUMS > /tmp/SHA256SUMS.sha256
       - name: Upload fixture-only evidence
@@ -452,6 +454,7 @@ jobs:
             /tmp/catalog-aggregate-negative.jsonl
             /tmp/aggregate-refusal.log
             /tmp/identity-negative-tests.txt
+            /tmp/identity-guard-tests.txt
             /tmp/unsafe-bypass.log
             /tmp/unsafe-write.log
             /tmp/SHA256SUMS
