@@ -95,6 +95,14 @@ def topological_order(edges: list[dict]) -> tuple[str, ...]:
         dependent = edge["object_identity"]
         indegree.setdefault(prerequisite, 0)
         indegree.setdefault(dependent, 0)
+        # An extension-owned procedural language and its extension share the
+        # same pg_identify_object identity. Extension installation creates the
+        # language atomically, so this membership edge is not a self-order.
+        if (prerequisite == dependent
+                and edge.get("object_type") == "language"
+                and edge.get("referenced_type") == "extension"
+                and edge.get("dependency_type") == "e"):
+            continue
         if dependent not in adjacency[prerequisite]:
             adjacency[prerequisite].add(dependent)
             indegree[dependent] += 1
@@ -128,7 +136,7 @@ def validate_dependencies(records: list[dict]) -> DependencyPlan:
             raise DependencyContractError(
                 f"dependency record {index}: object_name must be null or non-empty"
             )
-        if ot in {"extension", "access method"} and (not isinstance(on, str) or not on.strip()):
+        if ot in {"extension", "access method", "language"} and (not isinstance(on, str) or not on.strip()):
             raise DependencyContractError(
                 f"dependency record {index}: extension object_name is required"
             )
