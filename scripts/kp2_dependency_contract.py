@@ -39,6 +39,11 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("table", "access method", "n"),
     ("index", "access method", "n"),
     ("access method", "extension", "e"),
+    # Aggregate endpoints are inventoried so the renderer can refuse them
+    # explicitly via unsupported_catalog rather than failing snapshot capture.
+    ("aggregate", "schema", "n"),
+    ("aggregate", "type", "n"),
+    ("aggregate", "function", "n"),
     ("extension", "extension", "n"),
     ("extension", "schema", "n"),
     ("operator", "type", "n"),
