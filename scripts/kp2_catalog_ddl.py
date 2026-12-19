@@ -1502,8 +1502,9 @@ def render(records: list[dict]) -> str:
     # Automatic and internal edges are applied by their owning object statements.
     dependency_evidence = [
         "-- KP2-DEPENDENCY-SCHEDULER global_graph_order=passed",
-        "-- KP2-EXECUTION-ENVELOPES roles=-3 memberships=-2 schemas=-1 default_acl=0 "
-        "catalog_objects=1 attachments=2 object_acl=3 event_triggers=4"
+        "-- KP2-EXECUTION-ENVELOPES roles=-3 memberships=-2 schemas=-1 "
+        "catalog_objects=1 attachments=2 default_acl=2 parameter_acl=3 "
+        "object_acl=3 event_triggers=4"
     ]
     for phase, edges in (
         ("extension_prerequisite", dependency_plan.prerequisite_edges),
