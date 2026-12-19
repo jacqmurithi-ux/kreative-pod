@@ -1066,10 +1066,16 @@ def render(records: list[dict]) -> str:
                 index_rank_by_key[key] = min(index_rank_by_key.get(key, rank), rank)
 
     def constraint_rank(obj: dict) -> tuple[int, int, str, str, str]:
-        rank = constraint_rank_by_key.get((obj["schema"], obj["name"]), 10**9)
+        key = (obj["schema"], obj["name"])
+        # PK/UNIQUE dependencies are often reported against their backing
+        # index identity, not the constraint identity. Fold that DAG rank
+        # into the corresponding ALTER TABLE ADD CONSTRAINT statement.
+        rank = min(
+            constraint_rank_by_key.get(key, 10**9),
+            index_rank_by_key.get(key, 10**9),
+        )
         # Without an explicit catalog edge, unique/primary indexes must exist
-        # before foreign keys can reference them. Keep this safe fallback while
-        # allowing the global DAG rank to take precedence when captured.
+        # before foreign keys can reference them.
         fallback_priority = {"p": 0, "u": 1, "f": 2, "c": 3}.get(obj.get("type"), 9)
         return (rank, fallback_priority, obj["schema"], obj["relation"], obj["name"])
 
