@@ -371,12 +371,20 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("extension-owned access method was checked before its provider extension")
 
     parameter_records = [
-        {"kind":"role","name":"kp_param_owner","managed":False,"superuser":False,"inherit":True,
+        {"kind":"role","name":"kp_param_owner","managed":False,"superuser":True,"inherit":True,
          "create_role":False,"create_database":False,"can_login":False,"replication":False,
          "bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp_param_reader","managed":False,"superuser":False,"inherit":True,
          "create_role":False,"create_database":False,"can_login":False,"replication":False,
          "bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"schema","name":"extensions","owner":"kp_param_owner","acl":"{}"},
+        {"kind":"extension","name":"plan_filter","version":"1.0","schema":"extensions",
+         "owner":"kp_param_owner","relocatable":True},
+        {"kind":"dependency","object_type":"extension","object_schema":None,
+         "object_name":"plan_filter","object_identity":"plan_filter","object_sub_id":0,
+         "referenced_type":"schema","referenced_schema":None,"referenced_name":"extensions",
+         "referenced_identity":"extensions","referenced_sub_id":0,"dependency_type":"n",
+         "object_captured":True,"referenced_captured":True},
         {"kind":"parameter_acl","parameter":"plan_filter.filter_select_only",
          "grantee":"kp_param_reader","grantor":"kp_param_owner","privilege":"SET","grantable":True},
         {"kind":"parameter_acl","parameter":"plan_filter.statement_cost_limit",
@@ -390,6 +398,8 @@ with tempfile.TemporaryDirectory() as tmp:
     if parameter_run.returncode != 0:
         raise SystemExit(f"parameter ACL rendering failed: {parameter_run.stderr!r}")
     parameter_sql = parameter_output.read_text()
+    if parameter_sql.index('CREATE EXTENSION IF NOT EXISTS "plan_filter"') > parameter_sql.index('GRANT SET ON PARAMETER "plan_filter.filter_select_only"'):
+        raise SystemExit("parameter ACL was emitted before its extension prerequisite")
     for token in (
         'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_param_reader" WITH GRANT OPTION GRANTED BY "kp_param_owner";',
         'GRANT ALTER SYSTEM ON PARAMETER "plan_filter.statement_cost_limit" TO PUBLIC GRANTED BY "kp_param_owner";',
