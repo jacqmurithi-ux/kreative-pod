@@ -1268,6 +1268,43 @@ def render(records: list[dict]) -> str:
             mode = {"D": "DISABLE", "R": "ENABLE REPLICA", "A": "ENABLE ALWAYS"}[obj["enabled"]]
             append_owned(f"ALTER TABLE {qname(obj['schema'], obj['table'])} {mode} TRIGGER {ident(obj['name'])}", table_owner, f"trigger state {obj['schema']}.{obj['table']}.{obj['name']}")
 
+    # Preserve comments on supported relation and column families. Other
+    # pg_description/pg_shdescription families are explicitly inventoried as
+    # unsupported by the snapshotter.
+    relation_comment_kinds = {
+        "r": "TABLE", "p": "TABLE", "v": "VIEW",
+        "m": "MATERIALIZED VIEW", "S": "SEQUENCE",
+    }
+    for relation in sorted(by_kind["relation"], key=lambda x: (x.get("schema", ""), x.get("name", ""))):
+        comment = relation.get("comment")
+        if comment is None:
+            continue
+        relkind = relation.get("relkind")
+        command = relation_comment_kinds.get(relkind)
+        if command is None:
+            raise UnsupportedCatalog(
+                f"comment on relation {relation.get('schema')}.{relation.get('name')}: unsupported relkind {relkind!r}"
+            )
+        append_owned(
+            f"COMMENT ON {command} {qname(relation['schema'], relation['name'])} IS {literal(comment)}",
+            relation.get("owner"),
+            f"comment {relation['schema']}.{relation['name']}",
+        )
+    for column in sorted(by_kind["column"], key=lambda x: (x.get("schema", ""), x.get("relation", ""), x.get("ordinal", 0))):
+        comment = column.get("comment")
+        if comment is None:
+            continue
+        relation = relations.get((column.get("schema"), column.get("relation")))
+        if relation is None:
+            raise UnsupportedCatalog(
+                f"column comment {column.get('schema')}.{column.get('relation')}.{column.get('name')}: relation is not captured"
+            )
+        append_owned(
+            f"COMMENT ON COLUMN {qname(column['schema'], column['relation'])}.{ident(column['name'])} IS {literal(comment)}",
+            relation.get("owner"),
+            f"comment {column['schema']}.{column['relation']}.{column['name']}",
+        )
+
     # Resolve the destination database at execution time: source and target names differ.
     for item in by_kind.get("database_acl", []):
         owner = item.get("owner")
@@ -1543,6 +1580,8 @@ def render(records: list[dict]) -> str:
             if label.startswith("trigger state "):
                 parts = label[len("trigger state "):].split(".")
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 71)
+            if label.startswith("comment "):
+                return key(2, rank(label[len("comment "):]), 85)
             if label.startswith("trigger "):
                 parts = label[len("trigger "):].split(".")
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
