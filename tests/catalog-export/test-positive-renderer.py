@@ -477,6 +477,47 @@ with tempfile.TemporaryDirectory() as tmp:
             f"stderr={bad_run.stderr!r}"
         )
 
+    comment_records = [
+        {"kind":"role","name":"kp_comment_owner","managed":True,"superuser":False,
+         "inherit":True,"create_role":False,"create_database":False,"can_login":False,
+         "replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
+        {"kind":"schema","name":"kp_comment_schema","owner":"kp_comment_owner","acl":"{}"},
+        {"kind":"extension","name":"kp_comment_ext","version":"1.0","schema":"kp_comment_schema",
+         "owner":"kp_comment_owner","relocatable":True},
+        {"kind":"access_method","name":"heap","type":"t","handler":"heap_tableam_handler(internal)"},
+        {"kind":"comment","object_type":"schema","name":"kp_comment_schema","description":"schema note"},
+        {"kind":"comment","object_type":"extension","name":"kp_comment_ext","description":"extension note"},
+        {"kind":"comment","object_type":"language","name":"plpgsql","description":"language note"},
+        {"kind":"comment","object_type":"access method","name":"heap","description":"access method note"},
+        {"kind":"comment","object_type":"database","name":"kp_comment_db","description":"database note"},
+        {"kind":"comment","object_type":"role","name":"kp_comment_owner","description":"role note"},
+    ]
+    comment_input = tmp / "comments.jsonl"
+    comment_output = tmp / "comments.sql"
+    comment_input.write_text("\\n".join(json.dumps(x) for x in comment_records) + "\\n")
+    comment_run = subprocess.run([sys.executable, str(renderer), "--input", str(comment_input),
+        "--output", str(comment_output)], text=True, capture_output=True)
+    if comment_run.returncode != 0:
+        raise SystemExit(f"comment DDL generation failed: {comment_run.stderr}")
+    comment_sql = comment_output.read_text()
+    for token in (
+        'COMMENT ON SCHEMA "kp_comment_schema" IS \'schema note\';',
+        'COMMENT ON EXTENSION "kp_comment_ext" IS \'extension note\';',
+        'COMMENT ON LANGUAGE "plpgsql" IS \'language note\';',
+        'COMMENT ON ACCESS METHOD "heap" IS \'access method note\';',
+        'COMMENT ON DATABASE "kp_comment_db" IS \'database note\';',
+        'COMMENT ON ROLE "kp_comment_owner" IS \'role note\';',
+    ):
+        if token not in comment_sql:
+            raise SystemExit(f"comment DDL missing expected statement: {token}")
+    bad_comment_input = tmp / "unsupported-comment.jsonl"
+    bad_comment_input.write_text(json.dumps({"kind":"comment","object_type":"operator",
+        "name":"kp_comment_op","description":"unsupported"}) + "\\n")
+    bad_comment_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_comment_input),
+        "--output", str(tmp / "unsupported-comment.sql")], text=True, capture_output=True)
+    if bad_comment_run.returncode != 2 or "unsupported object family" not in bad_comment_run.stderr:
+        raise SystemExit("unsupported comment object family did not fail closed")
+
     role_records = [
         {"kind":"role","name":"kp2_test_owner","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
         {"kind":"role","name":"kp2_test_reader","managed":True,"superuser":False,"inherit":True,"create_role":False,"create_database":False,"can_login":False,"replication":False,"bypass_rls":False,"connection_limit":-1,"settings":[]},
