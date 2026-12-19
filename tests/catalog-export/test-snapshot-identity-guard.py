@@ -60,6 +60,17 @@ finally:
     admin("DROP ROLE kp_fixture_indirect")
     admin("DROP ROLE kp_fixture_privileged")
 
+# ADMIN OPTION is explicitly outside the source identity contract, even
+# when INHERIT is disabled. The MEMBER guard must reject this membership.
+admin("CREATE ROLE kp_fixture_admin_option NOLOGIN")
+try:
+    admin(f"GRANT kp_fixture_admin_option TO {EXPORTER} WITH ADMIN OPTION")
+    run_snapshot("admin_option_membership", False)
+finally:
+    admin(f"REVOKE ADMIN OPTION FOR kp_fixture_admin_option FROM {EXPORTER}")
+    admin(f"REVOKE kp_fixture_admin_option FROM {EXPORTER}")
+    admin("DROP ROLE kp_fixture_admin_option")
+
 # Effective CREATE on any application schema is outside the extraction contract.
 admin(f"GRANT CREATE ON SCHEMA {SCHEMA} TO {EXPORTER}")
 try:
