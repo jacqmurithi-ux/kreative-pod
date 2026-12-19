@@ -18,9 +18,10 @@ import psycopg
 SQL = r"""
 WITH
 schemas AS (
-  SELECT jsonb_build_object('kind','schema','name',nspname,
-    'owner',pg_get_userbyid(nspowner),'acl',coalesce(nspacl::text,'{}')) AS item
-  FROM pg_namespace
+  SELECT jsonb_build_object('kind','schema','name',n.nspname,
+    'owner',pg_get_userbyid(n.nspowner),'acl',coalesce(nspacl::text,'{}'),
+    'comment',obj_description(n.oid,'pg_namespace')) AS item
+  FROM pg_namespace n
   WHERE nspname !~ '^pg_' AND nspname <> 'information_schema'
     AND nspname NOT IN ('auth','storage')
 ),
@@ -499,8 +500,9 @@ unsupported_catalog AS (
   WHERE d.objsubid=0
     AND obj.type NOT IN ('table','view','materialized view','sequence',
       'schema','language','access method','extension')
-    AND (obj.schema IS NULL OR (obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
-      AND obj.schema NOT IN ('auth','storage')))
+    AND obj.schema IS NOT NULL
+    AND obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
+    AND obj.schema NOT IN ('auth','storage')
     AND NOT EXISTS (SELECT 1 FROM pg_depend dep
       WHERE dep.classid=d.classoid AND dep.objid=d.objoid
         AND dep.refclassid='pg_extension'::regclass AND dep.deptype='e')
