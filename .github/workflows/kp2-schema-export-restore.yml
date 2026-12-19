@@ -486,10 +486,13 @@ jobs:
           test "$aggregate_status" -eq 2
           grep -Fq "DDL generation refused: unsupported catalog family 'aggregate_or_window_routine' at 'kp_fixture.unsupported_sum(integer)': pg_proc.prokind=a" /tmp/aggregate-refusal.log
           test ! -e /tmp/aggregate-should-not-exist.sql
-          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-positive.sql /tmp/catalog-positive-render.log \
+          sha256sum /tmp/snapshot-a.txt /tmp/snapshot-b.txt \
+            /tmp/catalog-a.jsonl /tmp/catalog-positive.sql /tmp/catalog-positive-render.log \
             /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log \
-            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log > /tmp/SHA256SUMS
+            /tmp/catalog-aggregate-negative.jsonl /tmp/aggregate-refusal.log \
+            /tmp/identity-negative-tests.txt /tmp/unsafe-bypass.log /tmp/unsafe-write.log > /tmp/SHA256SUMS
           (cd /tmp && sha256sum -c SHA256SUMS)
+          sha256sum /tmp/SHA256SUMS > /tmp/SHA256SUMS.sha256
       - name: Reject unsafe catalog extraction identities
         env:
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/kp2_catalog_fixture
@@ -541,6 +544,10 @@ jobs:
             /tmp/catalog-aggregate-negative.jsonl
             /tmp/aggregate-refusal.log
             /tmp/identity-negative-tests.txt
+            /tmp/unsafe-bypass.log
+            /tmp/unsafe-write.log
+            /tmp/SHA256SUMS
+            /tmp/SHA256SUMS.sha256
             /tmp/unsafe-bypass.log
             /tmp/unsafe-write.log
             /tmp/SHA256SUMS
