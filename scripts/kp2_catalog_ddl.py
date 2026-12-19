@@ -1075,8 +1075,23 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(f"partition {schema}.{name}: parent is absent or not a partitioned table")
             if not isinstance(bound, str) or not bound.startswith(("FOR VALUES", "DEFAULT")):
                 raise UnsupportedCatalog(f"partition {schema}.{name}: partition bound is missing or unsupported")
+            access_method = rel.get("access_method")
+            if not isinstance(access_method, str) or access_method not in access_method_names:
+                raise UnsupportedCatalog(
+                    f"partition {schema}.{name}: access method {access_method!r} is not captured"
+                )
+            # PARTITION OF uses the session default table access method when
+            # PostgreSQL creates the child storage. Pin the captured method
+            # around this statement so a target's default (e.g. OrioleDB)
+            # cannot silently change the restored partition.
+            partition_sql = (
+                f"SET default_table_access_method = {literal(access_method)};\\n"
+                f"CREATE TABLE {qname(schema, name)} PARTITION OF "
+                f"{qname(parent['schema'], parent['name'])} {bound};\\n"
+                "RESET default_table_access_method;"
+            )
             append_owned(
-                f"CREATE TABLE {qname(schema, name)} PARTITION OF {qname(parent['schema'], parent['name'])} {bound}",
+                partition_sql,
                 rel.get("owner"), f"partition {schema}.{name}"
             )
             continue
