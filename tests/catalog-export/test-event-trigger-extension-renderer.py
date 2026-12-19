@@ -20,6 +20,14 @@ function_owner = {
     "bypass_rls": False, "connection_limit": -1, "settings": [],
 }
 schema = {"kind": "schema", "name": "kp_event", "owner": "kp_event_owner", "acl": "{}"}
+schema_comment = {
+    "kind": "comment", "object_type": "schema", "name": "kp_event",
+    "description": "event trigger fixture schema",
+}
+database_comment = {
+    "kind": "comment", "object_type": "database", "name": "source_database_name",
+    "description": "event trigger fixture database",
+}
 function = {
     "kind": "routine", "schema": "kp_event", "name": "ddl_hook",
     "identity_args": "", "return_type": "event_trigger", "routine_kind": "f",
@@ -81,8 +89,11 @@ with tempfile.TemporaryDirectory() as temp:
         "privilege": "USAGE", "grantable": False,
     }
     sql = render_case(root, "event-trigger-positive",
-        [owner, function_owner, schema, function, event, schema_privilege], tokens=(
+        [owner, function_owner, schema, schema_comment, database_comment, function, event, schema_privilege], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
+        'COMMENT ON SCHEMA "kp_event" IS \'event trigger fixture schema\'',
+        "COMMENT ON DATABASE %I IS %L",
+        "current_database()",
         'CREATE EVENT TRIGGER \"ddl_hook_start\" ON ddl_command_start',
         "WHEN TAG IN (''ALTER TABLE'', ''CREATE TABLE'')",
         'EXECUTE FUNCTION \"kp_event\".\"ddl_hook\"()',
