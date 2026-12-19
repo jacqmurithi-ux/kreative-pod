@@ -115,6 +115,16 @@ for item, expected in zip(extension_families, ("function", "table", "view", "typ
 extension_family_plan = validate_dependencies(extension_families)
 assert extension_family_plan.edge_counts == {"e": 4, "n": 1}
 
+# PostgreSQL 17.11 exposes custom access methods whose handler routine
+# must be created before the access method itself. Preserve this real edge.
+access_method_handler = row(("access method", "function", "n"), "access-method-handler")
+access_method_handler.update(
+    object_name="custom_am", object_identity="custom_am",
+    referenced_name="am_handler", referenced_identity="fixture.am_handler(internal)",
+)
+access_method_plan = validate_dependencies([access_method_handler])
+assert access_method_plan.topological_order.index("fixture.am_handler(internal)") < access_method_plan.topological_order.index("custom_am")
+
 def rejects(records, phrase):
     try:
         validate_dependencies(records)
