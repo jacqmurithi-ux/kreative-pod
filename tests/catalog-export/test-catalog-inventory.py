@@ -13,6 +13,15 @@ b = [json.loads(x) for x in right.read_text().splitlines() if x.strip()]
 if not a or not b:
     raise SystemExit("empty source or restored catalog inventory")
 
+def normalize_guc_array_value(setting):
+    # pg_db_role_setting.setconfig is a text[]; PostgreSQL quotes array
+    # elements containing commas and doubles embedded quotes. Normalize that
+    # array serialization so equivalent GUC values compare semantically.
+    key, separator, value = setting.partition("=")
+    if separator and len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        value = value[1:-1].replace('""', '"')
+    return key + separator + value
+
 def canonical(records):
     normalized = []
     for item in records:
@@ -26,9 +35,13 @@ def canonical(records):
             item["object_name"] = "<fixture_database>"
         elif item.get("kind") == "comment" and item.get("object_type") == "database":
             item["name"] = "<fixture_database>"
+        elif item.get("kind") == "role":
+            item["settings"] = sorted(normalize_guc_array_value(x) for x in item.get("settings", []))
         normalized.append(item)
     return sorted(json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized)
 
+assert normalize_guc_array_value('search_path="public, extensions"') == "search_path=public, extensions"
+assert normalize_guc_array_value('search_path="""$user"", public, auth, extensions"') == 'search_path="$user", public, auth, extensions'
 ca, cb = canonical(a), canonical(b)
 if ca != cb:
     left_set, right_set = set(ca), set(cb)
