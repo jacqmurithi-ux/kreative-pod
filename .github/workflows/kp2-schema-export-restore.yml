@@ -32,17 +32,17 @@ concurrency:
 
 jobs:
   schema-export-restore:
-    if: \${{ github.event_name == 'workflow_dispatch' && inputs.confirm_read_only_source == true && inputs.run_restore == true }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_read_only_source == true && inputs.run_restore == true }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      SOURCE_DATABASE_URL: \${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
+      SOURCE_DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
       RESTORE_IMAGE: supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f
     steps:
       - name: Check out exact workflow commit
         uses: actions/checkout@v4
         with:
-          ref: \${{ github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -67,7 +67,7 @@ jobs:
         id: capture
         shell: bash
         env:
-          DATABASE_URL: \${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.KP_SCHEMA_READONLY_DATABASE_URL }}
           PGSSLMODE: require
         run: |
           set -euo pipefail
@@ -162,11 +162,21 @@ jobs:
               )
           print("target_audit_identity_password_provisioned=target_only")
           PY
-          DATABASE_URL="postgresql://\${TARGET_AUDIT_ROLE}:local_only_kp2_audit_password@127.0.0.1:55439/postgres" \
-            PGSSLMODE=disable \
+          python - <<'PY'
+          import os
+          from urllib.parse import quote
+          role = os.environ["TARGET_AUDIT_ROLE"]
+          dsn = "postgresql://" + quote(role, safe="") + ":local_only_kp2_audit_password@127.0.0.1:55439/postgres"
+          with open("/tmp/kp2-target-audit-dsn", "w") as output:
+              output.write(dsn)
+          os.chmod("/tmp/kp2-target-audit-dsn", 0o600)
+          PY
+          TARGET_DSN="$(cat /tmp/kp2-target-audit-dsn)"
+          DATABASE_URL="$TARGET_DSN" PGSSLMODE=disable \
             python scripts/kp2_catalog_snapshot.py \
               --output kp2-source-recovery-evidence/target-catalog.jsonl \
               2>&1 | tee kp2-source-recovery-evidence/target-snapshot.log
+          rm -f /tmp/kp2-target-audit-dsn
           python scripts/compare_kp2_snapshots.py \
             kp2-source-recovery-evidence/source-catalog.jsonl \
             kp2-source-recovery-evidence/target-catalog.jsonl \
@@ -194,17 +204,20 @@ jobs:
           if docker ps -a --format '{{.Names}}' | grep -qx kp2-source-restore; then
             docker logs kp2-source-restore > kp2-source-recovery-evidence/restore-target-container.log 2>&1 || true
           fi
-          find kp2-source-recovery-evidence -type f ! -name 'SHA256SUMS' ! -name 'SHA256SUMS.sha256' -print0 \
-            | sort -z | xargs -0 -r sha256sum > kp2-source-recovery-evidence/SHA256SUMS
-          if [[ -s kp2-source-recovery-evidence/SHA256SUMS ]]; then
-            (cd kp2-source-recovery-evidence && sha256sum -c SHA256SUMS)
-            (cd kp2-source-recovery-evidence && sha256sum SHA256SUMS > SHA256SUMS.sha256)
-          fi
+          (
+            cd kp2-source-recovery-evidence
+            find . -type f ! -name 'SHA256SUMS' ! -name 'SHA256SUMS.sha256' -print0 \
+              | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            if [[ -s SHA256SUMS ]]; then
+              sha256sum -c SHA256SUMS
+              sha256sum SHA256SUMS > SHA256SUMS.sha256
+            fi
+          )
       - name: Upload restricted KP2 production-derived evidence
         if: always() && hashFiles('kp2-source-recovery-evidence/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: kp2-production-capture-\${{ github.run_id }}-\${{ github.run_attempt }}
+          name: kp2-production-capture-${{ github.run_id }}-${{ github.run_attempt }}
           path: kp2-source-recovery-evidence/
           if-no-files-found: warn
           retention-days: 7
