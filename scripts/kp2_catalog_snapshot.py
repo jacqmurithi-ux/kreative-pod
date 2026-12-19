@@ -254,6 +254,17 @@ database_acl AS (
     'owner',pg_get_userbyid(datdba),'acl',coalesce(datacl::text,'{}')) AS item
   FROM pg_database WHERE datname=current_database()
 ),
+parameter_acls AS (
+  SELECT jsonb_build_object('kind','parameter_acl','parameter',p.parname,
+    'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE gr.rolname END,
+    'grantor',go.rolname,'privilege',a.privilege_type,
+    'grantable',a.is_grantable) AS item
+  FROM pg_parameter_acl p
+  CROSS JOIN LATERAL aclexplode(p.paracl) a
+  LEFT JOIN pg_roles gr ON gr.oid=a.grantee
+  LEFT JOIN pg_roles go ON go.oid=a.grantor
+  WHERE p.paracl IS NOT NULL
+),
 event_triggers AS (
   SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
     'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,
@@ -446,10 +457,6 @@ unsupported_catalog AS (
     'identity',l.oid::text,'reason','large-object metadata and binary contents are not included') AS item
   FROM pg_largeobject_metadata l
   UNION ALL
-  SELECT jsonb_build_object('kind','unsupported_catalog','family','parameter_acl',
-    'identity',p.parname,'reason','parameter ACLs are not yet reconstructed') AS item
-  FROM pg_parameter_acl p
-  UNION ALL
   SELECT jsonb_build_object('kind','unsupported_catalog','family','security_label',
     'identity',pg_identify_object(s.classoid,s.objoid,s.objsubid),
     'reason','security labels are not reconstructed') AS item
@@ -569,6 +576,7 @@ SELECT item FROM (
   UNION ALL SELECT item FROM role_memberships
   UNION ALL SELECT item FROM privileges
   UNION ALL SELECT item FROM default_acls UNION ALL SELECT item FROM database_acl
+  UNION ALL SELECT item FROM parameter_acls
   UNION ALL SELECT item FROM event_triggers
   UNION ALL SELECT item FROM event_trigger_inventory
   UNION ALL SELECT item FROM access_methods
@@ -577,7 +585,7 @@ SELECT item FROM (
   UNION ALL SELECT jsonb_build_object('kind','snapshot_manifest','format_version',1,
     'scope','full_catalog','complete_families',ARRAY['schema','relation','column','constraint','index',
       'routine','trigger','policy','extension','type','sequence','role',
-      'role_membership','privilege','default_acl','database_acl','event_trigger',
+      'role_membership','privilege','default_acl','database_acl','parameter_acl','event_trigger',
       'dependency','unsupported_catalog','access_method']::text[]) AS item
 ) s
 ORDER BY item->>'kind', item::text;
