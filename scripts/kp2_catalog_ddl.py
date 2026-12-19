@@ -948,7 +948,7 @@ def render(records: list[dict]) -> str:
             "IF NOT FOUND OR actual_type IS DISTINCT FROM " + literal(am_type) +
             " OR actual_handler IS DISTINCT FROM " + expected_handler +
             " THEN RAISE EXCEPTION 'access method " + name +
-            " missing, not owned by provider extension, or differs from captured type/handler'; END IF; END $kp2am$;"
+            " missing or differs from captured type/handler or provider extension membership'; END IF; END $kp2am$;"
         )
 
     # Enum and domain types are currently supported; all other type kinds fail.
