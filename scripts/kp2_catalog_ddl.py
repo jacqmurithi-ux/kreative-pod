@@ -494,6 +494,7 @@ def render(records: list[dict]) -> str:
                 )
 
     extension_member_identities = set()
+    extension_member_checks = set()
     extension_member_relations = set()
     extension_member_types = set()
     extension_member_access_methods = set()
@@ -560,16 +561,28 @@ def render(records: list[dict]) -> str:
         family, schema, name = edge.get("object_type"), edge.get("object_schema"), edge.get("object_name")
         if family == "function":
             object_identity = routine_identity(edge.get("object_identity", ""))
-            routine = routines_by_identity.get(object_identity)
-            if routine is None or routine.get("routine_kind") != "f":
-                raise UnsupportedCatalog(
-                    f"extension member {edge.get('object_identity')!r} has no captured function definition"
-                )
-            if routine.get("owner") != extension.get("owner"):
-                raise UnsupportedCatalog(
-                    f"extension member {edge.get('object_identity')!r} owner differs from extension owner"
-                )
+            if not object_identity:
+                raise UnsupportedCatalog("extension member function has no stable identity")
             extension_member_identities.add(object_identity)
+            if object_identity not in extension_member_checks:
+                member_check = (
+                    "DO $kp2extmember$ DECLARE member_oid oid; BEGIN "
+                    "member_oid := to_regprocedure(" + literal(object_identity) + ")::oid; "
+                    "IF member_oid IS NULL THEN RAISE EXCEPTION 'extension member function % is missing', "
+                    + literal(object_identity) + "; END IF; "
+                    "IF NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid=d.refobjid "
+                    "WHERE d.classid='pg_proc'::regclass AND d.objid=member_oid "
+                    "AND d.refclassid='pg_extension'::regclass AND d.deptype='e' "
+                    "AND e.extname=" + literal(extension_name) + ") "
+                    "THEN RAISE EXCEPTION 'function % is not a member of extension %', "
+                    + literal(object_identity) + ", " + literal(extension_name) + "; END IF; "
+                    "END $kp2extmember$;"
+                )
+                statements.append(
+                    "-- KP2-SCHEDULE " + json.dumps(f"extension member {object_identity}", ensure_ascii=False)
+                    + "\n" + member_check
+                )
+                extension_member_checks.add(object_identity)
         elif family == "type":
             type_record = type_records.get((schema, name))
             implicit_array = (
@@ -1452,6 +1465,8 @@ def render(records: list[dict]) -> str:
                 return key(-1, rank(label[len("schema "):]), 10)
             if label.startswith("extension check "):
                 return key(1, rank(label[len("extension check "):]), 21)
+            if label.startswith("extension member "):
+                return key(1, rank(label[len("extension member "):]), 22)
             if label.startswith("extension "):
                 return key(1, rank(label[len("extension "):]), 20)
             if label.startswith("access method "):
