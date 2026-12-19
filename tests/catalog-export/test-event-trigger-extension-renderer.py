@@ -166,6 +166,13 @@ with tempfile.TemporaryDirectory() as temp:
                 "extension pgcrypto", "SET ROLE \"kp_event_owner\""))
     if "CREATE OR REPLACE FUNCTION extensions.digest" in ext_sql:
         raise AssertionError("extension-owned function was independently recreated")
+    extension_create = ext_sql.index('CREATE EXTENSION IF NOT EXISTS "pgcrypto"')
+    extension_check = ext_sql.index('extension check pgcrypto')
+    member_check = ext_sql.index('extension member extensions.digest')
+    if not extension_create < extension_check < member_check:
+        raise AssertionError(
+            "extension creation and metadata verification must precede extension-member verification"
+        )
 
     # Extension-owned tables, views and types are created by the extension
     # package. Their catalog records must be reconciled, not emitted twice.
