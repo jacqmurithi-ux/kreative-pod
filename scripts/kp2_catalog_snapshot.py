@@ -547,6 +547,12 @@ captured_objects AS (
     AND n.nspname NOT IN ('auth','storage')
   UNION ALL
   SELECT 'pg_event_trigger'::regclass, e.oid, 0 FROM pg_event_trigger e
+  UNION ALL
+  -- Extension membership itself is authoritative endpoint evidence for
+  -- extension-owned catalog families that have no standalone KP2 DDL.
+  SELECT d.classid, d.objid, d.objsubid
+  FROM pg_depend d
+  WHERE d.refclassid='pg_extension'::regclass AND d.deptype='e'
 ),
 dependencies AS (
   SELECT jsonb_build_object('kind','dependency',
@@ -563,7 +569,8 @@ dependencies AS (
   CROSS JOIN LATERAL pg_identify_object(d.classid,d.objid,d.objsubid) obj
   CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
   WHERE d.deptype IN ('n','a','i','e')
-    AND (obj.schema IS NOT NULL OR obj.type IN ('event trigger','extension','access method'))
+    AND (obj.schema IS NOT NULL OR obj.type IN ('event trigger','extension','access method')
+      OR (d.deptype='e' AND d.refclassid='pg_extension'::regclass))
     AND (obj.schema IS NULL OR (
       obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
       AND obj.schema NOT IN ('auth','storage')))
