@@ -346,6 +346,29 @@ def render(records: list[dict]) -> str:
     # A partition child depends on its parent; an index/constraint depends on
     # its table; domain constraints are part of the domain's own CREATE TYPE.
     execution_edges = list(dependency_plan.prerequisite_edges + dependency_plan.ordering_edges)
+    # A primary/unique constraint creates its backing index atomically. When an
+    # FK depends on that index, map the index prerequisite back to the owning
+    # constraint statement so the scheduler cannot emit the FK first.
+    index_to_constraint_identity = {}
+    for edge in dependency_plan.internal_edges:
+        if (edge.get("object_type"), edge.get("referenced_type"), edge.get("dependency_type")) == ("index", "table constraint", "i"):
+            index_to_constraint_identity[normalize_identity(edge["object_identity"])] = normalize_identity(edge["referenced_identity"])
+    constraint_identities = {
+        (obj["schema"], obj["name"]): normalize_identity(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
+        for obj in by_kind["constraint"] if obj.get("type") in ("p", "u")
+    }
+    for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
+        if edge.get("object_type") == "table constraint" and edge.get("referenced_type") == "index":
+            index_identity = normalize_identity(edge["referenced_identity"])
+            prerequisite_identity = index_to_constraint_identity.get(index_identity)
+            if prerequisite_identity is None:
+                fallback = constraint_identities.get((edge.get("referenced_schema"), edge.get("referenced_name")))
+                prerequisite_identity = fallback
+            if prerequisite_identity is not None:
+                execution_edges.append({
+                    "object_identity": edge["object_identity"],
+                    "referenced_identity": prerequisite_identity,
+                })
     for edge in dependency_plan.automatic_edges:
         signature = (edge["object_type"], edge["referenced_type"], edge["dependency_type"])
         if signature == ("domain constraint", "type", "a"):
@@ -366,6 +389,9 @@ def render(records: list[dict]) -> str:
         normalized = normalize_identity(identity)
         topological_rank[normalized] = position
         topological_rank[routine_identity(normalized)] = position
+    for index_identity, constraint_identity in index_to_constraint_identity.items():
+        if constraint_identity in topological_rank:
+            topological_rank[index_identity] = topological_rank[constraint_identity]
 
     deferred_domain_identities = {
         normalize_identity(edge["object_identity"])
