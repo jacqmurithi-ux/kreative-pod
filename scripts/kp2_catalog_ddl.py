@@ -1396,6 +1396,7 @@ def render(records: list[dict]) -> str:
                 return key(2, rank(label[len("event trigger state "):]), 100)
             if label.startswith("event trigger "):
                 return key(1, rank(label[len("event trigger "):]), 100)
+            raise UnsupportedCatalog(f"unknown internal statement schedule label {label!r}")
 
         sql = statement.lstrip()
         if sql.startswith("DO $kp2eventset$") or sql.startswith("DO $kp2eventdisable$"):
