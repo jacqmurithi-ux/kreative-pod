@@ -113,6 +113,21 @@ base.extend([
      "type": "p", "definition": "PRIMARY KEY (id)", "validated": True},
     {"kind": "constraint", "schema": "kp_adv", "relation": "jobs", "name": "jobs_owner_id_fkey",
      "type": "f", "definition": "FOREIGN KEY (owner_id) REFERENCES kp_adv.owners(id)", "validated": True},
+    {"kind": "column", "schema": "kp_adv", "relation": "jobs", "ordinal": 3,
+     "name": "quantity", "type": "kp_adv.defaulted_label", "not_null": False,
+     "default": None, "identity": "", "generated": "", "acl": "{}"},
+    {"kind": "relation", "schema": "kp_adv", "name": "jobs_view", "owner": "kp_adv_owner",
+     "relkind": "v", "view_definition": " SELECT id FROM kp_adv.jobs", "acl": "{}"},
+    {"kind": "dependency", "object_type": "table column", "object_schema": "kp_adv",
+     "object_name": "jobs", "object_identity": "kp_adv.jobs.quantity", "object_sub_id": 3,
+     "referenced_type": "type", "referenced_schema": "kp_adv", "referenced_name": "defaulted_label",
+     "referenced_identity": "kp_adv.defaulted_label", "referenced_sub_id": 0,
+     "dependency_type": "n", "object_captured": True, "referenced_captured": True},
+    {"kind": "dependency", "object_type": "view", "object_schema": "kp_adv",
+     "object_name": "jobs_view", "object_identity": "kp_adv.jobs_view", "object_sub_id": 0,
+     "referenced_type": "table column", "referenced_schema": "kp_adv", "referenced_name": "jobs",
+     "referenced_identity": "kp_adv.jobs.id", "referenced_sub_id": 1,
+     "dependency_type": "n", "object_captured": True, "referenced_captured": True},
     {"kind": "dependency", "object_type": "table constraint", "object_schema": "kp_adv",
      "object_name": None, "object_identity": "jobs_owner_id_fkey on kp_adv.jobs", "object_sub_id": 0,
      "referenced_type": "index", "referenced_schema": "kp_adv", "referenced_name": "owners_pk_idx",
@@ -178,6 +193,12 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("materialized view was emitted before its referenced table")
     if sql.index(parent_ddl) > sql.index(partition_ddl):
         raise AssertionError("partition statement scheduler emitted child before its parent")
+    jobs_ddl = 'CREATE TABLE "kp_adv"."jobs"'
+    jobs_view_ddl = 'CREATE VIEW "kp_adv"."jobs_view"'
+    if sql.index(jobs_ddl) > sql.index(jobs_view_ddl):
+        raise AssertionError(
+            "view was emitted before atomic table DDL completed all column prerequisites"
+        )
     pk_index = sql.index('ADD CONSTRAINT "owners_pkey"')
     fk_index = sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"')
     if pk_index > fk_index:
