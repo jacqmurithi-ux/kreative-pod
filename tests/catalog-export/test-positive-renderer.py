@@ -414,7 +414,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if parameter_sql.index('CREATE EXTENSION IF NOT EXISTS "plan_filter"') > parameter_sql.index('GRANT SET ON PARAMETER "plan_filter"."filter_select_only"'):
         raise SystemExit("parameter ACL was emitted before its extension prerequisite")
     for token in (
-        'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_param_reader" WITH GRANT OPTION GRANTED BY "kp_param_owner";',
+        'GRANT SET ON PARAMETER "plan_filter"."filter_select_only" TO "kp_param_reader" WITH GRANT OPTION GRANTED BY "kp_param_owner";',
         'GRANT ALTER SYSTEM ON PARAMETER "plan_filter"."statement_cost_limit" TO PUBLIC GRANTED BY "kp_param_owner";',
     ):
         if token not in parameter_sql:
