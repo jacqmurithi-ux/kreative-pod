@@ -1,91 +1,132 @@
-# Independent PostgreSQL 17.11 cluster restore rehearsal — 2026-12-19
+# Independent PostgreSQL 17.11 custom DDL restore rehearsal — 2026-12-19
 
 ## Result
 
-**PASS — independent-cluster synthetic catalog capture and reconciliation. This is not production recovery certification and does not prove the custom DDL renderer can reconstruct the complete inventory.**
+<badge>PASS — synthetic custom-KP2 restore and complete fixture-catalog reconciliation across independent PostgreSQL 17.11 clusters.</badge>
+
+This supersedes the earlier 290-record native-dump rehearsal documented in the previous version of this file. The latest run exercised the KP2 renderer and generated DDL; it did not use `pg_dump` or `pg_restore`.
 
 - Repository: `jacqmurithi-ux/kreative-pod`
-- Tested commit: `504b51b273aef176f0180ec0763fd72e871878ee`
+- Tested commit: `df6103d90274aed545fdca855c7212f2f7f34f78`
 - PR #15: Draft, open, unmerged
-- Workflow: [Run #50395183648](https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/50394923552)
-- PostgreSQL image: `supabase/postgres@sha256:811d24b35354f7ec9384db1042ff33c33dd51e4ce9af79496c6d6ceef4029a6f`
-- Both independent clusters reported PostgreSQL `170011` (17.11).
-- Artifact: `kp2-independent-cluster-evidence` (artifact ID `17270945226`)
-- Artifact SHA-256: `d4c286f6957052dcfdb8ef4a6c65692d421220469fadaf844106e3da914c1a08`
+- Independent-cluster push run #780: https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/50424590389
+- Independent-cluster PR run #779: https://github.com/jacqmurithi-ux/kreative-pod/actions/runs/50424584102
+- Both runs: **success**
+- Artifact: `kp2-independent-cluster-evidence` (artifact ID `17283286422`)
+- Artifact ZIP SHA-256: `6060252cc0021aa65d1853795de20fa35cd837c5bf3e37e23ea7cd4fb20a4251`
+- Overall evidence manifest: 30 entries, all present and hash-matching
+- Overall manifest SHA-256: `0f79858b9ae10bc70427b798f20dcef7b359a1baec63326e80bbf9ae867a0164`
+- Manifest self-hash file: `KP2-INDEPENDENT-SHA256SUMS.sha256`
+- Role-membership, default-ACL and event-extension sub-manifests: all verified
+
+Both clusters used PostgreSQL 17.11. The source and target were separate containers with independent data directories and independent databases.
 
 ## Rehearsal sequence
 
-1. Started two independent Supabase PostgreSQL 17.11 containers with separate data directories and database clusters.
-2. Created the synthetic source fixture in the source cluster only.
-3. Exported cluster-role DDL using `pg_dumpall --roles-only --no-role-passwords`, filtered to the synthetic `kp_inventory_*` roles so pre-existing Supabase system roles were not recreated on the target.
-4. Applied those synthetic role and membership statements to the target cluster.
-5. Created the target database independently.
-6. Exported the source schema using native `pg_dump --schema-only --format=custom`.
-7. Restored it into the target cluster using `pg_restore --exit-on-error`.
-8. Refreshed the target materialized view and granted the synthetic snapshot login CONNECT on the target database as test-harness setup.
-9. Captured source and target catalogs independently using the guarded snapshotter.
-10. Compared canonical inventories and verified the SHA-256 manifest.
+1. Started independent source and target PostgreSQL 17.11 clusters.
+2. Created the synthetic inventory in the source cluster.
+3. Rendered role and grantor-aware membership DDL; applied it to the independent target and reconciled the exact membership records.
+4. Rendered and applied structured default-ACL DDL; reconciled source and target records.
+5. Rendered and applied extension/event-trigger DDL on independent clusters, including the injected-failure rollback test.
+6. Captured the source catalog with the guarded KP2 snapshotter.
+7. Generated the inventory restore SQL with `scripts/kp2_catalog_ddl.py`.
+8. Applied that generated SQL to the independent target using `psql` with error-stop enabled.
+9. Recaptured the target catalog independently.
+10. Compared the complete canonical source and target inventories and verified the evidence manifests.
 
-No production credentials or production database were used.
+The workflow contains no `pg_dump` or `pg_restore` invocation. The restored inventory was produced by KP2-generated DDL.
 
-## Reconciliation result
+## Complete catalog reconciliation
 
-- Source catalog records: **290**
-- Target catalog records: **290**
-- Canonical source/target inventory equality: **PASS**
-- Canonical inventory SHA-256: `32e0e87507f9042984ae1ac60b08de0bfd889890ebe4c27c3750a95aa6613c83`
-- SHA-256 manifest verification: **PASS** (all five listed evidence files verified)
+- Source records: **357**
+- Target records: **357**
+- Source dependencies: **141**
+- Target dependencies: **141**
+- Canonical source-only records: **0**
+- Canonical target-only records: **0**
+- Canonical inventory SHA-256: `b6437c4206dde0619e8fbce241471692081e995ba1e364b9cdfd1c56c471de49`
+- Full catalog equality: **PASS**
 
-The 290 records cover 18 catalog kinds:
+The source and target raw JSONL file hashes differ because the test databases have different names and PostgreSQL serializes some role GUC text-array values differently. The test normalizes only those representation differences; it does not normalize ownership, ACLs, grantors, role attributes, memberships, dependency identities or object definitions. I independently recomputed the canonical digest from the downloaded source artifact and confirmed it matches the stored digest. The canonicalized record multisets have zero differences.
+
+Catalog record counts:
 
 | Catalog kind | Records |
 |---|---:|
-| dependency | 126 |
-| routine | 38 |
+| dependency | 141 |
+| routine | 39 |
+| role | 36 |
 | column | 33 |
+| privilege | 26 |
 | role_membership | 23 |
-| privilege | 20 |
-| role | 18 |
+| comment | 16 |
 | relation | 8 |
+| parameter_acl | 6 |
 | constraint | 5 |
 | index | 4 |
+| type | 4 |
 | schema | 3 |
-| type | 3 |
+| access_method | 2 |
 | extension | 2 |
 | sequence | 2 |
 | database_acl | 1 |
 | default_acl | 1 |
 | event_trigger | 1 |
+| event_trigger_inventory | 1 |
 | policy | 1 |
+| snapshot_manifest | 1 |
 | trigger | 1 |
 
-The fixture specifically retained the delegated membership chain: `supabase_admin` granted the reader role to the fixture owner with ADMIN OPTION, and the non-superuser fixture owner granted that role to the fixture member with explicit INHERIT and SET options. The source and target inventories preserved those grantor and option fields.
+The reconciliation also explicitly checks ownership, ACLs, grantors, memberships, default ACLs, extensions, event triggers, partitions and dependency records.
 
-The extension inventory includes `pgcrypto` version `1.3` in the `extensions` schema and its extension dependency records. The schema restore also recreated the extension in the target cluster.
+## Renderer execution-order defects resolved by this rehearsal
 
-## Important scope qualifications
+The actual SQL and execution logs exposed and drove fixes for these issues:
 
-This was a native PostgreSQL `pg_dumpall`/ `pg_dump`/ `pg_restore` rehearsal across independent clusters. It verifies that the synthetic roles, membership metadata, schema objects, extension and catalog inventory can be transferred and reconciled in the two-cluster environment. **It does not demonstrate that the custom KP2 DDL renderer can yet generate this complete restore.** The full-inventory renderer continues to refuse unsupported records.
+- Extension-owned access-method checks now follow their provider extension, and ordinary dependents of extension members are ordered after `CREATE EXTENSION`.
+- View and materialized-view rewrite dependencies are captured and scheduled against the owning relation's effective DDL rank.
+- Table constraints and indexes are delayed until their owning table has been created.
+- Enum, domain and composite-type labels are resolved to stable catalog identities before scheduling.
+- Serial sequences are created before table defaults reference them; sequence ownership is applied after the table exists.
+- Schema USAGE grants required by object owners are applied before dependent DDL.
+- Column-default dependencies on functions and sequences are captured from `pg_attrdef`.
+- Materialized views preserve their captured access method and strip a trailing definition terminator before the population clause.
+- Partition creation pins the captured table access method for the partition statement, then resets the session setting.
 
-The target uses the same pinned Supabase image, so platform-predefined roles and extensions start from the same image baseline. Only synthetic `kp_inventory_*` role definitions and memberships are transferred from source; existing platform roles are not dropped or recreated.
+The generated SQL was inspected for the inventory's key prerequisite order: extension/type/sequence/schema prerequisites before dependent tables; table before its constraints, indexes and views; and captured access method around partition creation.
 
-The snapshot login's CONNECT privilege on the target database was explicitly granted by the test harness after database creation. Therefore this run compares database ACL metadata but does not prove that the custom exporter reconstructs every database ACL. The database-level ACL renderer remains a separate acceptance item.
+## Artifact and log verification
 
-The rehearsal is metadata-only. It does not restore customer/application rows, sequence runtime values, secrets, password verifiers or production data.
+The downloaded artifact contains the generated inventory SQL, renderer log, complete source and target JSONL captures, canonical digest, reconciliation output, and both cluster logs. The overall 30-entry SHA-256 manifest verifies every uploaded file other than the manifest and its separate self-hash file. The self-hash matches the actual manifest bytes.
 
-## Remaining engineering gates
+All three component manifests also verify:
 
-- Implement custom DDL reconstruction for ownership, object grants and grantors, role attributes/memberships, default ACLs, database ACLs, extensions and all supported dependencies.
-- Move database ACL creation into the restore plan and verify exact grantor semantics rather than relying on test-harness setup.
-- Reconcile extension installation, schema, owner and member objects, including extension versions and dependencies.
-- Add explicit tests for unsupported production families and fail-closed behavior.
-- Rehearse the custom exporter—not only native PostgreSQL dump/restore—across two independent clusters.
-- Complete a full production baseline only after the separate production identity gate is satisfied.
+- Role membership: expected and actual canonical hashes match; grantor precondition evidence is present.
+- Default ACL: expected, source actual and target actual hashes match.
+- Event/extension restore: source and target actual hashes match.
 
-## Production boundary
+The cluster logs were inspected. They contain:
+- A Supabase-image startup probe where the `pg_net` worker attempted to connect as the absent `postgres` role and exited during startup; both databases subsequently became ready and the workflow completed.
+- The expected PgBouncer authentication warning from the image's auth function.
+- The target-side `SELECT 1/0` error used deliberately to inject a failure into the event-trigger restore transaction. The rollback assertion passed and the target contained none of the partial extension/schema/event-trigger objects.
 
-- No production credentials used.
-- No production extraction.
-- No production schema changes, grants, migrations or replay.
-- PR #15 remains Draft and unmerged.
-- Overall production recovery gate remains **NOT PASSED**.
+These log entries are recorded rather than silently discarded; none represents a failed inventory restore.
+
+## Historical baseline preservation
+
+The previously retained **330-record canonical baseline** remains a separate historical reference:
+
+- Record count: **330**
+- SHA-256: `0e76b64d5150455d31d8a21a4dd981273cd391c6cf263390233b8aa5b50a429b`
+
+This rehearsal's 357-record/141-dependency inventory is an expanded synthetic acceptance fixture. It does **not** replace or relabel the 330-record baseline, and this run did not recompute that historical baseline.
+
+## Scope and production boundary
+
+This is a successful synthetic custom-DDL acceptance rehearsal. It is not a production restore or certification of the production Supabase catalog. No production credentials were used; no production extraction, migration, grant, schema change or replay was performed.
+
+- PR #15 remains Draft, open and unmerged.
+- Production Supabase remains untouched.
+- The production recovery gate remains **NOT PASSED** until the separately controlled production baseline, production object-family coverage and production-specific ACL/ownership/dependency evidence are complete and independently reviewed.
+
+The next acceptance action is to preserve this evidence on the PR and conduct a full review of the production-baseline coverage and release checklist before any production extraction or change.
