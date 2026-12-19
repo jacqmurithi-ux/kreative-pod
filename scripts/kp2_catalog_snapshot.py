@@ -488,7 +488,7 @@ captured_objects AS (
   FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
-    AND c.relkind IN ('r','p','v','m','S','f','i','c')
+    AND c.relkind IN ('r','p','v','m','S','f','i','I','c')
   UNION ALL
   SELECT 'pg_class'::regclass, a.attrelid, a.attnum
   FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
