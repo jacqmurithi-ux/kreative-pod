@@ -755,7 +755,13 @@ def render(records: list[dict]) -> str:
 
     for item in by_kind.get("privilege", []):
         if item.get("object_type") == "schema":
-            statements.append(render_object_privilege(item))
+            schema_name = item.get("object_name")
+            if not isinstance(schema_name, str) or not schema_name:
+                raise UnsupportedCatalog("schema privilege: schema identity is missing")
+            statements.append(
+                "-- KP2-SCHEDULE " + json.dumps(f"schema privilege {schema_name}", ensure_ascii=False)
+                + "\n" + render_object_privilege(item)
+            )
 
     # Install extension prerequisites before extension-dependent objects.
     extension_records = by_kind["extension"]
@@ -1650,6 +1656,8 @@ def render(records: list[dict]) -> str:
                 return key(-2, 0, 1)
             if label.startswith("schema "):
                 return key(-1, rank(label[len("schema "):]), 10)
+            if label.startswith("schema privilege "):
+                return key(0, rank(label[len("schema privilege "):]), 15)
             if label.startswith("extension check "):
                 return key(1, rank(label[len("extension check "):]), 21)
             if label.startswith("extension member "):
