@@ -1281,9 +1281,14 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(
                     f"materialized view {obj['schema']}.{obj['name']}: definition/populated state missing"
                 )
+            access_method = obj.get("access_method")
+            if not isinstance(access_method, str) or not access_method:
+                raise UnsupportedCatalog(
+                    f"materialized view {obj['schema']}.{obj['name']}: access method missing"
+                )
             population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
             append_owned(
-                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} AS\n{definition}\n{population}",
+                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} USING {ident(access_method)} AS\n{definition}\n{population}",
                 obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}"
             )
 
