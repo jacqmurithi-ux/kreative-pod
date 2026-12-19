@@ -60,13 +60,29 @@ The 2026-12-19 production session/privilege evidence records:
 
 Therefore the production extraction identity is **not certified**. Do not weaken the checks, reuse the unsuitable role, grant new privileges, or claim that a read-only connector session was established.
 
-## 4. Production baseline export/reconciliation — not yet run
+## 4. KP2-only protected capture and isolated restore — implemented; production dispatch pending
 
-The current workflow `.github/workflows/kp2-schema-export-restore.yml` has a protected `schema-export-restore` job requiring explicit manual-dispatch inputs and the protected `KP_SCHEMA_READONLY_DATABASE_URL` secret. On PR-triggered run #411, the synthetic `catalog-fixture` job passed, but `schema-export-restore` was skipped because the run was a pull-request event and the explicit manual-dispatch confirmation inputs were absent.
+On PR branch `feat/catalog-schema-exporter-fixture`, commit `ad09ecb58024ef1b1d98af992b32243bc1bd9dc6`, the protected job has been replaced with a KP2-only path. It no longer calls `pg_dump` or `pg_restore`.
 
-The workflow's protected job currently uses `pg_dump --schema-only` / `pg_restore` for its baseline rehearsal. It is not evidence that the production KP2 snapshotter and custom DDL renderer have been run against production. The successful KP2-generated-DDL independent-cluster test is a separate synthetic acceptance gate.
+The protected job now:
+- Uses `scripts/kp2_catalog_snapshot.py` against the configured source credential and writes deterministic JSONL only after all preflight checks pass.
+- Requires exact PostgreSQL 17.11 (`server_version_num=170011`), a direct LOGIN identity, no privileged role attributes, no direct or inherited role memberships, no `pg_read_all_data`/`pg_write_all_data`, no effective table/sequence write privileges, no table REFERENCES/TRIGGER/MAINTAIN privileges, and no schema/database CREATE privileges. Catalog reads run in a read-only transaction; stale/partial output is removed and the final JSONL is atomically replaced.
+- Sends the source JSONL through `scripts/kp2_catalog_ddl.py`. A renderer refusal is retained as evidence and prevents any restore attempt.
+- Executes only KP2-generated SQL against a disposable, digest-pinned Supabase PostgreSQL 17.11 container.
+- Reuses the captured source login identity only inside the isolated target for target recapture; its target-only password is not written to the source or artifact.
+- Recaptures the target with the same KP2 snapshotter and compares complete canonical JSONL records with `scripts/compare_kp2_snapshots.py`. Only the current database name and role-setting array serialization are normalized; other captured fields remain exact.
+- Uploads restricted source/renderer/restore/reconciliation evidence and SHA-256 manifests, including a checksum of the manifest itself. No production DDL, DML, grants, revokes, role changes, or schema changes are performed.
 
-No production source artifact, source/target production catalog diff, or production-derived SHA-256 manifest is attached to run #411. Do not infer otherwise from its green overall status.
+The synthetic GitHub Actions checks on the current head passed:
+- Protected workflow PR run #50445845984: overall success; the protected `schema-export-restore` job was correctly skipped for a pull-request event; strict identity fixture and catalog fixture passed. Artifact ID `17292468493`.
+- Independent-cluster run #50445845993: success; 357 source and 357 target records; full canonical comparison passed; SHA-256 `b6437c4206dde0619e8fbce241471692081e995ba1e364b9cdfd1c56c471de49`. Artifact ID `17292706403`.
+- Positive/negative DDL round-trip run #50445845970: success. Artifact ID `17291688784`.
+
+The identity negative tests specifically rejected inherited role membership, schema CREATE, table TRIGGER, table MAINTAIN, and database CREATE privileges; the clean PostgreSQL 17.11 fixture snapshot passed. The test output and its checksum are included in the fixture artifact.
+
+**Production capture has not yet been dispatched.** A green PR workflow does not execute the protected job. The manual workflow dispatch must select branch `feat/catalog-schema-exporter-fixture` and explicitly set both `confirm_read_only_source=true` and `run_restore=true` (both default to false). The configured `KP_SCHEMA_READONLY_DATABASE_URL` secret is used without exposing its value. If the source identity fails any check, stop; do not grant privileges or weaken the guard.
+
+No production source JSONL, production renderer output, production restore, production source/target diff, or production-derived SHA-256 manifest exists yet. Production baseline certification therefore remains BLOCKED and production replay remains NO-GO.
 
 ## 5. Remaining release requirements
 
@@ -86,11 +102,12 @@ Known live-schema conflict checks remain mandatory: `private.kp_marketplace_admi
 
 ## 6. Next safe execution sequence
 
-1. Preserve the successful synthetic recovery evidence and its manifests unchanged.
-2. Resolve the production identity gate without changing production grants or role attributes. Use an independently authenticated, already-authorized read-only credential; otherwise stop and request the appropriate authorized credential/session.
-3. Once that identity is proven, capture the complete production baseline as immutable machine-readable evidence. The current connector-as-postgres notes are not a substitute.
-4. Reconcile the raw production baseline against the existing 2026-12-15–19 evidence, explicitly recording which older notes are confirmed, superseded, incomplete or conflicting.
-5. Produce a production-specific coverage matrix and canonical source manifest; only then compute the candidate delta and prepare a reviewed rollback/replay plan.
+1. Preserve the successful synthetic recovery evidence and manifests unchanged.
+2. Manually dispatch the protected workflow from branch `feat/catalog-schema-exporter-fixture`, explicitly confirming the read-only source credential and isolated restore. Do not paste the secret into chat.
+3. Inspect the actual production-derived artifact: source identity/version preflight, complete JSONL, KP2 renderer output or refusal, isolated target restore log, target JSONL, full canonical reconciliation, and every SHA-256 check. A renderer refusal is a valid fail-closed stop, not a successful restore.
+4. If capture and isolated restore pass, reconcile the raw production baseline against the existing 2026-12-15–19 evidence, recording which older notes are confirmed, superseded, incomplete or conflicting.
+5. Complete exact public/private function source and effective EXECUTE coverage, full marketplace dependency closure, extension ownership/version/member reconciliation, and live object/namespace reconciliation.
+6. Only then produce the production-specific candidate delta and a reviewed rollback/replay plan. Production replay still requires a separate explicit authorization.
 
 ## Safety decision
 
