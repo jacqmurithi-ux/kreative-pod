@@ -116,14 +116,18 @@ def topological_order(edges: list[dict]) -> tuple[str, ...]:
     # extension-owned handlers/access methods (extension -> handler -> access
     # method -> extension). Keep every edge in the evidence plan, but do not
     # turn an extension-member object's dependencies into standalone DDL order.
-    extension_members = {
-        edge["object_identity"] for edge in edges
+    extension_member_providers = {
+        edge["object_identity"]: edge["referenced_identity"] for edge in edges
         if edge.get("dependency_type") == "e"
         and edge.get("referenced_type") == "extension"
     }
+    extension_members = set(extension_member_providers)
     for edge in edges:
         prerequisite = edge["referenced_identity"]
         dependent = edge["object_identity"]
+        # A normal dependent object that references an extension-owned member
+        # depends on CREATE EXTENSION, not on a standalone member DDL statement.
+        prerequisite = extension_member_providers.get(prerequisite, prerequisite)
         indegree.setdefault(prerequisite, 0)
         indegree.setdefault(dependent, 0)
         if dependent in extension_members:
