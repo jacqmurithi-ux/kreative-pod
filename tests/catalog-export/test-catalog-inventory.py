@@ -24,6 +24,8 @@ def canonical(records):
             item["name"] = "<fixture_database>"
         elif item.get("kind") == "privilege" and item.get("object_type") == "database":
             item["object_name"] = "<fixture_database>"
+        elif item.get("kind") == "comment" and item.get("object_type") == "database":
+            item["name"] = "<fixture_database>"
         normalized.append(item)
     return sorted(json.dumps(x, sort_keys=True, separators=(",", ":")) for x in normalized)
 
@@ -76,7 +78,8 @@ one("comment", object_type="schema", name="public")
 one("comment", object_type="language", name="plpgsql")
 one("comment", object_type="access method", name="brin")
 one("comment", object_type="extension", name="pgcrypto")
-one("comment", object_type="database", name="postgres")
+database_record = one("database_acl", owner="supabase_admin")
+one("comment", object_type="database", name=database_record["name"])
 one("dependency", object_schema="extensions", referenced_type="extension",
     referenced_name="pgcrypto", dependency_type="e")
 one("dependency", object_schema="kp_inventory", object_name="jobs")
