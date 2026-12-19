@@ -13,9 +13,18 @@ role = {
     "create_database": False, "can_login": False, "replication": False,
     "bypass_rls": False, "connection_limit": -1, "settings": [],
 }
+reader_role = {
+    "kind": "role", "name": "kp_adv_reader", "managed": True,
+    "superuser": False, "inherit": True, "create_role": False,
+    "create_database": False, "can_login": False, "replication": False,
+    "bypass_rls": False, "connection_limit": -1, "settings": [],
+}
 base = [
     role,
+    reader_role,
     {"kind": "schema", "name": "kp_adv", "owner": "kp_adv_owner", "acl": "{}"},
+    {"kind": "privilege", "object_type": "schema", "schema": "kp_adv", "object_name": "kp_adv",
+     "grantee": "kp_adv_reader", "grantor": "kp_adv_owner", "privilege": "USAGE", "grantable": False},
     {"kind": "access_method", "name": "heap", "type": "t", "handler": "heap_tableam_handler(internal)"},
     {"kind": "type", "schema": "kp_adv", "name": "job_label", "owner": "kp_adv_owner",
      "type_kind": "c", "acl": "{}",
@@ -217,6 +226,9 @@ with tempfile.TemporaryDirectory() as temp:
     jobs_view_ddl = 'CREATE VIEW "kp_adv"."jobs_view"'
     if sql.index(domain_ddl) > sql.index(jobs_ddl):
         raise AssertionError("domain type was emitted after a table that uses it")
+    schema_usage = 'GRANT USAGE ON SCHEMA "kp_adv" TO "kp_adv_reader" GRANTED BY "kp_adv_owner"'
+    if sql.index(schema_usage) > sql.index(jobs_ddl):
+        raise AssertionError("schema USAGE prerequisite was granted after dependent table DDL")
     if sql.index(jobs_ddl) > sql.index(jobs_view_ddl):
         raise AssertionError(
             "view was emitted before atomic table DDL completed all column prerequisites"
