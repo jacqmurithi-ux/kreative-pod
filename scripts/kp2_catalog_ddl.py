@@ -1351,7 +1351,7 @@ def render(records: list[dict]) -> str:
             " OR actual_owner IS DISTINCT FROM " + literal(owner) +
             " OR actual_function_schema IS DISTINCT FROM " + literal(function_schema) +
             " OR actual_function_name IS DISTINCT FROM " + literal(function_name) +
-            " OR actual_function_args IS DISTINCT FROM " + literal(function_identity_args) +
+            " OR actual_function_args IS DISTINCT FROM " + literal(function_args) +
             " THEN EXECUTE format('DROP EVENT TRIGGER %I'," + literal(name) + "); "
             "ELSE needs_create := false; END IF; END IF; "
             "IF needs_create THEN EXECUTE " + literal(create) + "; END IF; "
