@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory() as temp:
         [owner, function_owner, schema, function, event, schema_privilege], tokens=(
         'CREATE OR REPLACE FUNCTION kp_event.ddl_hook() RETURNS event_trigger',
         'CREATE EVENT TRIGGER \"ddl_hook_start\" ON ddl_command_start',
-        "WHEN TAG IN (''CREATE TABLE'', ''ALTER TABLE'')",
+        "WHEN TAG IN (''ALTER TABLE'', ''CREATE TABLE'')",
         'EXECUTE FUNCTION \"kp_event\".\"ddl_hook\"()',
         'SET ROLE "kp_event_owner"',
         'ALTER ROLE "kp_event_owner" SET "search_path" TO \'kp_event, public\';',
