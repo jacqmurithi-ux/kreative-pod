@@ -438,7 +438,7 @@ jobs:
                   "family": "synthetic_negative_guard",
                   "identity": "kp_fixture.unsupported",
                   "reason": "negative fail-closed renderer regression",
-              }, sort_keys=True, separators=(",", ":")) + "\\n")
+              }, sort_keys=True, separators=(",", ":")) + "\n")
           PY
           if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-negative.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
             echo "::error::DDL renderer accepted a deliberately unsupported catalog family."
