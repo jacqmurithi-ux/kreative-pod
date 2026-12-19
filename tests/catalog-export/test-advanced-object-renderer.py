@@ -69,6 +69,23 @@ base = [
      "name": "doubled", "type": "integer", "not_null": False, "default": "base * 2",
      "identity": "", "generated": "s", "acl": "{}"},
 ]
+# A domain default can depend on a user function. The emitted DDL must
+# follow the catalog DAG, even though domain types normally have an earlier
+# fallback family phase than routines.
+base.extend([
+    {"kind": "routine", "schema": "kp_adv", "name": "domain_default", "identity_args": "",
+     "return_type": "text", "routine_kind": "f",
+     "definition": "CREATE OR REPLACE FUNCTION kp_adv.domain_default() RETURNS text LANGUAGE sql IMMUTABLE AS $kp$ SELECT 'domain-default'::text $kp$",
+     "owner": "kp_adv_owner", "acl": "{}"},
+    {"kind": "type", "schema": "kp_adv", "name": "defaulted_label", "owner": "kp_adv_owner",
+     "type_kind": "d", "definition": {"base": "text", "default": "kp_adv.domain_default()",
+     "not_null": False, "domain_constraints": []}, "acl": "{}"},
+    {"kind": "dependency", "object_type": "type", "object_schema": "kp_adv",
+     "object_name": "defaulted_label", "object_identity": "kp_adv.defaulted_label", "object_sub_id": 0,
+     "referenced_type": "function", "referenced_schema": "kp_adv", "referenced_name": "domain_default",
+     "referenced_identity": "kp_adv.domain_default()", "referenced_sub_id": 0,
+     "dependency_type": "n", "object_captured": True, "referenced_captured": True},
+])
 # A foreign key's referenced unique/primary-key index is a prerequisite.
 # The renderer must map that index identity back to its atomic constraint DDL.
 base.extend([
@@ -129,6 +146,8 @@ with tempfile.TemporaryDirectory() as temp:
     for token in required:
         if token not in sql:
             raise AssertionError(f"advanced renderer output missing {token!r}")
+    if sql.index("CREATE OR REPLACE FUNCTION kp_adv.domain_default()") > sql.index('CREATE DOMAIN "kp_adv"."defaulted_label"'):
+        raise AssertionError("domain was emitted before its function prerequisite")
     if 'CREATE SEQUENCE "kp_adv"."owners_id_seq"' in sql:
         raise AssertionError("identity-owned sequence was independently created")
     parent_ddl = 'CREATE TABLE "kp_adv"."events"'
