@@ -23,11 +23,11 @@ def canonical(records: list[dict]) -> list[str]:
         # Only the current database's name is environment-specific. Preserve
         # owner, grantor, ACL, role settings, and every other captured field.
         if item.get("kind") == "database_acl":
-            item["name"] = "<current_database>"
+            item["name"] = "<fixture_database>"
         elif item.get("kind") == "privilege" and item.get("object_type") == "database":
-            item["object_name"] = "<current_database>"
+            item["object_name"] = "<fixture_database>"
         elif item.get("kind") == "comment" and item.get("object_type") == "database":
-            item["name"] = "<current_database>"
+            item["name"] = "<fixture_database>"
         elif item.get("kind") == "role":
             item["settings"] = sorted(
                 normalize_guc_array_value(value) for value in item.get("settings", [])
