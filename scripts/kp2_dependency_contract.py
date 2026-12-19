@@ -35,6 +35,7 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("index", "access method", "n"),
     ("access method", "extension", "e"),
     ("extension", "extension", "n"),
+    ("extension", "schema", "n"),
     ("event trigger", "function", "n"),
     ("function", "language", "n"),
     ("function", "schema", "n"),
