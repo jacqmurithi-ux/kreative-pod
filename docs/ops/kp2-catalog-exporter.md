@@ -125,3 +125,24 @@ Accordingly:
 - PR #15 must remain Draft and unmerged until the production baseline, complete dependency/function/ACL reconciliation, candidate delta, and release evidence are independently reviewed.
 
 No production grants, role changes, schema changes, migrations, exports or replays are implied or authorized by the synthetic test results.
+
+
+## 2026-12-19 protected KP2 capture workflow — current state
+
+The older prototype notes above are historical. On branch `feat/catalog-schema-exporter-fixture`, the protected `schema-export-restore` job now uses only the KP2 snapshotter, fail-closed DDL renderer, an isolated PostgreSQL 17.11 target, a second KP2 snapshot, and full canonical reconciliation. It does not invoke `pg_dump` or `pg_restore`.
+
+The source snapshotter enforces exact PostgreSQL 17.11 and a direct, non-privileged LOGIN identity. It rejects any role membership, `pg_read_all_data`/`pg_write_all_data`, effective table/sequence write privileges, table REFERENCES/TRIGGER/MAINTAIN, schema CREATE, and database CREATE. It performs catalog reads in a read-only transaction and atomically writes JSONL only after successful validation.
+
+The protected job's restore path is:
+1. Capture source JSONL through `kp2_catalog_snapshot.py`.
+2. Render only through `kp2_catalog_ddl.py`; renderer refusal blocks restore and is uploaded as evidence.
+3. Execute generated DDL only in a digest-pinned disposable Supabase PostgreSQL 17.11 container.
+4. Recapture with the same snapshotter and compare the complete canonical inventory using `compare_kp2_snapshots.py`.
+5. Verify and upload source, renderer, restore, reconciliation and SHA-256 evidence.
+
+Latest synthetic checks on commit `ad09ecb58024ef1b1d98af992b32243bc1bd9dc6`:
+- Run #50445845984 — strict extraction identity and catalog fixture PASS; artifact 17292468493. The protected production job was skipped because this was a PR event.
+- Run #50445845993 — independent PostgreSQL 17.11 restore and full catalog comparison PASS; 357 source/target records; canonical SHA-256 `b6437c4206dde0619e8fbce241471692081e995ba1e364b9cdfd1c56c471de49`; artifact 17292706403.
+- Run #50445845970 — positive/negative DDL round-trip PASS; artifact 17291688784.
+
+The protected production workflow has **not** yet been manually dispatched. Both manual inputs default to false. Select `feat/catalog-schema-exporter-fixture` and explicitly confirm both the read-only source credential and isolated restore. Production remains untouched and production certification remains NO-GO until the production-derived artifact and all remaining marketplace/function/dependency/candidate-delta gates are reviewed.
