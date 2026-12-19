@@ -415,7 +415,7 @@ jobs:
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
           cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
-          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl parameter_acl event_trigger dependency access_method; do
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl parameter_acl comment event_trigger dependency access_method; do
             grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
           done
           grep -q '"kind":"role"' /tmp/catalog-a.jsonl
