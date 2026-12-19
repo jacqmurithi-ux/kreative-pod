@@ -76,8 +76,8 @@ with tempfile.TemporaryDirectory() as temp:
         'GRANT UPDATE ("qty") ON TABLE "kp_acl"."items" TO "kp_acl_reader" GRANTED BY "kp_acl_owner";',
         'GRANT USAGE ON TYPE "kp_acl"."status" TO PUBLIC GRANTED BY "kp_acl_owner";',
         'GRANT EXECUTE ON ROUTINE "kp_acl"."get_qty"() TO "kp_acl_reader" GRANTED BY "kp_acl_owner";',
-        'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_acl_reader" WITH GRANT OPTION GRANTED BY "kp_acl_grantor";',
-        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter.statement_cost_limit" TO "kp_acl_reader" GRANTED BY "kp_acl_grantor";',
+        'GRANT SET ON PARAMETER "plan_filter"."filter_select_only" TO "kp_acl_reader" WITH GRANT OPTION GRANTED BY "kp_acl_grantor";',
+        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter"."statement_cost_limit" TO "kp_acl_reader" GRANTED BY "kp_acl_grantor";',
     ]
     for token in expected:
         if token not in sql:
