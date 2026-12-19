@@ -1085,9 +1085,9 @@ def render(records: list[dict]) -> str:
             # around this statement so a target's default (e.g. OrioleDB)
             # cannot silently change the restored partition.
             partition_sql = (
-                f"SET default_table_access_method = {literal(access_method)};\\n"
+                f"SET default_table_access_method = {literal(access_method)};\n"
                 f"CREATE TABLE {qname(schema, name)} PARTITION OF "
-                f"{qname(parent['schema'], parent['name'])} {bound};\\n"
+                f"{qname(parent['schema'], parent['name'])} {bound};\n"
                 "RESET default_table_access_method;"
             )
             append_owned(
