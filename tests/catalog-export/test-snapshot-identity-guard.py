@@ -67,6 +67,19 @@ try:
 finally:
     admin(f"REVOKE CREATE ON SCHEMA {SCHEMA} FROM {EXPORTER}")
 
+# DDL-capable table privileges are rejected as well as data-write privileges.
+admin("GRANT TRIGGER ON TABLE kp_fixture.orders TO kp_fixture_exporter")
+try:
+    run_snapshot("table_trigger_privilege", False)
+finally:
+    admin("REVOKE TRIGGER ON TABLE kp_fixture.orders FROM kp_fixture_exporter")
+
+admin("GRANT MAINTAIN ON TABLE kp_fixture.orders TO kp_fixture_exporter")
+try:
+    run_snapshot("table_maintain_privilege", False)
+finally:
+    admin("REVOKE MAINTAIN ON TABLE kp_fixture.orders FROM kp_fixture_exporter")
+
 # Database CREATE is also rejected, even when the role has no elevated attributes.
 admin(f"GRANT CREATE ON DATABASE {DATABASE} TO {EXPORTER}")
 try:
