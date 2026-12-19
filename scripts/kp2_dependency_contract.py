@@ -37,6 +37,8 @@ SUPPORTED_EDGE_SIGNATURES = {
     ("type", "function", "n"),
     ("view", "extension", "e"),
     ("table", "access method", "n"),
+    # An access method depends on its handler routine; emit the handler first.
+    ("access method", "function", "n"),
     ("index", "access method", "n"),
     ("access method", "extension", "e"),
     # Aggregate endpoints are inventoried so the renderer can refuse them
