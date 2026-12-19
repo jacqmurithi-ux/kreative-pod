@@ -497,7 +497,7 @@ def render(records: list[dict]) -> str:
     extension_member_checks = set()
     extension_member_relations = set()
     extension_member_types = set()
-    extension_member_access_methods = set()
+    extension_member_access_methods = {}
     extension_member_languages = {}
     access_method_records = {
         item.get("name"): item for item in by_kind["access_method"]
@@ -606,7 +606,7 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(
                     f"extension member access method {edge.get('object_identity')!r} is not captured"
                 )
-            extension_member_access_methods.add(name)
+            extension_member_access_methods[name] = extension_name
         elif family == "language":
             if not isinstance(name, str) or not name:
                 raise UnsupportedCatalog("extension member language has no stable identity")
@@ -821,7 +821,10 @@ def render(records: list[dict]) -> str:
             ") THEN RAISE EXCEPTION 'extension " + name +
             " does not match captured version/schema/owner/relocatability'; END IF; END $kp2ext$;"
         )
-        statements.append(check)
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(f"extension check {name}", ensure_ascii=False)
+            + "\n" + check
+        )
 
     # Extension-owned procedural languages are supplied by their extension.
     # Verify the catalog membership after installing the provider; never emit
@@ -926,16 +929,26 @@ def render(records: list[dict]) -> str:
         if handler is not None and (not isinstance(handler, str) or not handler):
             raise UnsupportedCatalog(f"access method {name}: handler must be null or a non-empty identity")
         expected_handler = literal(handler) if handler is not None else "NULL::text"
+        provider = extension_member_access_methods.get(name)
+        provider_clause = ""
+        if provider is not None:
+            provider_clause = (
+                " AND EXISTS (SELECT 1 FROM pg_depend d "
+                "JOIN pg_extension e ON e.oid=d.refobjid "
+                "WHERE d.classid='pg_am'::regclass AND d.objid=am.oid "
+                "AND d.refclassid='pg_extension'::regclass AND d.deptype='e' "
+                "AND e.extname=" + literal(provider) + ")"
+            )
         statements.append(
             "-- KP2-SCHEDULE " + json.dumps(f"access method {name}", ensure_ascii=False) + "\n"
             + "DO $kp2am$ DECLARE actual_type text; actual_handler text; BEGIN "
             "SELECT am.amtype::text, CASE WHEN am.amhandler=0 THEN NULL "
             "ELSE am.amhandler::regprocedure::text END INTO actual_type,actual_handler "
-            "FROM pg_am am WHERE am.amname=" + literal(name) + "; "
+            "FROM pg_am am WHERE am.amname=" + literal(name) + provider_clause + "; "
             "IF NOT FOUND OR actual_type IS DISTINCT FROM " + literal(am_type) +
             " OR actual_handler IS DISTINCT FROM " + expected_handler +
             " THEN RAISE EXCEPTION 'access method " + name +
-            " missing or differs from captured type/handler'; END IF; END $kp2am$;"
+            " missing, not owned by provider extension, or differs from captured type/handler'; END IF; END $kp2am$;"
         )
 
     # Enum and domain types are currently supported; all other type kinds fail.
@@ -1585,7 +1598,17 @@ def render(records: list[dict]) -> str:
             if label in extension_member_languages:
                 return key(1, rank(label), 20)
             if label.startswith("access method "):
-                return key(1, rank(label[len("access method "):]), 25)
+                method_name = label[len("access method "):]
+                provider = extension_member_access_methods.get(method_name)
+                if provider is not None:
+                    provider_rank = rank(provider)
+                    if provider_rank == 10**9:
+                        raise UnsupportedCatalog(
+                            f"extension-owned access method {method_name!r}: "
+                            f"provider extension {provider!r} has no executable dependency rank"
+                        )
+                    return key(1, provider_rank, 25)
+                return key(1, rank(method_name), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
                 identity = label.split(" ", 1)[1]
                 phase = 45 if label.startswith("domain ") and normalize_identity(identity) in deferred_domain_identities else 30
