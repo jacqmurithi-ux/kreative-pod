@@ -1654,10 +1654,10 @@ def render(records: list[dict]) -> str:
         if label is not None:
             if label.startswith("event trigger suspension "):
                 return key(-2, 0, 1)
-            if label.startswith("schema "):
-                return key(-1, rank(label[len("schema "):]), 10)
             if label.startswith("schema privilege "):
                 return key(0, rank(label[len("schema privilege "):]), 15)
+            if label.startswith("schema "):
+                return key(-1, rank(label[len("schema "):]), 10)
             if label.startswith("extension check "):
                 return key(1, rank(label[len("extension check "):]), 21)
             if label.startswith("extension member "):
