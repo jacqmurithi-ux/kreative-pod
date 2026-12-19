@@ -392,7 +392,7 @@ with tempfile.TemporaryDirectory() as tmp:
     ]
     parameter_input = tmp / "parameter-acl.jsonl"
     parameter_output = tmp / "parameter-acl.sql"
-    parameter_input.write_text("\n".join(json.dumps(x) for x in parameter_records) + "\\n")
+    parameter_input.write_text("\n".join(json.dumps(x) for x in parameter_records) + "\n")
     parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(parameter_input),
         "--output", str(parameter_output)], text=True, capture_output=True)
     if parameter_run.returncode != 0:
@@ -410,7 +410,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bad_parameter_records[-1]["privilege"] = "SELECT"
     bad_parameter_input = tmp / "parameter-acl-unsupported.jsonl"
     bad_parameter_output = tmp / "parameter-acl-unsupported.sql"
-    bad_parameter_input.write_text("\n".join(json.dumps(x) for x in bad_parameter_records) + "\\n")
+    bad_parameter_input.write_text("\n".join(json.dumps(x) for x in bad_parameter_records) + "\n")
     bad_parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(bad_parameter_input),
         "--output", str(bad_parameter_output)], text=True, capture_output=True)
     if bad_parameter_run.returncode != 2 or bad_parameter_output.exists() or "unsupported privilege" not in bad_parameter_run.stderr:
