@@ -680,6 +680,33 @@ dependencies AS (
       AND obj.schema NOT IN ('auth','storage')))
     AND (coalesce(ref.schema,'') NOT IN ('auth','storage') OR obj.type='event trigger')
   UNION ALL
+  -- A view's executable definition is stored as the _RETURN rewrite rule.
+  -- Project those pg_rewrite dependencies onto the captured view relation so
+  -- the DDL scheduler knows every referenced table/column/function/type must
+  -- exist before CREATE VIEW / CREATE MATERIALIZED VIEW.
+  SELECT jsonb_build_object('kind','dependency',
+    'object_type',view_obj.type,'object_schema',view_obj.schema,
+    'object_name',view_obj.name,'object_identity',view_obj.identity,
+    'object_sub_id',0,
+    'referenced_type',ref.type,'referenced_schema',ref.schema,
+    'referenced_name',ref.name,'referenced_identity',ref.identity,
+    'referenced_sub_id',d.refobjsubid,'dependency_type',d.deptype,
+    'object_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid='pg_class'::regclass AND c.objid=r.ev_class AND c.objsubid=0),
+    'referenced_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid=d.refclassid AND c.objid=d.refobjid AND c.objsubid=d.refobjsubid)) AS item
+  FROM pg_depend d
+  JOIN pg_rewrite r ON d.classid='pg_rewrite'::regclass AND r.oid=d.objid
+  JOIN pg_class v ON v.oid=r.ev_class
+  JOIN pg_namespace vn ON vn.oid=v.relnamespace
+  CROSS JOIN LATERAL pg_identify_object('pg_class'::regclass,v.oid,0) view_obj
+  CROSS JOIN LATERAL pg_identify_object(d.refclassid,d.refobjid,d.refobjsubid) ref
+  WHERE r.rulename='_RETURN' AND v.relkind IN ('v','m')
+    AND d.deptype='n'
+    AND vn.nspname !~ '^pg_' AND vn.nspname <> 'information_schema'
+    AND vn.nspname NOT IN ('auth','storage')
+    AND coalesce(ref.schema,'') NOT IN ('auth','storage')
+  UNION ALL
   -- PostgreSQL stores the referenced unique index OID on FK constraints.
   -- Promote that semantic prerequisite to a normal ordering edge so the
   -- referenced key is created before the foreign-key constraint.
