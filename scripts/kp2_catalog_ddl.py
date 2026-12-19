@@ -1710,7 +1710,28 @@ def render(records: list[dict]) -> str:
             if label.startswith(("sequence ownership ", "identity sequence ")):
                 return key(2, rank(label.split(" ", 2)[-1]), 41)
             if label.startswith("sequence "):
-                return key(1, rank(label[len("sequence "):]), 35)
+                sequence_identity = label[len("sequence "):]
+                sequence_record = next(
+                    (item for item in by_kind["sequence"]
+                     if qname(item["schema"], item["name"]) == sequence_identity),
+                    None,
+                )
+                sequence_rank = rank(f"{sequence_record['schema']}.{sequence_record['name']}") if sequence_record else rank(sequence_identity)
+                owned_by = sequence_record.get("owned_by") if sequence_record else None
+                if owned_by and owned_by.get("dependency_type") == "a":
+                    owner_schema = owned_by.get("schema")
+                    owner_table = owned_by.get("table")
+                    if not isinstance(owner_schema, str) or not isinstance(owner_table, str):
+                        raise UnsupportedCatalog(
+                            f"sequence {sequence_identity}: serial ownership has no captured table identity"
+                        )
+                    owner_rank = relation_effective_rank(owner_schema, owner_table)
+                    if owner_rank < 10**9:
+                        # Serial sequences are referenced by the table's column
+                        # DEFAULT and must exist before CREATE TABLE. Their
+                        # OWNED BY clause is emitted separately after the table.
+                        sequence_rank = min(sequence_rank, owner_rank - 1)
+                return key(1, sequence_rank, 35)
             if label.startswith("partition "):
                 return key(1, rank(label[len("partition "):]), 40)
             if label.startswith("relation "):
