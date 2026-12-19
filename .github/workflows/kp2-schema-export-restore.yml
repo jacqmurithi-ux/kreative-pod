@@ -395,11 +395,15 @@ jobs:
           set -euo pipefail
           psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
             -X -v ON_ERROR_STOP=1 -c "CREATE ROLE kp_fixture_exporter LOGIN PASSWORD 'fixture_exporter_password';"
-          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+          # Isolate from Supabase image bootstrap objects while retaining its PG17.11 engine.
+          createdb -h 127.0.0.1 -p 55440 -U supabase_admin -T template0 kp2_catalog_fixture
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
+            -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin;"
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
             -X -v ON_ERROR_STOP=1 -f tests/catalog-export/fixture.sql
-          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
             -X -v ON_ERROR_STOP=1 -c "REVOKE ALL ON ALL TABLES IN SCHEMA kp_fixture FROM kp_fixture_exporter; REVOKE ALL ON SCHEMA kp_fixture FROM kp_fixture_exporter;"
-          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
             -X -v ON_ERROR_STOP=1 -Atc "
               select
                 has_schema_privilege('kp_fixture_exporter','kp_fixture','USAGE') = false
@@ -408,7 +412,7 @@ jobs:
             " | grep -qx t
       - name: Extract and deterministically reconcile catalog snapshots
         env:
-          DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/postgres
+          DATABASE_URL: postgresql://kp_fixture_exporter:fixture_exporter_password@127.0.0.1:55440/kp2_catalog_fixture
           PGSSLMODE: disable
         run: |
           set -euo pipefail
@@ -450,7 +454,7 @@ jobs:
           # Keep the clean snapshot above genuinely positive. Exercise the real
           # aggregate refusal in a separate post-capture snapshot so its marker
           # cannot mask the synthetic negative-guard assertion.
-          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/postgres" \
+          psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
             -X -v ON_ERROR_STOP=1 -c \
             "CREATE AGGREGATE kp_fixture.unsupported_sum(integer) (SFUNC = int4pl, STYPE = integer, INITCOND = '0');"
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-aggregate-negative.jsonl
