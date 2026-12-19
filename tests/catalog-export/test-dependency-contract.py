@@ -111,7 +111,7 @@ def rejects(records, phrase):
     else:
         raise AssertionError(f"expected rejection containing {phrase!r}")
 
-rejects([row(("operator", "type", "n"))], "unsupported object family")
+rejects([row(("operator", "type", "n"))], "unsupported edge signature")
 bad_extension_edge = dict(extension_chain, referenced_name=None)
 rejects([bad_extension_edge], "referenced extension name is required")
 bad = row(("function", "schema", "n"))
