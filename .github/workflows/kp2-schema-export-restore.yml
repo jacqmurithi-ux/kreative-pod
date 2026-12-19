@@ -398,7 +398,7 @@ jobs:
           # Isolate from Supabase image bootstrap objects while retaining its PG17.11 engine.
           createdb -h 127.0.0.1 -p 55440 -U supabase_admin -T template0 kp2_catalog_fixture
           psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
-            -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin;"
+            -X -v ON_ERROR_STOP=1 -c "CREATE SCHEMA extensions AUTHORIZATION supabase_admin; CREATE EXTENSION orioledb;"
           psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
             -X -v ON_ERROR_STOP=1 -f tests/catalog-export/fixture.sql
           psql "postgresql://supabase_admin:$PGPASSWORD@127.0.0.1:55440/kp2_catalog_fixture" \
