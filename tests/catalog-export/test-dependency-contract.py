@@ -90,6 +90,21 @@ domain_default_edge.update(
 domain_default_plan = validate_dependencies([domain_default_edge])
 assert domain_default_plan.topological_order.index("fixture.domain_default()") < domain_default_plan.topological_order.index("fixture.defaulted_text")
 
+# A table-column DEFAULT that calls an extension member depends on installing
+# the provider extension, not on a standalone member function statement.
+extension_default_member = row(("function", "extension", "e"), "extension-default-member")
+extension_default_member.update(
+    object_name="digest", object_identity="extensions.digest(text,text)",
+    referenced_name="pgcrypto", referenced_identity="pgcrypto",
+)
+column_default_function = row(("table column", "function", "n"), "column-default-function")
+column_default_function.update(
+    object_name="items", object_identity="fixture.items.fingerprint",
+    referenced_name="digest", referenced_identity="extensions.digest(text,text)",
+)
+column_default_plan = validate_dependencies([extension_default_member, column_default_function])
+assert column_default_plan.topological_order.index("pgcrypto") < column_default_plan.topological_order.index("fixture.items.fingerprint")
+
 # The production fixture's observed distribution is represented exactly.
 observed = (
     [row(("function", "extension", "e"), f"ext{i}") for i in range(36)]
