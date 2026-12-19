@@ -72,6 +72,11 @@ one("privilege", object_type="database", object_name="kp_inventory_source",
 one("event_trigger", name="kp_inventory_ddl_start")
 one("parameter_acl", parameter="plan_filter.filter_select_only")
 one("parameter_acl", parameter="plan_filter.statement_cost_limit")
+one("comment", object_type="schema", name="public")
+one("comment", object_type="language", name="plpgsql")
+one("comment", object_type="access method", name="brin")
+one("comment", object_type="extension", name="pgcrypto")
+one("comment", object_type="database", name="postgres")
 one("dependency", object_schema="extensions", referenced_type="extension",
     referenced_name="pgcrypto", dependency_type="e")
 one("dependency", object_schema="kp_inventory", object_name="jobs")
