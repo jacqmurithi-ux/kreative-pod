@@ -82,7 +82,10 @@ indexes AS (
 ),
 routines AS (
   SELECT jsonb_build_object('kind','routine','schema',n.nspname,
-    'name',p.proname,'identity_args',pg_get_function_identity_arguments(p.oid),
+    'name',p.proname,'identity_args',coalesce((
+      SELECT string_agg(format_type(arg_type,NULL),', ' ORDER BY arg_order)
+      FROM unnest(p.proargtypes) WITH ORDINALITY AS args(arg_type,arg_order)
+    ),''),
     'return_type',format_type(p.prorettype,NULL),'routine_kind',p.prokind,
     'definition',pg_get_functiondef(p.oid),'language',l.lanname,
     'owner',pg_get_userbyid(p.proowner),'security_definer',p.prosecdef,
