@@ -1471,7 +1471,7 @@ def render(records: list[dict]) -> str:
                 parts = label[len("trigger "):].split(".")
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
             if label.startswith("parameter ACL "):
-                return key(2, 0, 90)
+                return key(3, 0, 90)
             # Install event triggers only after all other DDL and ACLs so
             # their source-side hooks cannot observe or mutate the restore.
             if label.startswith("event trigger state "):
