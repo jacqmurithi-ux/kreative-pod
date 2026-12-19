@@ -1321,7 +1321,7 @@ def render(records: list[dict]) -> str:
     dependency_evidence = [
         "-- KP2-DEPENDENCY-SCHEDULER global_graph_order=passed",
         "-- KP2-EXECUTION-ENVELOPES roles=-3 memberships=-2 schemas=-1 default_acl=0 "
-        "catalog_objects=1 attachments=2 object_acl=3"
+        "catalog_objects=1 attachments=2 object_acl=3 event_triggers=4"
     ]
     for phase, edges in (
         ("extension_prerequisite", dependency_plan.prerequisite_edges),
@@ -1440,10 +1440,12 @@ def render(records: list[dict]) -> str:
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
             if label.startswith("parameter ACL "):
                 return key(2, 0, 90)
+            # Install event triggers only after all other DDL and ACLs so
+            # their source-side hooks cannot observe or mutate the restore.
             if label.startswith("event trigger state "):
-                return key(2, rank(label[len("event trigger state "):]), 100)
+                return key(4, rank(label[len("event trigger state "):]), 100)
             if label.startswith("event trigger "):
-                return key(1, rank(label[len("event trigger "):]), 100)
+                return key(4, rank(label[len("event trigger "):]), 100)
             raise UnsupportedCatalog(f"unknown internal statement schedule label {label!r}")
 
         sql = statement.lstrip()
