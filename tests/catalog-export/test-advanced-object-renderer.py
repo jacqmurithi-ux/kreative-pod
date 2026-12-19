@@ -208,6 +208,10 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("materialized view was emitted before its referenced table")
     if sql.index(parent_ddl) > sql.index(partition_ddl):
         raise AssertionError("partition statement scheduler emitted child before its parent")
+    partition_method_set = "SET default_table_access_method = 'heap'"
+    partition_method_reset = "RESET default_table_access_method"
+    if not (sql.index(partition_method_set) < sql.index(partition_ddl) < sql.index(partition_method_reset)):
+        raise AssertionError("partition restore did not pin and restore the captured table access method")
     jobs_ddl = 'CREATE TABLE "kp_adv"."jobs"'
     jobs_view_ddl = 'CREATE VIEW "kp_adv"."jobs_view"'
     if sql.index(jobs_ddl) > sql.index(jobs_view_ddl):
