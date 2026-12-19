@@ -411,11 +411,11 @@ with tempfile.TemporaryDirectory() as tmp:
         print("parameter_acl_input_end", file=sys.stderr)
         raise SystemExit(f"parameter ACL rendering failed: {parameter_run.stderr!r}")
     parameter_sql = parameter_output.read_text()
-    if parameter_sql.index('CREATE EXTENSION IF NOT EXISTS "plan_filter"') > parameter_sql.index('GRANT SET ON PARAMETER "plan_filter.filter_select_only"'):
+    if parameter_sql.index('CREATE EXTENSION IF NOT EXISTS "plan_filter"') > parameter_sql.index('GRANT SET ON PARAMETER "plan_filter"."filter_select_only"'):
         raise SystemExit("parameter ACL was emitted before its extension prerequisite")
     for token in (
         'GRANT SET ON PARAMETER "plan_filter.filter_select_only" TO "kp_param_reader" WITH GRANT OPTION GRANTED BY "kp_param_owner";',
-        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter.statement_cost_limit" TO PUBLIC GRANTED BY "kp_param_owner";',
+        'GRANT ALTER SYSTEM ON PARAMETER "plan_filter"."statement_cost_limit" TO PUBLIC GRANTED BY "kp_param_owner";',
     ):
         if token not in parameter_sql:
             raise SystemExit(f"parameter ACL DDL missing {token!r}")
