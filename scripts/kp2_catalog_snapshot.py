@@ -521,6 +521,62 @@ captured_objects AS (
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
     AND n.nspname NOT IN ('auth','storage')
   UNION ALL
+  SELECT 'pg_opclass'::regclass, o.oid, 0
+  FROM pg_opclass o JOIN pg_namespace n ON n.oid=o.opcnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_opfamily'::regclass, o.oid, 0
+  FROM pg_opfamily o JOIN pg_namespace n ON n.oid=o.opfnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_collation'::regclass, o.oid, 0
+  FROM pg_collation o JOIN pg_namespace n ON n.oid=o.collnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_conversion'::regclass, o.oid, 0
+  FROM pg_conversion o JOIN pg_namespace n ON n.oid=o.connamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_ts_config'::regclass, o.oid, 0
+  FROM pg_ts_config o JOIN pg_namespace n ON n.oid=o.cfgnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_ts_dict'::regclass, o.oid, 0
+  FROM pg_ts_dict o JOIN pg_namespace n ON n.oid=o.dictnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_ts_parser'::regclass, o.oid, 0
+  FROM pg_ts_parser o JOIN pg_namespace n ON n.oid=o.prsnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_ts_template'::regclass, o.oid, 0
+  FROM pg_ts_template o JOIN pg_namespace n ON n.oid=o.tmplnamespace
+  WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND n.nspname NOT IN ('auth','storage')
+  UNION ALL
+  SELECT 'pg_transform'::regclass, o.oid, 0 FROM pg_transform o
+  UNION ALL
+  SELECT 'pg_cast'::regclass, o.oid, 0 FROM pg_cast o
+  UNION ALL
+  SELECT 'pg_foreign_data_wrapper'::regclass, o.oid, 0 FROM pg_foreign_data_wrapper o
+  UNION ALL
+  SELECT 'pg_foreign_server'::regclass, o.oid, 0 FROM pg_foreign_server o
+  UNION ALL
+  SELECT 'pg_publication'::regclass, o.oid, 0 FROM pg_publication o
+  UNION ALL
+  SELECT 'pg_subscription'::regclass, o.oid, 0 FROM pg_subscription o
+  UNION ALL
+  SELECT 'pg_parameter_acl'::regclass, o.oid, 0 FROM pg_parameter_acl o
+  UNION ALL
+  SELECT 'pg_largeobject_metadata'::regclass, o.oid, 0 FROM pg_largeobject_metadata o
+  UNION ALL
   SELECT 'pg_type'::regclass, t.oid, 0
   FROM pg_type t JOIN pg_namespace n ON n.oid=t.typnamespace
   WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
