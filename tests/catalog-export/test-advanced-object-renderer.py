@@ -154,8 +154,13 @@ with tempfile.TemporaryDirectory() as temp:
     partition_ddl = 'CREATE TABLE "kp_adv"."events_2026" PARTITION OF'
     if sql.index(parent_ddl) > sql.index(partition_ddl):
         raise AssertionError("partition statement scheduler emitted child before its parent")
-    if sql.index('ADD CONSTRAINT "owners_pkey"') > sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"'):
-        raise AssertionError("foreign key was emitted before its referenced primary-key index")
+    pk_index = sql.index('ADD CONSTRAINT "owners_pkey"')
+    fk_index = sql.index('ADD CONSTRAINT "jobs_owner_id_fkey"')
+    if pk_index > fk_index:
+        raise AssertionError(
+            f"foreign key was emitted before its referenced primary-key index: "
+            f"pk_index={pk_index} fk_index={fk_index}\\n{sql}"
+        )
 
     bad = [dict(x) for x in base]
     bad = [x for x in base if not (x.get("kind") == "relation" and x.get("name") == "events_2026")]
