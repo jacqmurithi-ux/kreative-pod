@@ -565,6 +565,34 @@ dependencies AS (
       obj.schema !~ '^pg_' AND obj.schema <> 'information_schema'
       AND obj.schema NOT IN ('auth','storage')))
     AND (coalesce(ref.schema,'') NOT IN ('auth','storage') OR obj.type='event trigger')
+  UNION ALL
+  -- PostgreSQL stores the referenced unique index OID on FK constraints.
+  -- Promote that semantic prerequisite to a normal ordering edge so the
+  -- referenced key is created before the foreign-key constraint.
+  SELECT jsonb_build_object('kind','dependency',
+    'object_type','table constraint','object_schema',fkn.nspname,
+    'object_name',fk.conname,'object_identity',fk_obj.identity,'object_sub_id',0,
+    'referenced_type','index','referenced_schema',idxn.nspname,
+    'referenced_name',idx.relname,'referenced_identity',idx_obj.identity,
+    'referenced_sub_id',0,'dependency_type','n',
+    'dependency_source','foreign_key_referenced_index',
+    'object_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid='pg_constraint'::regclass AND c.objid=fk.oid AND c.objsubid=0),
+    'referenced_captured',EXISTS (SELECT 1 FROM captured_objects c
+      WHERE c.classid='pg_class'::regclass AND c.objid=idx.oid AND c.objsubid=0)) AS item
+  FROM pg_constraint fk
+  JOIN pg_namespace fkn ON fkn.oid=fk.connamespace
+  JOIN pg_class idx ON idx.oid=fk.conindid
+  JOIN pg_namespace idxn ON idxn.oid=idx.relnamespace
+  CROSS JOIN LATERAL pg_identify_object('pg_constraint'::regclass,fk.oid,0) fk_obj
+  CROSS JOIN LATERAL pg_identify_object('pg_class'::regclass,idx.oid,0) idx_obj
+  WHERE fk.contype='f' AND fk.conindid<>0
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_depend d
+      WHERE d.classid='pg_constraint'::regclass AND d.objid=fk.oid
+        AND d.refclassid='pg_class'::regclass AND d.refobjid=idx.oid
+        AND d.deptype='n'
+    )
 )
 SELECT item FROM (
   SELECT item FROM schemas UNION ALL SELECT item FROM relations
