@@ -729,34 +729,6 @@ def render(records: list[dict]) -> str:
         if item.get("object_type") == "schema":
             statements.append(render_object_privilege(item))
 
-    # PostgreSQL 17 parameter ACLs are shared catalog privileges. Preserve the
-    # exact grantor and each SET / ALTER SYSTEM bit without exporting GUC values.
-    for item in by_kind.get("parameter_acl", []):
-        parameter = item.get("parameter")
-        grantee = item.get("grantee")
-        grantor = item.get("grantor")
-        privilege = item.get("privilege")
-        grantable = item.get("grantable")
-        if not isinstance(parameter, str) or not parameter:
-            raise UnsupportedCatalog("parameter ACL: missing parameter identity")
-        if not isinstance(grantor, str) or grantor not in role_by_name:
-            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantor is not a classified role")
-        if not isinstance(grantee, str) or (grantee != "PUBLIC" and grantee not in role_by_name):
-            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantee is not classified")
-        if privilege not in {"SET", "ALTER SYSTEM"}:
-            raise UnsupportedCatalog(f"parameter ACL {parameter}: unsupported privilege {privilege!r}")
-        if type(grantable) is not bool or (grantee == "PUBLIC" and grantable):
-            raise UnsupportedCatalog(f"parameter ACL {parameter}: invalid grant option state")
-        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
-        sql = f"GRANT {privilege} ON PARAMETER {ident(parameter)} TO {recipient}"
-        if grantable:
-            sql += " WITH GRANT OPTION"
-        sql += f" GRANTED BY {ident(grantor)}"
-        statements.append(
-            "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\n"
-            + f"SET ROLE {ident(grantor)};\n{sql};\nRESET ROLE;"
-        )
-
     # Install extension prerequisites before extension-dependent objects.
     extension_records = by_kind["extension"]
     extension_names = {
@@ -845,6 +817,34 @@ def render(records: list[dict]) -> str:
             " does not match captured version/schema/owner/relocatability'; END IF; END $kp2ext$;"
         )
         statements.append(check)
+
+    # PostgreSQL 17 parameter ACLs are shared catalog privileges. Preserve the
+    # exact grantor and each SET / ALTER SYSTEM bit without exporting GUC values.
+    for item in by_kind.get("parameter_acl", []):
+        parameter = item.get("parameter")
+        grantee = item.get("grantee")
+        grantor = item.get("grantor")
+        privilege = item.get("privilege")
+        grantable = item.get("grantable")
+        if not isinstance(parameter, str) or not parameter:
+            raise UnsupportedCatalog("parameter ACL: missing parameter identity")
+        if not isinstance(grantor, str) or grantor not in role_by_name:
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantor is not a classified role")
+        if not isinstance(grantee, str) or (grantee != "PUBLIC" and grantee not in role_by_name):
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantee is not classified")
+        if privilege not in {"SET", "ALTER SYSTEM"}:
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: unsupported privilege {privilege!r}")
+        if type(grantable) is not bool or (grantee == "PUBLIC" and grantable):
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: invalid grant option state")
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        sql = f"GRANT {privilege} ON PARAMETER {ident(parameter)} TO {recipient}"
+        if grantable:
+            sql += " WITH GRANT OPTION"
+        sql += f" GRANTED BY {ident(grantor)}"
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\n"
+            + f"SET ROLE {ident(grantor)};\n{sql};\nRESET ROLE;"
+        )
 
     # Access methods are prerequisites supplied by PostgreSQL or an extension.
     # KP2 validates the exact target handler/type and never invents CREATE ACCESS METHOD DDL.
