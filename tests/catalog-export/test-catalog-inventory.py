@@ -70,6 +70,8 @@ one("privilege", object_type="database", object_name="kp_inventory_source",
     grantee="PUBLIC", grantor="supabase_admin",
     privilege="CONNECT", grantable=False)
 one("event_trigger", name="kp_inventory_ddl_start")
+one("parameter_acl", parameter="plan_filter.filter_select_only")
+one("parameter_acl", parameter="plan_filter.statement_cost_limit")
 one("dependency", object_schema="extensions", referenced_type="extension",
     referenced_name="pgcrypto", dependency_type="e")
 one("dependency", object_schema="kp_inventory", object_name="jobs")
