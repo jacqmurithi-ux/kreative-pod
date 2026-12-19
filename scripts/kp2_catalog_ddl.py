@@ -1341,7 +1341,6 @@ def render(records: list[dict]) -> str:
                 raise UnsupportedCatalog(f"event trigger {name}: tags must be null or a non-empty string array")
             if len(set(tags)) != len(tags):
                 raise UnsupportedCatalog(f"event trigger {name}: duplicate event tags")
-            tags = sorted(tags)
         create = f"CREATE EVENT TRIGGER {ident(name)} ON {trigger_event}"
         if tags is not None:
             create += " WHEN TAG IN (" + ", ".join(literal(tag) for tag in tags) + ")"
