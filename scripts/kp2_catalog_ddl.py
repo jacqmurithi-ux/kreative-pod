@@ -1309,7 +1309,7 @@ def render(records: list[dict]) -> str:
                 )
             population = "WITH DATA" if obj["materialized_view_populated"] else "WITH NO DATA"
             append_owned(
-                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} USING {ident(access_method)} AS\n{definition}\n{population}",
+                f"CREATE MATERIALIZED VIEW {qname(obj['schema'], obj['name'])} USING {ident(access_method)} AS\n{definition.rstrip().rstrip(';')}\n{population}",
                 obj.get("owner"), f"materialized view {obj['schema']}.{obj['name']}"
             )
 
