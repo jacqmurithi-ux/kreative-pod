@@ -323,6 +323,11 @@ with tempfile.TemporaryDirectory() as tmp:
          "referenced_type":"extension","referenced_schema":None,"referenced_name":"kp2_base_ext",
          "referenced_identity":"kp2_base_ext","referenced_sub_id":0,"dependency_type":"n",
          "object_captured":True,"referenced_captured":True},
+        {"kind":"dependency","object_type":"extension","object_schema":None,
+         "object_name":"kp2_demo_ext","object_identity":"kp2_demo_ext","object_sub_id":0,
+         "referenced_type":"schema","referenced_schema":None,"referenced_name":"kp2_extensions",
+         "referenced_identity":"kp2_extensions","referenced_sub_id":0,"dependency_type":"n",
+         "object_captured":True,"referenced_captured":True},
         {"kind":"extension","name":"zheap_ext","version":"1.0","schema":"kp2_extensions",
          "owner":"kp2_extension_owner","relocatable":True},
         {"kind":"access_method","name":"zheap","type":"t","handler":"zheap_tableam_handler(internal)"},
@@ -355,8 +360,12 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("extension-owned access method was checked before its provider extension")
 
     bad_extension_records = [dict(x) for x in extension_records]
-    bad_extension_records[-1]["referenced_name"] = "missing_extension"
-    bad_extension_records[-1]["referenced_identity"] = "missing_extension"
+    bad_extension_edge = next(
+        record for record in bad_extension_records
+        if record.get("object_type") == "extension" and record.get("referenced_type") == "extension"
+    )
+    bad_extension_edge["referenced_name"] = "missing_extension"
+    bad_extension_edge["referenced_identity"] = "missing_extension"
     bad_extension_input = tmp / "extension-missing-prerequisite.jsonl"
     bad_extension_input.write_text("\n".join(json.dumps(x) for x in bad_extension_records) + "\n")
     bad_extension_output = tmp / "extension-missing-prerequisite.sql"
