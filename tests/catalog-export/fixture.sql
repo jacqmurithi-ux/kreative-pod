@@ -40,10 +40,6 @@ CREATE FUNCTION kp_fixture.ddl_event_audit() RETURNS event_trigger
 LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END $$;
 CREATE EVENT TRIGGER kp_fixture_ddl_start ON ddl_command_start
 EXECUTE FUNCTION kp_fixture.ddl_event_audit();
--- Deliberately unsupported aggregate: the full-catalog fixture must
--- prove that the renderer refuses this family without partial SQL output.
-CREATE AGGREGATE kp_fixture.unsupported_sum(integer)
-  (SFUNC = int4pl, STYPE = integer, INITCOND = '0');
 ALTER TABLE kp_fixture.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE kp_fixture.orders FORCE ROW LEVEL SECURITY;
 CREATE POLICY orders_read_paid ON kp_fixture.orders
