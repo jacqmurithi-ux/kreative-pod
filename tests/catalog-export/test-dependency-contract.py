@@ -123,7 +123,9 @@ def rejects(records, phrase):
     else:
         raise AssertionError(f"expected rejection containing {phrase!r}")
 
-rejects([row(("operator", "type", "n"))], "unsupported edge signature")
+operator_type_edge = row(("operator", "type", "n"), "operator-type")
+operator_type_plan = validate_dependencies([operator_type_edge])
+assert operator_type_plan.topological_order.index("fixture.referenced_operator-type") < operator_type_plan.topological_order.index("fixture.object_operator-type")
 bad_extension_edge = dict(extension_chain, referenced_name=None)
 rejects([bad_extension_edge], "referenced extension name is required")
 bad = row(("function", "schema", "n"))
