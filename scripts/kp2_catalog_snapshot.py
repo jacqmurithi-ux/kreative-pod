@@ -270,7 +270,7 @@ parameter_acls AS (
 ),
 event_triggers AS (
   SELECT jsonb_build_object('kind','event_trigger','name',e.evtname,
-    'event',e.evtevent,'enabled',e.evtenabled,'tags',e.evttags,
+    'event',e.evtevent,'enabled',e.evtenabled,'tags',CASE WHEN e.evttags IS NULL THEN NULL::text[] ELSE ARRAY(SELECT unnest(e.evttags) ORDER BY 1) END,
     'owner',pg_get_userbyid(e.evtowner),
     'function_schema',pn.nspname,'function_name',p.proname,
     'function_identity_args',pg_get_function_identity_arguments(p.oid)) AS item
