@@ -462,6 +462,28 @@ def render(records: list[dict]) -> str:
     }
     relation_records = {(x.get("schema"), x.get("name")): x for x in by_kind["relation"]}
     type_records = {(x.get("schema"), x.get("name")): x for x in by_kind["type"]}
+    # Validate partition attachments before extension-member filtering or DDL
+    # scheduling so a missing parent can never be silently skipped.
+    for partition in by_kind["relation"]:
+        if partition.get("is_partition") is not True:
+            continue
+        parent = partition.get("partition_parent")
+        if (not isinstance(parent, dict)
+                or not isinstance(parent.get("schema"), str) or not parent.get("schema")
+                or not isinstance(parent.get("name"), str) or not parent.get("name")):
+            raise UnsupportedCatalog(
+                f"partition {partition.get('schema')}.{partition.get('name')}: parent identity is missing"
+            )
+        parent_record = relation_records.get((parent["schema"], parent["name"]))
+        if parent_record is None or parent_record.get("relkind") != "p":
+            raise UnsupportedCatalog(
+                f"partition {partition.get('schema')}.{partition.get('name')}: parent is absent or not a partitioned table"
+            )
+        bound = partition.get("partition_bound")
+        if not isinstance(bound, str) or not bound.startswith(("FOR VALUES", "DEFAULT")):
+            raise UnsupportedCatalog(
+                f"partition {partition.get('schema')}.{partition.get('name')}: partition bound is missing or unsupported"
+            )
     for edge in dependency_plan.prerequisite_edges + dependency_plan.ordering_edges:
         if edge.get("referenced_type") == "extension":
             extension_name = edge.get("referenced_name")
