@@ -87,10 +87,19 @@ with tempfile.TemporaryDirectory() as temp:
         raise AssertionError("event trigger was emitted before its function")
     if not sql.startswith("-- Generated fail-closed DDL; review before execution.\nBEGIN;"):
         raise AssertionError("generated restore DDL is not transaction-wrapped")
-    phase_marker = "-- KP2-DEPENDENCY-PHASE-CHECK passed"
-    commit_index = sql.rindex("\nCOMMIT;")
-    if phase_marker not in sql or sql.rindex(phase_marker) > commit_index:
-        raise AssertionError("generated restore DDL does not commit after all object phases")
+    commit_marker = "\nCOMMIT;\n"
+    commit_index = sql.rfind(commit_marker)
+    if commit_index < 0:
+        raise AssertionError("generated restore DDL has no final COMMIT")
+    executable_after_commit = [
+        line for line in sql[commit_index + len(commit_marker):].splitlines()
+        if line.strip() and not line.lstrip().startswith("--")
+    ]
+    if executable_after_commit:
+        raise AssertionError(f"generated restore DDL has executable statements after COMMIT: {executable_after_commit}")
+    for token in ("CREATE EVENT TRIGGER", "ALTER EVENT TRIGGER"):
+        if sql.find(token) > commit_index:
+            raise AssertionError(f"{token} appears after COMMIT")
     for state, clause in (("D", "DISABLE"), ("R", "ENABLE REPLICA"), ("A", "ENABLE ALWAYS")):
         changed = dict(event, name="ddl_hook_" + state, enabled=state, tags=None)
         state_sql = render_case(root, "event-state-" + state, [owner, function_owner, schema, function, changed],
