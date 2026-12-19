@@ -505,11 +505,14 @@ with tempfile.TemporaryDirectory() as tmp:
         'COMMENT ON EXTENSION "kp_comment_ext" IS \'extension note\';',
         'COMMENT ON LANGUAGE "plpgsql" IS \'language note\';',
         'COMMENT ON ACCESS METHOD "heap" IS \'access method note\';',
-        'COMMENT ON DATABASE "kp_comment_db" IS \'database note\';',
+        "COMMENT ON DATABASE %I IS %L",
+        "current_database()",
         'COMMENT ON ROLE "kp_comment_owner" IS \'role note\';',
     ):
         if token not in comment_sql:
             raise SystemExit(f"comment DDL missing expected statement: {token}")
+    if 'COMMENT ON DATABASE "kp_comment_db"' in comment_sql:
+        raise SystemExit("database comment incorrectly hard-codes the source database name")
     bad_comment_input = tmp / "unsupported-comment.jsonl"
     bad_comment_input.write_text(json.dumps({"kind":"comment","object_type":"operator",
         "name":"kp_comment_op","description":"unsupported"}) + "\n")
