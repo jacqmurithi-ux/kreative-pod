@@ -57,6 +57,47 @@ jobs:
             echo "::error::Repository secret KP_SCHEMA_READONLY_DATABASE_URL is not configured."
             exit 1
           fi
+          # Supabase direct database endpoints may resolve only to IPv6 from
+          # hosted runners. Require the IPv4-capable SESSION pooler explicitly.
+          # Never print the DSN or password into workflow logs.
+          python - <<'PY'
+          import os
+          import socket
+          from urllib.parse import urlsplit
+
+          dsn = urlsplit(os.environ["SOURCE_DATABASE_URL"])
+          host = (dsn.hostname or "").lower()
+          port = dsn.port or 5432
+          if dsn.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("::error::Source DSN must use postgres:// or postgresql://.")
+          if not host.endswith(".pooler.supabase.com"):
+              raise SystemExit(
+                  "::error::Source DSN must use the Supabase SESSION pooler host "
+                  "(*.pooler.supabase.com); direct database hosts are not accepted."
+              )
+          if port != 5432:
+              raise SystemExit(
+                  "::error::Source DSN must use session-pooler port 5432, "
+                  "not the transaction-pooler port."
+              )
+          if not dsn.username or not dsn.username.startswith("kp2_catalog_reader."):
+              raise SystemExit(
+                  "::error::Session-pooler username must be "
+                  "kp2_catalog_reader.<project-ref>."
+              )
+          addresses = sorted({
+              item[4][0]
+              for item in socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+          })
+          if not addresses:
+              raise SystemExit("::error::Session pooler host has no IPv4 address.")
+          with open("kp2-source-recovery-evidence/source-endpoint-preflight.txt", "w") as out:
+              out.write("transport=supabase_session_pooler\\n")
+              out.write(f"host={host}\\n")
+              out.write(f"port={port}\\n")
+              out.write(f"ipv4_address_count={len(addresses)}\\n")
+          print("source_endpoint_preflight=passed (session pooler, IPv4 DNS)")
+          PY
           command -v docker >/dev/null
           command -v sha256sum >/dev/null
           python -m pip install --disable-pip-version-check "psycopg[binary]==3.2.9"
