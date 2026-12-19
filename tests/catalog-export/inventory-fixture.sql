@@ -86,4 +86,8 @@ CREATE FUNCTION kp_inventory.inventory_ddl_event() RETURNS event_trigger
 LANGUAGE plpgsql SET search_path = '' AS $$ BEGIN RETURN; END $$;
 CREATE EVENT TRIGGER kp_inventory_ddl_start ON ddl_command_start
 EXECUTE FUNCTION kp_inventory.inventory_ddl_event();
+SET ROLE kp_inventory_owner;
+COMMENT ON SCHEMA kp_inventory IS 'Synthetic KP2 inventory schema.';
+COMMENT ON COLUMN kp_inventory.jobs.state IS 'Current workflow state.';
+RESET ROLE;
 COMMENT ON TABLE kp_inventory.jobs IS 'Synthetic metadata-only inventory fixture.';
