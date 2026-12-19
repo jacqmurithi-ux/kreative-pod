@@ -105,6 +105,11 @@ base.extend([
      "referenced_type": "index", "referenced_schema": "kp_adv", "referenced_name": "owners_pkey",
      "referenced_identity": "kp_adv.owners_pkey", "referenced_sub_id": 0,
      "dependency_type": "n", "object_captured": True, "referenced_captured": True},
+    {"kind": "dependency", "object_type": "index", "object_schema": "kp_adv",
+     "object_name": "owners_pkey", "object_identity": "kp_adv.owners_pkey", "object_sub_id": 0,
+     "referenced_type": "table constraint", "referenced_schema": "kp_adv", "referenced_name": "owners_pkey",
+     "referenced_identity": "owners_pkey on kp_adv.owners", "referenced_sub_id": 0,
+     "dependency_type": "i", "object_captured": True, "referenced_captured": True},
 ])
 
 def run_case(root, name, records, expected=0):
