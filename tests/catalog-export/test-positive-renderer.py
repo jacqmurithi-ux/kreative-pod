@@ -393,6 +393,15 @@ with tempfile.TemporaryDirectory() as tmp:
     parameter_input = tmp / "parameter-acl.jsonl"
     parameter_output = tmp / "parameter-acl.sql"
     parameter_input.write_text("\n".join(json.dumps(x) for x in parameter_records) + "\n")
+    parameter_jsonl = parameter_input.read_text()
+    for line_number, line in enumerate(parameter_jsonl.splitlines(), 1):
+        try:
+            json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(
+                f"parameter ACL fixture JSONL invalid at line {line_number}: {exc}; "
+                f"content={parameter_jsonl!r}"
+            )
     parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(parameter_input),
         "--output", str(parameter_output)], text=True, capture_output=True)
     if parameter_run.returncode != 0:
