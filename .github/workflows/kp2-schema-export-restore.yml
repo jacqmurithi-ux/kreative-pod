@@ -415,7 +415,7 @@ jobs:
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-a.jsonl | tee /tmp/snapshot-a.txt
           python scripts/kp2_catalog_snapshot.py --output /tmp/catalog-b.jsonl | tee /tmp/snapshot-b.txt
           cmp /tmp/catalog-a.jsonl /tmp/catalog-b.jsonl
-          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl event_trigger dependency access_method unsupported_catalog; do
+          for kind in schema relation column constraint index routine trigger policy extension type sequence role role_membership privilege default_acl database_acl parameter_acl event_trigger dependency access_method; do
             grep -q "\"kind\":\"$kind\"" /tmp/catalog-a.jsonl
           done
           grep -q '"kind":"role"' /tmp/catalog-a.jsonl
@@ -425,15 +425,28 @@ jobs:
             echo "::error::Credential material found in catalog evidence."
             exit 1
           fi
-          # The full fixture deliberately contains unsupported features. The
-          # renderer must refuse before creating any partial output file.
-          if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-a.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
-            echo "::error::DDL renderer unexpectedly accepted unsupported fixture objects."
+          # The positive snapshot is fully supported. Inject one explicit
+          # unsupported-family marker to prove the renderer still fails closed.
+          python - <<'PY'
+          import json
+          with open("/tmp/catalog-a.jsonl", encoding="utf-8") as source:
+              records = source.read()
+          with open("/tmp/catalog-negative.jsonl", "w", encoding="utf-8") as target:
+              target.write(records)
+              target.write(json.dumps({
+                  "kind": "unsupported_catalog",
+                  "family": "synthetic_negative_guard",
+                  "identity": "kp_fixture.unsupported",
+                  "reason": "negative fail-closed renderer regression",
+              }, sort_keys=True, separators=(",", ":")) + "\\n")
+          PY
+          if python scripts/kp2_catalog_ddl.py --input /tmp/catalog-negative.jsonl --output /tmp/should-not-exist.sql 2>/tmp/ddl-refusal.log; then
+            echo "::error::DDL renderer accepted a deliberately unsupported catalog family."
             exit 1
           fi
-          grep -q "DDL generation refused: unsupported catalog family '" /tmp/ddl-refusal.log
+          grep -q "DDL generation refused: unsupported catalog family 'synthetic_negative_guard'" /tmp/ddl-refusal.log
           test ! -e /tmp/should-not-exist.sql
-          sha256sum /tmp/catalog-a.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
+          sha256sum /tmp/catalog-a.jsonl /tmp/catalog-negative.jsonl /tmp/ddl-refusal.log > /tmp/SHA256SUMS
       - name: Reject unsafe catalog extraction identities
         env:
           ADMIN_DATABASE_URL: postgresql://supabase_admin:fixture_local_password@127.0.0.1:55440/postgres
@@ -478,6 +491,7 @@ jobs:
             /tmp/snapshot-a.txt
             /tmp/snapshot-b.txt
             /tmp/catalog-a.jsonl
+            /tmp/catalog-negative.jsonl
             /tmp/ddl-refusal.log
             /tmp/identity-negative-tests.txt
             /tmp/unsafe-bypass.log
