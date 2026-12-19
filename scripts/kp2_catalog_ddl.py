@@ -19,7 +19,7 @@ from kp2_dependency_contract import DependencyContractError, topological_order, 
 SUPPORTED_KINDS = {
     "schema", "type", "sequence", "relation", "column", "constraint",
     "index", "routine", "trigger", "policy", "role", "role_membership",
-    "database_acl", "default_acl", "privilege", "dependency", "extension", "access_method", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
+    "database_acl", "default_acl", "parameter_acl", "privilege", "dependency", "extension", "access_method", "event_trigger", "event_trigger_inventory", "snapshot_manifest", "unsupported_catalog",
 }
 RELKINDS = {"r": "table", "p": "partitioned table", "v": "view"}
 ORDER = {"schema": 0, "type": 1, "sequence": 2, "relation": 3,
@@ -117,7 +117,7 @@ def render(records: list[dict]) -> str:
             required_families = {
                 "schema", "relation", "column", "constraint", "index", "routine",
                 "trigger", "policy", "extension", "type", "sequence", "role",
-                "role_membership", "privilege", "default_acl", "database_acl",
+                "role_membership", "privilege", "default_acl", "database_acl", "parameter_acl",
                 "event_trigger", "dependency", "unsupported_catalog", "access_method",
             }
             if not required_families.issubset(set(complete)):
@@ -673,6 +673,34 @@ def render(records: list[dict]) -> str:
     for item in by_kind.get("privilege", []):
         if item.get("object_type") == "schema":
             statements.append(render_object_privilege(item))
+
+    # PostgreSQL 17 parameter ACLs are shared catalog privileges. Preserve the
+    # exact grantor and each SET / ALTER SYSTEM bit without exporting GUC values.
+    for item in by_kind.get("parameter_acl", []):
+        parameter = item.get("parameter")
+        grantee = item.get("grantee")
+        grantor = item.get("grantor")
+        privilege = item.get("privilege")
+        grantable = item.get("grantable")
+        if not isinstance(parameter, str) or not parameter:
+            raise UnsupportedCatalog("parameter ACL: missing parameter identity")
+        if not isinstance(grantor, str) or grantor not in role_by_name:
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantor is not a classified role")
+        if not isinstance(grantee, str) or (grantee != "PUBLIC" and grantee not in role_by_name):
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: grantee is not classified")
+        if privilege not in {"SET", "ALTER SYSTEM"}:
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: unsupported privilege {privilege!r}")
+        if type(grantable) is not bool or (grantee == "PUBLIC" and grantable):
+            raise UnsupportedCatalog(f"parameter ACL {parameter}: invalid grant option state")
+        recipient = "PUBLIC" if grantee == "PUBLIC" else ident(grantee)
+        sql = f"GRANT {privilege} ON PARAMETER {ident(parameter)} TO {recipient}"
+        if grantable:
+            sql += " WITH GRANT OPTION"
+        sql += f" GRANTED BY {ident(grantor)}"
+        statements.append(
+            "-- KP2-SCHEDULE " + json.dumps(f"parameter ACL {parameter}", ensure_ascii=False) + "\\n"
+            + f"SET ROLE {ident(grantor)};\\n{sql};\\nRESET ROLE;"
+        )
 
     # Install extension prerequisites before extension-dependent objects.
     extension_records = by_kind["extension"]
@@ -1404,6 +1432,8 @@ def render(records: list[dict]) -> str:
             if label.startswith("trigger "):
                 parts = label[len("trigger "):].split(".")
                 return key(2, rank(".".join(parts[:2])) if len(parts) >= 2 else 10**9, 70)
+            if label.startswith("parameter ACL "):
+                return key(2, 0, 90)
             if label.startswith("event trigger state "):
                 return key(2, rank(label[len("event trigger state "):]), 100)
             if label.startswith("event trigger "):
