@@ -1690,7 +1690,11 @@ def render(records: list[dict]) -> str:
                     return key(1, provider_rank, 25)
                 return key(1, rank(method_name), 25)
             if label.startswith(("enum ", "domain ", "composite type ")):
-                quoted_identity = label.split(" ", 1)[1]
+                quoted_identity = (
+                    label[len("composite type "):]
+                    if label.startswith("composite type ")
+                    else label.split(" ", 1)[1]
+                )
                 type_record = next(
                     (item for item in by_kind["type"]
                      if qname(item["schema"], item["name"]) == quoted_identity),
