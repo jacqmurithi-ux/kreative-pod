@@ -534,6 +534,8 @@ jobs:
             /tmp/snapshot-a.txt
             /tmp/snapshot-b.txt
             /tmp/catalog-a.jsonl
+            /tmp/catalog-positive.sql
+            /tmp/catalog-positive-render.log
             /tmp/catalog-negative.jsonl
             /tmp/ddl-refusal.log
             /tmp/catalog-aggregate-negative.jsonl
