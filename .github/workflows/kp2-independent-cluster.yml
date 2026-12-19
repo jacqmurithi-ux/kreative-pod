@@ -348,6 +348,9 @@ jobs:
           test -s /tmp/kp2-independent-inventory.sql
           docker exec kp2-cluster-target createdb -U supabase_admin kp_inventory_target
           docker exec -i kp2-cluster-target psql -U supabase_admin -d kp_inventory_target -X -v ON_ERROR_STOP=1 < /tmp/kp2-independent-inventory.sql
+          # KP2 deliberately omits passwords. Provision an ephemeral harness-only
+          # password on the restored snapshot role so the target recapture can log in.
+          docker exec kp2-cluster-target psql -U supabase_admin -d postgres -X -v ON_ERROR_STOP=1 -c "ALTER ROLE kp_inventory_snapshot PASSWORD '$FIXTURE_PASSWORD'"
           DATABASE_URL="postgresql://kp_inventory_snapshot:$FIXTURE_PASSWORD@127.0.0.1:55452/kp_inventory_target" python scripts/kp2_catalog_snapshot.py --managed-role kp_inventory_owner --managed-role kp_inventory_reader --managed-role kp_inventory_member --managed-role kp_inventory_snapshot --output /tmp/kp2-independent-target.jsonl
       - name: Execute custom KP2 DDL across independent clusters
         shell: bash
