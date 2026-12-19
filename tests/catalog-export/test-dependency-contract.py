@@ -149,7 +149,9 @@ extension_owned_plan = validate_dependencies([
 ])
 assert len(extension_owned_plan.prerequisite_edges) == 2
 assert len(extension_owned_plan.ordering_edges) == 1
-assert extension_owned_plan.topological_order == ("orioledb",)
+assert set(extension_owned_plan.topological_order) == {
+    "orioledb", "extensions.orioledb_tableam_handler(internal)",
+}
 
 def rejects(records, phrase):
     try:
