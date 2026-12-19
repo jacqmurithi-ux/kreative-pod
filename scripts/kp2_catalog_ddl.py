@@ -353,6 +353,16 @@ def render(records: list[dict]) -> str:
     for edge in dependency_plan.internal_edges:
         if (edge.get("object_type"), edge.get("referenced_type"), edge.get("dependency_type")) == ("index", "table constraint", "i"):
             index_to_constraint_identity[normalize_identity(edge["object_identity"])] = normalize_identity(edge["referenced_identity"])
+    primary_unique_constraint_identities = {
+        normalize_identity(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
+        for obj in by_kind["constraint"] if obj.get("type") in ("p", "u")
+    }
+    for edge in dependency_plan.internal_edges:
+        if (edge.get("object_type"), edge.get("referenced_type"), edge.get("dependency_type")) != ("index", "table constraint", "i"):
+            continue
+        if normalize_identity(edge["referenced_identity"]) in primary_unique_constraint_identities:
+            if isinstance(edge.get("object_schema"), str) and isinstance(edge.get("object_name"), str):
+                constraint_names.add((edge["object_schema"], edge["object_name"]))
     constraint_identities = {
         (obj["schema"], obj["name"]): normalize_identity(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
         for obj in by_kind["constraint"] if obj.get("type") in ("p", "u")
