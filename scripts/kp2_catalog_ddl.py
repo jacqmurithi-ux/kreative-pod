@@ -1693,7 +1693,7 @@ def render(records: list[dict]) -> str:
                     # Constraints are emitted as ALTER TABLE statements. They
                     # cannot precede the owning table's atomic CREATE TABLE,
                     # including prerequisites of any of its columns.
-                    candidates.append(relation_effective_rank(obj["schema"], obj["relation"]))
+                    candidates.append(f"{obj['schema']}.{obj['relation']}")
                     if obj.get("type") in ("p", "u"):
                         candidates.append(f"{obj['schema']}.{obj['name']}")
                 candidate_ranks = [rank(x) for x in candidates]
