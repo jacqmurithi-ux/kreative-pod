@@ -396,6 +396,10 @@ with tempfile.TemporaryDirectory() as tmp:
     parameter_run = subprocess.run([sys.executable, str(renderer), "--input", str(parameter_input),
         "--output", str(parameter_output)], text=True, capture_output=True)
     if parameter_run.returncode != 0:
+        print("parameter_acl_input_records=" + str(len(parameter_records)), file=sys.stderr)
+        print("parameter_acl_input_begin", file=sys.stderr)
+        print(parameter_input.read_text(), file=sys.stderr)
+        print("parameter_acl_input_end", file=sys.stderr)
         raise SystemExit(f"parameter ACL rendering failed: {parameter_run.stderr!r}")
     parameter_sql = parameter_output.read_text()
     if parameter_sql.index('CREATE EXTENSION IF NOT EXISTS "plan_filter"') > parameter_sql.index('GRANT SET ON PARAMETER "plan_filter.filter_select_only"'):
