@@ -1299,6 +1299,14 @@ def render(records: list[dict]) -> str:
     # Preserve comments on supported relation and column families. Other
     # pg_description/pg_shdescription families are explicitly inventoried as
     # unsupported by the snapshotter.
+    for schema in sorted(by_kind["schema"], key=lambda x: x.get("name", "")):
+        comment = schema.get("comment")
+        if comment is not None:
+            append_owned(
+                f"COMMENT ON SCHEMA {ident(schema['name'])} IS {literal(comment)}",
+                schema.get("owner"),
+                f"comment {schema['name']}",
+            )
     relation_comment_kinds = {
         "r": "TABLE", "p": "TABLE", "v": "VIEW",
         "m": "MATERIALIZED VIEW", "S": "SEQUENCE",
