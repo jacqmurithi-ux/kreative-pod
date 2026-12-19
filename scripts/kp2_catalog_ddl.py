@@ -1420,7 +1420,9 @@ def render(records: list[dict]) -> str:
                     candidates.append(f"{obj['name']} on {obj['schema']}.{obj['relation']}")
                     if obj.get("type") in ("p", "u"):
                         candidates.append(f"{obj['schema']}.{obj['name']}")
-                return key(1, max((rank(x) for x in candidates), default=10**9), 50)
+                candidate_ranks = [rank(x) for x in candidates]
+                known_ranks = [value for value in candidate_ranks if value < 10**9]
+                return key(1, max(known_ranks, default=10**9), 50)
             if label.startswith("materialized view "):
                 return key(1, rank(label[len("materialized view "):]), 60)
             if label.startswith("view "):
