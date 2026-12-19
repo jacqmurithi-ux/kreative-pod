@@ -500,6 +500,16 @@ def render(records: list[dict]) -> str:
     extension_member_types = set()
     extension_member_access_methods = {}
     extension_member_languages = {}
+    # Relation row types are implicit catalog objects created atomically with
+    # their extension-owned table/view; the snapshotter intentionally captures
+    # the owning relation rather than duplicating a standalone type record.
+    extension_member_relation_providers = {
+        (edge.get("object_schema"), edge.get("object_name")): edge.get("referenced_name")
+        for edge in dependency_plan.prerequisite_edges
+        if edge.get("dependency_type") == "e"
+        and edge.get("referenced_type") == "extension"
+        and edge.get("object_type") in {"table", "view"}
+    }
     access_method_records = {
         item.get("name"): item for item in by_kind["access_method"]
         if isinstance(item.get("name"), str) and item.get("name")
@@ -593,7 +603,14 @@ def render(records: list[dict]) -> str:
                 and isinstance(edge.get("object_identity"), str)
                 and edge["object_identity"].endswith("[]")
             )
-            if type_record is None and not implicit_array:
+            relation = relation_records.get((schema, name))
+            implicit_relation_row_type = (
+                type_record is None
+                and relation is not None
+                and extension_member_relation_providers.get((schema, name)) == extension_name
+                and relation.get("owner") == extension.get("owner")
+            )
+            if type_record is None and not implicit_array and not implicit_relation_row_type:
                 raise UnsupportedCatalog(
                     f"extension member type {edge.get('object_identity')!r} is not captured"
                 )
@@ -602,6 +619,10 @@ def render(records: list[dict]) -> str:
                     raise UnsupportedCatalog(
                         f"extension member type {edge.get('object_identity')!r} owner differs from extension owner"
                     )
+                extension_member_types.add((schema, name))
+            elif implicit_relation_row_type:
+                # The relation DDL is intentionally suppressed as an
+                # extension member; CREATE EXTENSION also installs its row type.
                 extension_member_types.add((schema, name))
         elif family == "access method":
             if not isinstance(name, str) or name not in access_method_records:
